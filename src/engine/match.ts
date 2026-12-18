@@ -1,0 +1,484 @@
+// Match simulation: veto, agent comps, economy, rounds (spatial sim), timeouts, tilt and momentum.
+import { Rng, clamp } from './rng';
+import { getMap, MAP_IDS } from './maps/maps';
+import { simulateRound, newMemory, type SimPlayerIn, type TeamIn, type TeamMemory, type RoundResult } from './round';
+import { AGENT_BY_ID, agentsForRole, type Patch, type AbilityKind } from './agents';
+import type { Player, Stats, StatDelta, Side } from './types';
+import { STAT_KEYS } from './types';
+import { traitMods, TRAIT_BY_ID, traitNum, traitBehaviour } from './traits';
+import type { RoundEvent } from './events';
+
+export type BuyType = 'pistol' | 'eco' | 'force' | 'full' | 'bonus';
+export const BUY_LABEL: Record<BuyType, string> = { pistol: 'Pistol', eco: 'Eco', force: 'Force', full: 'Full buy', bonus: 'Bonus' };
+
+export interface StandingOrders {
+  pace: number;              // -1 slow, 0 normal, 1 fast
+  autoTimeout: boolean;
+  ecoDiscipline: number;     // 0 loose (force often) .. 1 strict
+  vetoAuto: boolean;
+  mapBans?: string[];        // user-preferred bans, in order
+  mapPicks?: string[];
+}
+export const DEFAULT_ORDERS: StandingOrders = { pace: 0, autoTimeout: true, ecoDiscipline: 0.6, vetoAuto: true };
+
+export interface MatchSide {
+  orgId: string;
+  name: string;
+  tag: string;
+  players: Player[];          // 5 starters
+  bench: Player[];
+  iglId: string | null;
+  mapSkill: Record<string, number>;   // 0..1 practice per map
+  tendency: Record<string, { siteA: number; stackA: number }>; // playbook habits per map
+  prep: number;               // 0..1 how well they studied this opponent
+  orders: StandingOrders;
+  skinBonus: number;          // 0..0.05 confidence bonus (hard capped)
+  chemistry: number;          // -10..10
+  analyst: number;            // 0..1 staff quality that sharpens prep
+  coach: number;              // 0..1 improves timeouts and economy calls
+}
+
+export interface MatchCtx {
+  bo: 1 | 3 | 5;
+  stage: number;     // 0..1 pressure
+  lan: boolean;
+  fixedMap?: string; // ladder rotating map
+  patch: Patch;
+  seed: string;
+  log: boolean;      // keep round event logs
+  week: number;
+}
+
+export interface PlayerLine {
+  id: string; k: number; d: number; a: number; fk: number; fd: number; clutches: number; plants: number; rating: number;
+  rounds: number; utilThrown: number; utilUseful: number; multi: number; tiltPeak: number; agent: string;
+}
+
+export interface RoundSummary {
+  n: number;            // 1-based round number in map
+  winner: 0 | 1;        // team index
+  atkTeam: 0 | 1;
+  reason: RoundResult['reason'];
+  opening: string;
+  kills: { t: number; killer: string; victim: string; trade: boolean; first: boolean }[];
+  planted: boolean;
+  buy: [BuyType, BuyType];
+  clutch: { id: string; vs: number; won: boolean } | null;
+  timeout: 0 | 1 | null;
+  events?: RoundEvent[];
+  names?: string[];     // 10 names in sim index order
+  ids?: string[];
+  seed?: string;
+  score: [number, number];
+  calls: string[];
+}
+
+export interface MapResult {
+  map: string;
+  pickedBy: 0 | 1 | null;
+  score: [number, number];
+  winner: 0 | 1;
+  rounds: RoundSummary[];
+  lines: PlayerLine[];       // both teams
+  keyRounds: number[];       // indices into rounds
+  comps: [string[], string[]];
+  firstAtk: 0 | 1;
+}
+
+export interface MatchResult {
+  winner: 0 | 1;
+  maps: MapResult[];
+  mapScore: [number, number];
+  veto: { team: 0 | 1 | null; action: 'ban' | 'pick' | 'decider'; map: string }[];
+  mvp: string;
+  lines: PlayerLine[];       // aggregated over maps
+}
+
+// ---------------------------------------------------------------------------- live control
+export interface LiveCalls {
+  timeout?: boolean;
+  pace?: number;
+  sub?: { out: string; in: string };
+}
+export type LiveHook = (state: { map: number; round: number; score: [number, number] }) => LiveCalls | undefined;
+
+// ---------------------------------------------------------------------------- helpers
+
+export function ageAt(p: Player, week: number, weeksPerYear: number): number { return (week - p.birthWeek) / weeksPerYear; }
+
+function addDelta(s: Stats, d: StatDelta, mult = 1): void { for (const k of STAT_KEYS) if (d[k]) s[k] += d[k]! * mult; }
+
+/** Map veto. Teams value maps by practice minus what they know of the opponent. */
+export function veto(a: MatchSide, b: MatchSide, bo: 1 | 3 | 5, rng: Rng): MatchResult['veto'] {
+  const pool = [...MAP_IDS];
+  const out: MatchResult['veto'] = [];
+  const val = (t: MatchSide, o: MatchSide, m: string) => (t.mapSkill[m] ?? 0.3) - (o.mapSkill[m] ?? 0.3) * (0.4 + 0.6 * t.prep) + rng.range(-0.04, 0.04);
+  const seq: ('ban' | 'pick')[] = bo === 1 ? ['ban', 'ban', 'ban', 'ban'] : bo === 3 ? ['ban', 'ban', 'pick', 'pick'] : ['pick', 'pick', 'pick', 'pick'];
+  seq.forEach((act, i) => {
+    const ti = (i % 2) as 0 | 1;
+    const t = ti === 0 ? a : b, o = ti === 0 ? b : a;
+    let choice: string | undefined;
+    const prefs = act === 'ban' ? t.orders.mapBans : t.orders.mapPicks;
+    if (!t.orders.vetoAuto && prefs) choice = prefs.find((m) => pool.includes(m));
+    if (!choice) {
+      const sorted = [...pool].sort((x, y) => val(t, o, y) - val(t, o, x));
+      choice = act === 'ban' ? sorted[sorted.length - 1] : sorted[0];
+    }
+    pool.splice(pool.indexOf(choice), 1);
+    out.push({ team: ti, action: act, map: choice });
+  });
+  out.push({ team: null, action: 'decider', map: pool[0] });
+  return out;
+}
+
+/** Choose agents: each player's best agent for their role on this patch; guarantee smokes. */
+export function pickComp(players: Player[], patch: Patch): string[] {
+  const used = new Set<string>();
+  const comp: string[] = [];
+  for (const p of players) {
+    const opts = p.agents.length ? p.agents : agentsForRole(p.role).map((a) => ({ agent: a.id, prof: 0.4 }));
+    const best = [...opts].filter((o) => !used.has(o.agent)).sort((x, y) => y.prof * (patch.potency[y.agent] ?? 1) - x.prof * (patch.potency[x.agent] ?? 1))[0];
+    const ag = best?.agent ?? agentsForRole(p.role).find((a) => !used.has(a.id))?.id ?? 'vesper';
+    used.add(ag); comp.push(ag);
+  }
+  if (!comp.some((id) => (AGENT_BY_ID[id].kit.smoke ?? 0) >= 2)) {
+    // someone flexes onto a controller: the player with the weakest pick
+    const ctrl = agentsForRole('controller').find((a) => !used.has(a.id))!;
+    let worst = comp.length - 1, wv = Infinity;
+    comp.forEach((id, i) => { if (players[i].role === 'duelist') return; const pr = players[i].agents.find((x) => x.agent === id)?.prof ?? 0.3; if (pr < wv) { wv = pr; worst = i; } });
+    comp[worst] = ctrl.id;
+  }
+  return comp;
+}
+
+export function profOn(p: Player, agent: string): number {
+  const own = p.agents.find((a) => a.agent === agent)?.prof;
+  if (own !== undefined) return own;
+  return AGENT_BY_ID[agent]?.role === p.role ? 0.35 : 0.15;
+}
+
+interface Live { tilt: number; conf: number; credits: number; loadout: 0 | 1 | 2 | 3; armor: number; kept: boolean; }
+
+/** Effective stats for a player for one round. */
+function effStats(p: Player, side: MatchSide, ctx: MatchCtx, live: Live, map: string, sideNow: Side, situ: { pistol: boolean; buy: BuyType; behind: boolean; ahead: boolean; overtime: boolean; matchpoint: boolean; agent: string }, rng: Rng, matchForm: number): Stats {
+  const s: Stats = { ...p.stats };
+  // long-term form and today's form
+  const f = p.form * 0.6 + matchForm;
+  for (const k of STAT_KEYS) s[k] += f * (k === 'aim' || k === 'sense' ? 1 : 0.6);
+  // morale (50 neutral)
+  const mor = (p.morale - 50) / 10;
+  s.aim += mor * 0.6; s.cons += mor * 0.8; s.comms += mor * 0.4;
+  // tilt and confidence
+  s.aim -= live.tilt * 0.11; s.sense -= live.tilt * 0.09; s.cons -= live.tilt * 0.12; s.comms -= live.tilt * 0.06;
+  s.aim += live.conf; s.cons += live.conf;
+  // fatigue
+  s.aim -= p.fatigue * 0.07; s.cons -= p.fatigue * 0.09; s.sense -= p.fatigue * 0.04;
+  // stage pressure: composure from clutch and big-match experience
+  const exp = Math.min(1, p.matches / 120);
+  const composure = clamp(1 - p.stats.clutch / 110 - exp * 0.25, 0, 1);
+  s.aim -= ctx.stage * 9 * composure; s.sense -= ctx.stage * 5 * composure; s.cons -= ctx.stage * 6 * composure;
+  // map practice
+  const ms = side.mapSkill[map] ?? 0.3;
+  s.util += (ms - 0.5) * 16; s.sense += (ms - 0.5) * 10;
+  // agent proficiency
+  const pr = profOn(p, situ.agent);
+  s.util -= (1 - pr) * 14; s.aim -= (1 - pr) * 4;
+  // chemistry and skins (capped)
+  s.comms += side.chemistry * 0.8; s.sense += side.chemistry * 0.25;
+  const skin = Math.min(0.05, side.skinBonus);
+  s.aim *= 1 + skin * 0.5; s.cons *= 1 + skin * 0.5;
+  // traits
+  addDelta(s, traitMods(p.traits, 'always'));
+  addDelta(s, traitMods(p.traits, 'stage'), ctx.stage);
+  if (ctx.lan) addDelta(s, traitMods(p.traits, 'lan'));
+  if (situ.pistol) addDelta(s, traitMods(p.traits, 'pistol'));
+  if (situ.buy === 'eco') addDelta(s, traitMods(p.traits, 'eco'));
+  if (situ.buy === 'force') addDelta(s, traitMods(p.traits, 'force'));
+  addDelta(s, traitMods(p.traits, sideNow === 'atk' ? 'attack' : 'defense'));
+  if (situ.behind) addDelta(s, traitMods(p.traits, 'behind'));
+  if (situ.ahead) addDelta(s, traitMods(p.traits, 'ahead'));
+  if (situ.overtime) addDelta(s, traitMods(p.traits, 'overtime'));
+  if (situ.matchpoint) addDelta(s, traitMods(p.traits, 'matchpoint'));
+  if (p.bestMap) addDelta(s, traitMods(p.traits, p.bestMap === map ? 'bestMap' : 'otherMap'));
+  if (ctx.week - p.joinedWeek < 16) addDelta(s, traitMods(p.traits, 'newTeam'));
+  for (const k of STAT_KEYS) s[k] = clamp(s[k], 1, 100);
+  void rng;
+  return s;
+}
+
+function shotCaller(side: MatchSide, players: Player[], tiltOf: (id: string) => number): number {
+  const igl = players.find((p) => p.id === side.iglId) ?? null;
+  if (!igl) {
+    // nobody calls: the loudest voice does, badly
+    const best = [...players].sort((a, b) => b.stats.comms - a.stats.comms)[0];
+    return clamp(best.stats.comms * 0.45 + best.stats.sense * 0.25 - 8, 1, 100);
+  }
+  const bonus = igl.traits.reduce((s, t) => s + (TRAIT_BY_ID[t]?.igl ?? 0), 0);
+  return clamp(igl.stats.comms * 0.5 + igl.stats.sense * 0.5 + bonus - tiltOf(igl.id) * 0.2 + side.coach * 6, 1, 100);
+}
+
+// ---------------------------------------------------------------------------- map
+
+export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, rng: Rng, firstAtk: 0 | 1, hook?: LiveHook, mapIndex = 0, pickedBy: 0 | 1 | null = null): MapResult {
+  const m = getMap(map);
+  const sides = [A, B];
+  let starters: Player[][] = [A.players.slice(0, 5), B.players.slice(0, 5)];
+  const comps: [string[], string[]] = [pickComp(starters[0], ctx.patch), pickComp(starters[1], ctx.patch)];
+  const live = new Map<string, Live>();
+  for (const t of starters) for (const p of t) live.set(p.id, { tilt: 0, conf: 0, credits: 800, loadout: 0, armor: 0, kept: false });
+  // today's form: consistency sets the spread
+  const matchForm = new Map<string, number>();
+  for (const t of [...starters, A.bench, B.bench]) for (const p of t) {
+    const cons = clamp(p.stats.cons + traitMods(p.traits, 'always').cons! || p.stats.cons, 1, 100);
+    matchForm.set(p.id, rng.gauss(0, 1.2 + (100 - cons) / 11));
+  }
+  // playbook memory: own habits plus what prep says about the opponent
+  const mem: [TeamMemory, TeamMemory] = [newMemory(), newMemory()];
+  for (const ti of [0, 1] as const) {
+    const me = sides[ti], opp = sides[1 - ti];
+    const tOpp = opp.tendency[map] ?? { siteA: 0.5, stackA: 0.5 };
+    const k = (me.prep * (0.5 + me.analyst * 0.5)) * 6;
+    mem[ti].oppSiteHits = { A: tOpp.siteA * k, B: (1 - tOpp.siteA) * k };
+    mem[ti].oppStack = { A: tOpp.stackA * k * 0.6, B: (1 - tOpp.stackA) * k * 0.6 };
+    const tMe = me.tendency[map] ?? { siteA: 0.5, stackA: 0.5 };
+    // own habits: lean toward the site they always hit
+    (mem[ti] as TeamMemory & { lean?: number }).lean = (tMe.siteA - 0.5) * 2;
+  }
+  const score: [number, number] = [0, 0];
+  const lines = new Map<string, PlayerLine>();
+  const mkLine = (p: Player, agent: string): PlayerLine => ({ id: p.id, k: 0, d: 0, a: 0, fk: 0, fd: 0, clutches: 0, plants: 0, rating: 0, rounds: 0, utilThrown: 0, utilUseful: 0, multi: 0, tiltPeak: 0, agent });
+  starters.forEach((t, ti) => t.forEach((p, i) => lines.set(p.id, mkLine(p, comps[ti][i]))));
+  const rounds: RoundSummary[] = [];
+  const timeouts = [2, 2];
+  const streak = [0, 0];
+  const lossStreak = [0, 0];
+  const pace = [A.orders.pace, B.orders.pace];
+  let rnd = 0;
+  const impact = new Map<string, number>();
+  const pendingSub: (LiveCalls['sub'] | null)[] = [null, null];
+
+  while (true) {
+    rnd++;
+    const half = rnd <= 12 ? 0 : rnd <= 24 ? 1 : 2 + Math.floor((rnd - 25) / 2);
+    const ot = rnd > 24;
+    const atkTeam: 0 | 1 = (((half % 2 === 0) ? firstAtk : 1 - firstAtk)) as 0 | 1;
+    const pistol = rnd === 1 || rnd === 13;
+    if (pistol || (ot && (rnd - 25) % 2 === 0)) {
+      for (const t of starters) for (const p of t) { const L = live.get(p.id)!; L.credits = ot ? 5000 : 800; L.loadout = 0; L.armor = 0; L.kept = false; }
+    }
+    // live calls
+    const calls = hook?.({ map: mapIndex, round: rnd, score: [...score] as [number, number] });
+    let timeoutBy: 0 | 1 | null = null;
+    if (calls?.pace !== undefined) pace[0] = calls.pace;
+    if (calls?.sub) pendingSub[0] = calls.sub;
+    for (const ti of [0, 1] as const) {
+      const sub = pendingSub[ti];
+      if (sub) {
+        const idx = starters[ti].findIndex((p) => p.id === sub.out);
+        const inP = sides[ti].bench.find((p) => p.id === sub.in) ?? sides[ti].players.find((p) => p.id === sub.in);
+        if (idx >= 0 && inP && !starters[ti].includes(inP)) {
+          const outP = starters[ti][idx];
+          starters = starters.map((t, k) => (k === ti ? t.map((x, j) => (j === idx ? inP : x)) : t));
+          live.set(inP.id, { ...live.get(outP.id)!, tilt: 0, conf: 0 });
+          if (!lines.has(inP.id)) lines.set(inP.id, mkLine(inP, comps[ti][idx]));
+        }
+        pendingSub[ti] = null;
+      }
+    }
+    const wantsTimeout = (ti: 0 | 1) => {
+      if (timeouts[ti] <= 0 || pistol) return false;
+      if (ti === 0 && calls?.timeout) return true;
+      if (ti === 0 && hook && !sides[0].orders.autoTimeout) return false;
+      return sides[ti].orders.autoTimeout && lossStreak[ti] >= 3 && lossStreak[ti] % 3 === 0;
+    };
+    for (const ti of [0, 1] as const) if (timeoutBy === null && wantsTimeout(ti)) {
+      timeouts[ti]--; timeoutBy = ti;
+      const damp = starters[ti].reduce((s, p) => s + p.traits.reduce((x, t) => x + (TRAIT_BY_ID[t]?.teamTiltDamp ?? 0), 0), 0);
+      for (const p of starters[ti]) { const L = live.get(p.id)!; L.tilt *= clamp(0.62 - damp * 0.3 - sides[ti].coach * 0.15, 0.2, 0.8); }
+      for (const p of starters[1 - ti]) { const L = live.get(p.id)!; L.conf *= 0.4; }
+      streak[1 - ti] = 0;
+    }
+    // buys
+    const buys: [BuyType, BuyType] = ['pistol', 'pistol'];
+    for (const ti of [0, 1] as const) {
+      const ps = starters[ti];
+      if (pistol) { for (const p of ps) { const L = live.get(p.id)!; L.loadout = 0; L.armor = L.credits >= 800 ? 25 : 0; L.credits -= 400; } buys[ti] = 'pistol'; continue; }
+      const avg = ps.reduce((s, p) => s + live.get(p.id)!.credits, 0) / 5;
+      const igl = shotCaller(sides[ti], ps, (id) => live.get(id)?.tilt ?? 0);
+      const disc = sides[ti].orders.ecoDiscipline * (0.5 + igl / 200) + sides[ti].coach * 0.2;
+      const nextIfSave = avg + 1900 + Math.min(1000, lossStreak[ti] * 500);
+      const theirScore = score[1 - ti], ourScore = score[ti];
+      const mustWin = (theirScore >= 11 && !ot) || rnd === 12 || rnd === 24;
+      let buy: BuyType;
+      if (avg >= 3900) buy = 'full';
+      else if (avg >= 2600 && rounds.length && rounds[rounds.length - 1].winner === ti && (rnd === 2 || rnd === 14)) buy = 'bonus';
+      else if (mustWin && avg >= 1800) buy = 'force';
+      else if (nextIfSave >= 3900 && rng.chance(disc)) buy = 'eco';
+      else buy = avg >= 2000 ? 'force' : 'eco';
+      if (ourScore === 12 && !ot && avg >= 1800) buy = avg >= 3900 ? 'full' : 'force';
+      buys[ti] = buy;
+      for (const p of ps) {
+        const L = live.get(p.id)!;
+        if (L.kept && L.loadout >= 2 && buy !== 'full') { L.armor = Math.max(L.armor, 25); continue; } // saved rifle
+        if (buy === 'full' || (buy === 'force' && L.credits >= 3900)) { const cost = Math.min(L.credits, 3900); L.credits -= cost; L.loadout = cost >= 3900 ? 3 : 2; L.armor = 50; }
+        else if (buy === 'force' || buy === 'bonus') { const cost = Math.min(L.credits, 2300); L.credits -= cost; L.loadout = cost >= 1600 ? 2 : 1; L.armor = cost >= 2000 ? 25 : 0; }
+        else { const cost = Math.min(L.credits, L.credits >= 3000 ? 600 : 300); L.credits -= cost; L.loadout = cost >= 500 ? 1 : 0; L.armor = 0; if (L.kept) L.loadout = Math.max(L.loadout, 1) as 0 | 1; }
+      }
+    }
+    // build sim input
+    const sideOf = (ti: number): Side => (ti === atkTeam ? 'atk' : 'def');
+    const mkTeam = (ti: 0 | 1): TeamIn => {
+      const me = sides[ti];
+      const ps = starters[ti];
+      const tiltOf = (id: string) => live.get(id)?.tilt ?? 0;
+      const players: SimPlayerIn[] = ps.map((p, i) => {
+        const L = live.get(p.id)!;
+        const agent = comps[ti][i];
+        const situ = { pistol, buy: buys[ti], behind: score[ti] + 4 <= score[1 - ti], ahead: score[ti] >= score[1 - ti] + 4, overtime: ot, matchpoint: score[1 - ti] === 12 || (ot && score[1 - ti] > score[ti]), agent };
+        const eff = effStats(p, me, ctx, L, map, sideOf(ti), situ, rng, matchForm.get(p.id) ?? 0);
+        const kit = AGENT_BY_ID[agent].kit;
+        const util: Partial<Record<AbilityKind, number>> = {};
+        const kinds = Object.keys(kit) as AbilityKind[];
+        kinds.forEach((k, idx) => {
+          const n = kit[k] ?? 0;
+          if (buys[ti] === 'full' || buys[ti] === 'bonus') util[k] = n;
+          else if (buys[ti] === 'force') util[k] = Math.max(idx === 0 ? 1 : 0, Math.ceil(n / 2));
+          else util[k] = idx === 0 ? Math.min(1, n) : 0;
+        });
+        return {
+          id: p.id, name: p.handle, role: AGENT_BY_ID[agent].role, agent, traits: p.traits, eff,
+          ctx: { clutch: traitMods(p.traits, 'clutch'), postplant: traitMods(p.traits, 'postplant'), retake: traitMods(p.traits, 'retake'), firstDuel: traitMods(p.traits, 'firstDuel') },
+          loadout: L.loadout, armor: L.armor, util, potency: ctx.patch.potency[agent] ?? 1, behaviour: traitBehaviour(p.traits),
+        };
+      });
+      return { players, igl: shotCaller(me, ps, tiltOf), memory: mem[ti], pace: pace[ti] };
+    };
+    const atkIn = mkTeam(atkTeam), defIn = mkTeam((1 - atkTeam) as 0 | 1);
+    // habits: bias the attack toward the side's favourite site via its memory
+    const lean = ((mem[atkTeam] as TeamMemory & { lean?: number }).lean ?? 0);
+    const seed = `${ctx.seed}:m${mapIndex}:r${rnd}`;
+    const rrng = new Rng(seed);
+    const res = simulateRound({ map: m, atk: atkIn, def: defIn, rng: rrng, log: ctx.log, leanA: lean });
+    const winTeam: 0 | 1 = res.winner === 'atk' ? atkTeam : ((1 - atkTeam) as 0 | 1);
+    score[winTeam]++;
+    // memory updates
+    const opening = res.opening;
+    const am = mem[atkTeam];
+    am.stratScore[opening] = (am.stratScore[opening] ?? 0) * 0.7 + (res.winner === 'atk' ? 1 : -1);
+    am.lastStrat = opening;
+    const dm = mem[1 - atkTeam];
+    if (res.site) dm.oppSiteHits[res.site] = dm.oppSiteHits[res.site] * 0.85 + 1;
+    const setupA = +(res.setup.split('-')[0] ?? 2), setupB = +(res.setup.split('-')[2] ?? 2);
+    am.oppStack.A = am.oppStack.A * 0.8 + (setupA - 2) * 0.6; am.oppStack.B = am.oppStack.B * 0.8 + (setupB - 2) * 0.6;
+    // per-player lines, economy, tilt
+    const allIds = [...atkIn.players.map((p) => p.id), ...defIn.players.map((p) => p.id)];
+    const names = [...atkIn.players.map((p) => p.name), ...defIn.players.map((p) => p.name)];
+    const teamOfIdx = (i: number): 0 | 1 => (i < 5 ? atkTeam : ((1 - atkTeam) as 0 | 1));
+    const roundKills = new Map<string, number>();
+    for (const k of res.kills) {
+      const kid = allIds[k.killer], vid = allIds[k.victim];
+      const kl = lines.get(kid), vl = lines.get(vid);
+      if (kl) { kl.k++; if (k.first) kl.fk++; }
+      if (vl) { vl.d++; if (k.first) vl.fd++; }
+      for (const a of k.assist) { const al = lines.get(allIds[a]); if (al) al.a++; }
+      roundKills.set(kid, (roundKills.get(kid) ?? 0) + 1);
+      const KL = live.get(kid); if (KL) KL.credits += 200;
+      // tilt: dying hurts, first deaths more; trash talkers needle
+      const VL = live.get(vid);
+      const vp = starters[teamOfIdx(k.victim)].find((p) => p.id === vid);
+      if (VL && vp) {
+        const killerP = starters[teamOfIdx(k.killer)].find((p) => p.id === kid);
+        const opp = killerP ? killerP.traits.reduce((s, t) => s + (TRAIT_BY_ID[t]?.oppTilt ?? 0), 0) : 0;
+        VL.tilt = clamp(VL.tilt + (k.first ? 4 : 2.5) * traitNum(vp.traits, 'tiltGain') + opp, 0, 100);
+      }
+    }
+    for (const [id, n] of roundKills) { if (n >= 3) { const l = lines.get(id); if (l) l.multi++; } impact.set(id, (impact.get(id) ?? 0) + (n >= 2 ? 0.15 * n : 0)); }
+    if (res.clutch && res.clutch.won) { const cid = allIds[res.clutch.p]; const l = lines.get(cid); if (l) l.clutches++; impact.set(cid, (impact.get(cid) ?? 0) + 0.4 * res.clutch.vs); }
+    if (res.planted && res.planter >= 0) { const l = lines.get(allIds[res.planter]); if (l) l.plants++; }
+    allIds.forEach((id, i) => { const l = lines.get(id); if (l) { l.rounds++; l.utilThrown += res.utilThrown[i]; l.utilUseful += res.utilUseful[i]; } });
+    for (const ti of [0, 1] as const) {
+      const won = winTeam === ti;
+      for (const p of starters[ti]) {
+        const L = live.get(p.id)!;
+        const survived = res.survivors.some((i) => allIds[i] === p.id);
+        L.kept = survived;
+        if (!survived) { L.loadout = 0; L.armor = 0; }
+        if (won) { L.credits += 3000; L.tilt = Math.max(0, L.tilt - 5 * traitNum(p.traits, 'tiltGain') ** 0); L.conf = clamp(L.conf + 0.5, -3, 3); }
+        else {
+          L.credits += 1900 + Math.min(1000, lossStreak[ti] * 500);
+          L.tilt = clamp(L.tilt + 2.5 * traitNum(p.traits, 'tiltGain'), 0, 100);
+          L.conf = clamp(L.conf - 0.5, -3, 3);
+          if (pistol) { const pt = p.traits.reduce((s, t) => s + (TRAIT_BY_ID[t]?.pistolTilt ?? 0), 0); L.tilt = clamp(L.tilt + pt, 0, 100); }
+        }
+        if (res.planted && sideOf(ti) === 'atk') L.credits += 300;
+        L.credits = Math.min(9000, L.credits);
+        const l = lines.get(p.id); if (l) l.tiltPeak = Math.max(l.tiltPeak, L.tilt);
+      }
+      if (won) { streak[ti]++; lossStreak[ti] = 0; } else { streak[ti] = 0; lossStreak[ti]++; }
+    }
+    const clutch = res.clutch ? { id: allIds[res.clutch.p], vs: res.clutch.vs, won: res.clutch.won } : null;
+    rounds.push({
+      n: rnd, winner: winTeam, atkTeam, reason: res.reason, opening: res.opening,
+      kills: res.kills.map((k) => ({ t: k.t, killer: allIds[k.killer], victim: allIds[k.victim], trade: k.trade, first: k.first })),
+      planted: res.planted, buy: buys, clutch, timeout: timeoutBy, score: [...score] as [number, number], calls: res.calls,
+      ...(ctx.log ? { events: res.events, names, ids: allIds, seed } : {}),
+    });
+    // end conditions
+    if (!ot && (score[0] === 13 || score[1] === 13)) break;
+    if (ot && Math.abs(score[0] - score[1]) >= 2 && (rnd - 24) % 2 === 0) break;
+    if (rnd > 60) break;
+  }
+  // ratings: kills, survival, assists, first kills, impact; average ~1.0
+  const R = rounds.length;
+  for (const l of lines.values()) {
+    if (!l.rounds) continue;
+    const kpr = l.k / l.rounds, dpr = l.d / l.rounds, apr = l.a / l.rounds;
+    const imp = (impact.get(l.id) ?? 0) / l.rounds;
+    l.rating = Math.max(0.1, 0.42 * (kpr / 0.72) + 0.28 * ((1 - dpr) / 0.3) + 0.1 * (apr / 0.25) + 0.1 * ((l.fk - l.fd) / Math.max(1, l.rounds) * 6 + 1) + 0.1 + imp * 2);
+  }
+  // key rounds: clutches, big swings, the last round
+  const keyScore = rounds.map((r, i) => {
+    let s = 0;
+    if (r.clutch?.won) s += 3 + r.clutch.vs;
+    if (r.buy[r.winner] === 'eco' || r.buy[r.winner] === 'pistol' && r.buy[1 - r.winner] !== 'pistol') s += 2.5;
+    if (i === R - 1) s += 2;
+    if (r.n === 1 || r.n === 13) s += 1;
+    if (r.kills.length >= 9) s += 1;
+    const swing = Math.abs(r.score[0] - r.score[1]);
+    if (swing <= 1 && r.n > 20) s += 1.5;
+    return { i, s };
+  }).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.i).sort((a, b) => a - b);
+  return { map, pickedBy, score, winner: score[0] > score[1] ? 0 : 1, rounds, lines: [...lines.values()], keyRounds: keyScore, comps, firstAtk };
+}
+
+export function playMatch(A: MatchSide, B: MatchSide, ctx: MatchCtx, hook?: LiveHook): MatchResult {
+  const rng = new Rng(`match:${ctx.seed}`);
+  const v: MatchResult['veto'] = ctx.fixedMap ? [{ team: null, action: 'decider', map: ctx.fixedMap }] : veto(A, B, ctx.bo, rng);
+  let order: { map: string; by: 0 | 1 | null }[];
+  if (ctx.fixedMap) order = [{ map: ctx.fixedMap, by: null }];
+  else if (ctx.bo === 1) order = [{ map: v[v.length - 1].map, by: null }];
+  else order = v.filter((x) => x.action !== 'ban').map((x) => ({ map: x.map, by: x.team }));
+  const need = Math.ceil(ctx.bo / 2);
+  const mapScore: [number, number] = [0, 0];
+  const maps: MapResult[] = [];
+  for (let i = 0; i < order.length && mapScore[0] < need && mapScore[1] < need; i++) {
+    const firstAtk: 0 | 1 = order[i].by === null ? (rng.chance(0.5) ? 0 : 1) : ((1 - order[i].by!) as 0 | 1);
+    const r = playMap(order[i].map, A, B, ctx, rng.fork(i), firstAtk, hook, i, order[i].by);
+    maps.push(r);
+    mapScore[r.winner]++;
+  }
+  const agg = new Map<string, PlayerLine>();
+  for (const mp of maps) for (const l of mp.lines) {
+    const a = agg.get(l.id);
+    if (!a) { agg.set(l.id, { ...l }); continue; }
+    const tot = a.rounds + l.rounds;
+    a.rating = (a.rating * a.rounds + l.rating * l.rounds) / Math.max(1, tot);
+    a.k += l.k; a.d += l.d; a.a += l.a; a.fk += l.fk; a.fd += l.fd; a.clutches += l.clutches; a.plants += l.plants; a.rounds = tot;
+    a.utilThrown += l.utilThrown; a.utilUseful += l.utilUseful; a.multi += l.multi; a.tiltPeak = Math.max(a.tiltPeak, l.tiltPeak);
+  }
+  const winner: 0 | 1 = mapScore[0] > mapScore[1] ? 0 : 1;
+  const winIds = new Set((winner === 0 ? A : B).players.map((p) => p.id).concat((winner === 0 ? A : B).bench.map((p) => p.id)));
+  const lines = [...agg.values()];
+  const mvp = [...lines].filter((l) => winIds.has(l.id)).sort((a, b) => b.rating - a.rating)[0]?.id ?? lines[0]?.id ?? '';
+  return { winner, maps, mapScore, veto: v, mvp, lines };
+}
