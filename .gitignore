@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-apk
+test-results
+playwright-report
+.vite
+*.log
+scratch
+android/app/build
+android/.gradle
+android/build

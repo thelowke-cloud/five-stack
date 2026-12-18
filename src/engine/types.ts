@@ -1,0 +1,85 @@
+// Core engine types. Pure data: everything here is JSON-serialisable.
+
+export const STAT_KEYS = ['aim', 'sense', 'util', 'clutch', 'comms', 'cons'] as const;
+export type StatKey = (typeof STAT_KEYS)[number];
+export type Stats = Record<StatKey, number>;
+export const STAT_LABEL: Record<StatKey, string> = {
+  aim: 'Aim', sense: 'Game sense', util: 'Utility', clutch: 'Clutch', comms: 'Comms', cons: 'Consistency',
+};
+
+export type Role = 'duelist' | 'initiator' | 'controller' | 'sentinel';
+export const ROLES: Role[] = ['duelist', 'initiator', 'controller', 'sentinel'];
+
+export type Side = 'atk' | 'def';
+
+export interface AgentProf { agent: string; prof: number } // prof 0..1
+
+export interface Contract {
+  orgId: string;
+  wage: number;        // per week (game week)
+  untilWeek: number;   // absolute game week index
+  buyout: number;
+}
+
+export interface Player {
+  id: string;
+  handle: string;
+  lang: string;           // language code for chemistry
+  region: string;         // scouting region
+  birthWeek: number;      // absolute game week when born (age = (week - birthWeek)/WEEKS_PER_YEAR)
+  stats: Stats;
+  potential: number;      // hidden ceiling for stat average (1..100)
+  role: Role;
+  agents: AgentProf[];
+  traits: string[];
+  revealed: string[];     // traits the user's org knows about
+  form: number;           // -10..10 long-term form
+  formHistory: number[];  // last ratings (for sparkline)
+  morale: number;         // 0..100
+  fatigue: number;        // 0..100
+  contract: Contract | null;
+  rr: number;             // ranked rating (solo queue)
+  peakRr: number;
+  peakDiv: number;        // highest team ladder division played (index)
+  fame: number;
+  friends: string[];
+  isUser?: boolean;
+  retired?: boolean;
+  bestMap?: string;
+  matches: number;
+  kills: number; deaths: number;
+  joinedWeek: number;
+  benchWeeks: number;
+}
+
+export interface Org {
+  id: string;
+  name: string;
+  tag: string;           // 2-4 letter tag
+  color: string;
+  isUser?: boolean;
+  isRival?: boolean;     // the rival org that climbs with the user
+  owner: string;         // owner character name
+  roster: string[];      // player ids (starters first 5, rest bench)
+  igl: string | null;    // shot-caller id
+  money: number;
+  fans: number;
+  rep: number;           // reputation 0..100
+  tier: string;          // current competition tier key
+  partner: boolean;
+  circuitPoints: number;
+  pointsCore: string[];  // starters when points were earned (for 3 of 5 rule)
+  style: OrgStyle;
+  wageBudget: number;
+  history: { season: number; tier: string; place: number }[];
+  trophies: Trophy[];
+  mapPrefs: Record<string, number>; // practice level per map 0..1
+  staff: string[];
+  facilities: Record<string, number>;
+}
+
+export type OrgStyle = 'aim' | 'balanced' | 'deep' | 'stars' | 'youth';
+
+export interface Trophy { name: string; season: number; tier: string; place: number; week: number; }
+
+export interface StatDelta { aim?: number; sense?: number; util?: number; clutch?: number; comms?: number; cons?: number; }
