@@ -12,12 +12,12 @@ export const SALTWORKS: MapDef = {
     { name: 'B Site', x: 40, y: 11, w: 16, h: 14, kind: 'siteB' },
     { name: 'A CT', x: 14, y: 5, w: 9, h: 7 },
     { name: 'B CT', x: 37, y: 5, w: 9, h: 7 },
-    { name: 'Mid Top', x: 27, y: 9, w: 6, h: 8 },
+    { name: 'Mid Top', x: 23, y: 9, w: 5, h: 8 },
     { name: 'Courtyard', x: 22, y: 16, w: 16, h: 10 },
     { name: 'A Link', x: 19, y: 18, w: 4, h: 4 },
     { name: 'B Link', x: 37, y: 18, w: 4, h: 4 },
     { name: 'Mid', x: 27, y: 25, w: 6, h: 18 },
-    { name: 'Mid Bottom', x: 28, y: 42, w: 4, h: 7 },
+    { name: 'Mid Bottom', x: 31, y: 42, w: 4, h: 7 },
     { name: 'Attacker Spawn', x: 21, y: 48, w: 18, h: 9, kind: 'spawnA' },
     { name: 'A Lobby', x: 4, y: 44, w: 14, h: 10 },
     { name: 'A Tunnel', x: 17, y: 49, w: 5, h: 4 },
@@ -28,7 +28,7 @@ export const SALTWORKS: MapDef = {
     { name: 'B Main', x: 47, y: 30, w: 6, h: 15 },
     { name: 'B Door', x: 48, y: 23, w: 4, h: 8 },
   ],
-  boxes: [[8, 15, 3, 3], [14, 19, 2, 2], [49, 15, 3, 3], [44, 19, 2, 2], [29, 20, 2, 2], [9, 48, 2, 2], [49, 48, 2, 2], [29, 33, 2, 2]],
+  boxes: [[8, 15, 3, 3], [14, 19, 2, 2], [49, 15, 3, 3], [44, 19, 2, 2], [29, 20, 2, 2], [9, 48, 2, 2], [49, 48, 2, 2], [29, 33, 2, 2], [30, 50, 6, 2], [23, 5, 5, 2]],
 };
 
 export const KILN: MapDef = {
@@ -40,13 +40,13 @@ export const KILN: MapDef = {
     { name: 'B Site', x: 42, y: 12, w: 13, h: 10, kind: 'siteB' },
     { name: 'B Back', x: 36, y: 5, w: 10, h: 4 },
     { name: 'B Heaven', x: 43, y: 8, w: 4, h: 5 },
-    { name: 'Mid Top', x: 28, y: 9, w: 5, h: 8 },
+    { name: 'Mid Top', x: 25, y: 9, w: 4, h: 8 },
     { name: 'Mid', x: 26, y: 16, w: 9, h: 14 },
     { name: 'A Window', x: 22, y: 20, w: 5, h: 3 },
     { name: 'B Market', x: 38, y: 18, w: 6, h: 9 },
     { name: 'B Short', x: 34, y: 22, w: 5, h: 3 },
     { name: 'Attacker Spawn', x: 22, y: 49, w: 18, h: 9, kind: 'spawnA' },
-    { name: 'Mid Bottom', x: 28, y: 29, w: 5, h: 21 },
+    { name: 'Mid Bottom', x: 31, y: 29, w: 4, h: 21 },
     { name: 'A Long', x: 3, y: 30, w: 8, h: 22 },
     { name: 'A Long Door', x: 5, y: 25, w: 5, h: 6 },
     { name: 'A Yard', x: 10, y: 46, w: 13, h: 6 },
@@ -54,7 +54,7 @@ export const KILN: MapDef = {
     { name: 'B Door', x: 50, y: 21, w: 4, h: 8 },
     { name: 'B Lobby', x: 39, y: 44, w: 10, h: 6 },
   ],
-  boxes: [[8, 13, 3, 3], [15, 18, 2, 3], [12, 22, 2, 2], [46, 15, 2, 2], [51, 16, 2, 2], [29, 21, 2, 2], [40, 22, 2, 2], [6, 38, 2, 3]],
+  boxes: [[8, 13, 3, 3], [15, 18, 2, 3], [12, 22, 2, 2], [46, 15, 2, 2], [51, 16, 2, 2], [29, 21, 2, 2], [40, 22, 2, 2], [6, 38, 2, 3], [30, 52, 6, 2]],
 };
 
 export const LONGREACH: MapDef = {
@@ -86,11 +86,13 @@ export const BELLHOUSE: MapDef = {
     { name: 'B Site', x: 31, y: 7, w: 12, h: 11, kind: 'siteB' },
     { name: 'B CT', x: 28, y: 4, w: 6, h: 4 },
     { name: 'Courtyard', x: 17, y: 12, w: 12, h: 10 },
-    { name: 'Mid Top', x: 21, y: 7, w: 4, h: 6 },
+    { name: 'Mid Top', x: 18, y: 7, w: 4, h: 6 },
     { name: 'A Short', x: 14, y: 14, w: 4, h: 3 },
     { name: 'B Short', x: 28, y: 16, w: 4, h: 3 },
     { name: 'Attacker Spawn', x: 15, y: 37, w: 16, h: 7, kind: 'spawnA' },
-    { name: 'Mid', x: 20, y: 21, w: 6, h: 17 },
+    { name: 'Mid', x: 23, y: 21, w: 5, h: 12 },
+    { name: 'Mid Link', x: 17, y: 31, w: 11, h: 4 },
+    { name: 'Mid Bottom', x: 17, y: 34, w: 4, h: 4 },
     { name: 'A Main', x: 5, y: 17, w: 5, h: 18 },
     { name: 'A Lobby', x: 5, y: 33, w: 11, h: 6 },
     { name: 'B Main', x: 36, y: 17, w: 5, h: 18 },
@@ -115,10 +117,10 @@ export const QUARRY: MapDef = {
     { name: 'Mid Gap', x: 29, y: 19, w: 6, h: 12 },
     { name: 'B Ramp', x: 47, y: 21, w: 9, h: 10 },
     { name: 'Lower Field', x: 5, y: 30, w: 54, h: 14 },
-    { name: 'Spawn Exit', x: 26, y: 43, w: 12, h: 8 },
+    { name: 'Spawn Exit', x: 36, y: 43, w: 7, h: 8 },
     { name: 'Attacker Spawn', x: 22, y: 50, w: 20, h: 8, kind: 'spawnA' },
   ],
-  boxes: [[10, 12, 2, 2], [16, 16, 3, 2], [52, 12, 2, 2], [45, 16, 3, 2], [31, 14, 2, 2], [14, 35, 3, 3], [30, 35, 4, 2], [46, 34, 3, 3], [22, 39, 2, 2], [40, 39, 2, 2], [31, 25, 2, 2]],
+  boxes: [[10, 12, 2, 2], [16, 16, 3, 2], [52, 12, 2, 2], [45, 16, 3, 2], [31, 14, 2, 2], [14, 35, 3, 3], [30, 35, 4, 2], [46, 34, 3, 3], [22, 39, 2, 2], [35, 39, 9, 2], [31, 25, 2, 2]],
 };
 
 export const MAP_DEFS: MapDef[] = [SALTWORKS, KILN, LONGREACH, BELLHOUSE, QUARRY];

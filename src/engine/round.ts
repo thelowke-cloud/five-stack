@@ -97,6 +97,7 @@ interface P {
   utilThrown: number; utilUseful: number;
   firstDuelDone: boolean;
   resume: { dest: number; task: Task } | null;
+  fetching: boolean;
 }
 
 interface ActiveUtil { id: number; u: UtilKind; x: number; y: number; x2: number; y2: number; r: number; until: number; owner: number; side: Side; used: boolean }
@@ -433,6 +434,8 @@ export class RoundSim {
       if (!p.alive || p.target < 0) continue;
       const q = this.ps[p.target];
       if (!q.alive) { p.target = -1; continue; }
+      // utility thrown since the last check (a smoke or wall landing) can still break the line
+      if (q.moving || !this.sightClear(p.node, q.node) || p.blindUntil > p.fireAt) { p.target = -1; p.fireAt = Infinity; this.dirty = true; continue; }
       // close duel: the shooter takes damage
       if (q.target === p.i && q.fireAt - p.fireAt < 0.3) {
         p.hp -= this.rng.int(20, 85);
@@ -464,6 +467,7 @@ export class RoundSim {
     for (const o of this.ps) if (o.target === victim.i) { o.target = -1; o.fireAt = Infinity; }
     if (victim.planting >= 0) { victim.planting = -1; this.emit({ t, k: 'plantStop', p: victim.i }); }
     if (victim.defusing >= 0) { victim.defusing = -1; this.emit({ t, k: 'defuseStop', p: victim.i }); }
+    if (victim.fetching && this.spikeNode >= 0) { victim.fetching = false; this.assignFetch(); }
     if (victim.spikeCarrier && this.plantedAt < 0) {
       victim.spikeCarrier = false; this.spikeNode = victim.node;
       this.emit({ t, k: 'drop', node: victim.node });
@@ -633,7 +637,7 @@ export class RoundSim {
     }
     if (!this.lanes.length) this.lanes = [lanes[0]];
     const paceShift = -atk.pace * 8;
-    this.execT = type === 'rush' ? 0 : type === 'exec' ? this.rng.range(16, 34) + paceShift : type === 'split' ? this.rng.range(20, 36) + paceShift : type === 'fake' ? this.rng.range(30, 44) + paceShift : this.rng.range(40, 58) + paceShift;
+    this.execT = type === 'rush' ? 0 : type === 'exec' ? this.rng.range(14, 32) + paceShift : type === 'split' ? this.rng.range(18, 34) + paceShift : type === 'fake' ? this.rng.range(24, 38) + paceShift : this.rng.range(32, 50) + paceShift;
     this.execT = Math.max(0, this.execT);
   }
 
@@ -718,6 +722,7 @@ export class RoundSim {
     const holds = this.tac.smokeSpots[site];
     let delay = 0;
     for (const p of atk) {
+      if (p.fetching) continue;
       if (p.group === 2 && this.plantedAt < 0) {
         // lurker hits the flank when the go is called
         const ln = this.rng.pick(this.tac.lanes[site]);
@@ -954,10 +959,12 @@ export class RoundSim {
     const atk = this.ps.filter((p) => p.alive && p.side === 'atk');
     if (!atk.length) return;
     const best = atk.sort((a, b) => this.dist(a.moving ? a.to : a.node, this.spikeNode) - this.dist(b.moving ? b.to : b.node, this.spikeNode))[0];
-    (best as P & { fetchReturn?: number }).fetchReturn = 1;
+    for (const q of this.ps) q.fetching = false;
+    best.fetching = true;
     this.setPath(best, this.spikeNode, 'fetch', { speed: RUN_SPEED });
   }
   afterPickup(p: P) {
+    p.fetching = false;
     const ln = this.lanes[0];
     const plant = this.siteOfNode(p.node) === this.site ? this.rng.pick(this.m.plant[this.site]) : ln.plant;
     this.setPath(p, plant, 'exec', { speed: RUN_SPEED });
@@ -1105,7 +1112,7 @@ export class RoundSim {
     if (this.plantedAt < 0 && this.t > 78 && !(this as { lateGo?: boolean }).lateGo) {
       (this as { lateGo?: boolean }).lateGo = true;
       for (const p of this.ps) {
-        if (!p.alive || p.side !== 'atk' || p.target >= 0) continue;
+        if (!p.alive || p.side !== 'atk' || p.target >= 0 || p.fetching) continue;
         const carrier = p.spikeCarrier;
         const plant = this.m.plant[this.site].reduce((b, x) => this.dist(p.node, x) < this.dist(p.node, b) ? x : b, this.m.plant[this.site][0]);
         this.setPath(p, carrier ? plant : this.rng.pick(this.tac.siteEntryHolds[this.site]), 'exec', { speed: RUN_SPEED });
@@ -1191,7 +1198,7 @@ export class RoundSim {
       path: [], speed: RUN_SPEED, waitUntil: 0, task: 'spawn', face: side === 'atk' ? -Math.PI / 2 : Math.PI / 2, watch: -1,
       target: -1, fireAt: Infinity, blindUntil: 0, revealedUntil: 0, stunUntil: 0, lastKillT: -10, group: 0,
       util: { ...inp.util }, dmgFrom: new Map(), flashedBy: -1, flashedUntil: 0, planting: -1, defusing: -1, spikeCarrier: false,
-      utilThrown: 0, utilUseful: 0, firstDuelDone: false, resume: null,
+      utilThrown: 0, utilUseful: 0, firstDuelDone: false, resume: null, fetching: false,
     });
     const aSp = this.rng.shuffle([...this.m.spawnA]), dSp = this.rng.shuffle([...this.m.spawnD]);
     atk.players.forEach((p, k) => this.ps.push(mk(p, 'atk', atk, k, aSp[k % aSp.length])));

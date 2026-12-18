@@ -43,6 +43,13 @@ export function mapTactics(m: CompiledMap): MapTactics {
     return ids.reduce((b, i) => (Math.hypot(m.nodes[i].x - cx, m.nodes[i].y - cy) < Math.hypot(m.nodes[b].x - cx, m.nodes[b].y - cy) ? i : b), ids[0]);
   };
   const siteCenter = { A: centerOf(m.site.A), B: centerOf(m.site.B) };
+  // how much a node hugs a wall (0..1): standing against cover reads better than standing in the open
+  const wallness = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let c = 0; const nd = m.nodes[i];
+    for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2; const x = nd.x + Math.cos(a) * 1.8, y = nd.y + Math.sin(a) * 1.8; const cx = Math.floor(x * 4), cy = Math.floor(y * 4); if (cx < 0 || cy < 0 || cx >= m.rw || cy >= m.rh || !m.raster[cy * m.rw + cx]) c++; }
+    wallness[i] = c / 16;
+  }
   const siteRoomName = { A: m.def.rooms.find((r) => r.kind === 'siteA')!.name, B: m.def.rooms.find((r) => r.kind === 'siteB')!.name };
   const doors = { A: [] as number[], B: [] as number[] };
   const ctDoors = { A: [] as number[], B: [] as number[] };
@@ -83,7 +90,7 @@ export function mapTactics(m: CompiledMap): MapTactics {
         if (D(x, d) > D(stage, d) + 5) continue;
         stageSpots.push(x);
       }
-      stageSpots.sort((a, b) => D(a, stage) - D(b, stage));
+      stageSpots.sort((a, b) => (D(a, stage) - wallness[a] * 8) - (D(b, stage) - wallness[b] * 8));
       lanes[s].push({ id: `${s}${lanes[s].length}`, label, site: s, door: d, stage, stageSpots: stageSpots.slice(0, 5), plant, path, score: 1, exposed: -1 });
     }
     // dedupe lanes that share the same staging point and label
@@ -106,7 +113,7 @@ export function mapTactics(m: CompiledMap): MapTactics {
       const dd = Math.min(...seen.map((d) => Math.hypot(m.nodes[d].x - nd.x, m.nodes[d].y - nd.y)));
       const distScore = dd < 3 ? -2 : dd > 16 ? -1 : 1;
       const watch = seen.reduce((b, d) => (D(i, d) < D(i, b) ? d : b), seen[0]);
-      holds[s].push({ node: i, watch, score: seen.length * 2 + (nd.cover ? 1.5 : 0) + distScore });
+      holds[s].push({ node: i, watch, score: seen.length * 2 + (nd.cover ? 1.5 : 0) + distScore + wallness[i] * 3 });
     }
     holds[s].sort((a, b) => b.score - a.score);
     if (!holds[s].length) holds[s] = m.site[s].map((i) => ({ node: i, watch: doors[s][0], score: 0 }));
@@ -185,7 +192,7 @@ export function mapTactics(m: CompiledMap): MapTactics {
       if (i === pn || !S(i, pn)) continue;
       const d = D(i, pn);
       if (d < 4 || d > 16) continue;
-      out.push({ i, s: (m.nodes[i].cover ? 3 : 0) + (distA[i] < distA[pn] ? 2 : 0) - Math.abs(d - 9) * 0.2 });
+      out.push({ i, s: (m.nodes[i].cover ? 3 : 0) + wallness[i] * 3 + (distA[i] < distA[pn] ? 2 : 0) - Math.abs(d - 9) * 0.2 });
     }
     out.sort((a, b) => b.s - a.s);
     const r = out.slice(0, 6).map((o) => o.i);

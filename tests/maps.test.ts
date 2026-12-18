@@ -58,3 +58,15 @@ describe('map validator', () => {
     });
   }
 });
+
+describe('spawn exposure', () => {
+  for (const def of MAP_DEFS) {
+    it(`${def.name}: spawns cannot see each other and attackers cannot see a site from spawn`, () => {
+      const m = getMap(def.id); const n = m.nodes.length;
+      for (const a of m.spawnA) {
+        for (const d of m.spawnD) expect(m.sight[a * n + d], `spawn ${a}-${d}`).toBe(0);
+        for (const s of [...m.site.A, ...m.site.B]) expect(m.sight[a * n + s], `site ${a}-${s}`).toBe(0);
+      }
+    });
+  }
+});

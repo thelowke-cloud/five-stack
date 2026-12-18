@@ -136,9 +136,9 @@ export class MapRenderer {
     const sp = spikeAt(tl, t);
     if (sp && sp.carrier < 0) {
       const [x, y] = sp.pos;
-      const r = R * 0.9;
-      g.fillStyle = COLORS.gold;
-      g.beginPath(); g.moveTo(this.X(x), this.Y(y) - r); g.lineTo(this.X(x) + r, this.Y(y)); g.lineTo(this.X(x), this.Y(y) + r); g.lineTo(this.X(x) - r, this.Y(y)); g.closePath(); g.fill();
+      const r = R * 1.2;
+      g.fillStyle = COLORS.gold; g.strokeStyle = COLORS.ground; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(this.X(x), this.Y(y) - r); g.lineTo(this.X(x) + r, this.Y(y)); g.lineTo(this.X(x), this.Y(y) + r); g.lineTo(this.X(x) - r, this.Y(y)); g.closePath(); g.fill(); g.stroke();
       if (sp.planted) {
         const pulse = 0.5 + 0.5 * Math.sin(t * 6);
         g.strokeStyle = `rgba(242,193,78,${0.25 + 0.35 * pulse})`; g.lineWidth = 1;
