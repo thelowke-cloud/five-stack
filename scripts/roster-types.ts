@@ -26,8 +26,8 @@ export function buildRaw(type: RType, lvl: number, rng: Rng, taken: Set<string>)
   if (type === 'balanced') return [g('fragger', lvl), g('support', lvl), g('caller', lvl), g('anchor', lvl), g('flex', lvl), g('flex', lvl - 6)];
   if (type === 'deep') return [g('fragger', lvl, 9), g('support', lvl, 9), g('caller', lvl, 9), g('anchor', lvl, 9), g('support', lvl, 9), g('anchor', lvl - 1, 9), g('flex', lvl - 1, 9)];
   // stars: two expensive players with stage traits, three cheap ones
-  const s1 = g('fragger', lvl + 9); s1.traits = ['fearless', 'nerves_of_lan', 'streaky']; s1.stats.clutch = clamp(s1.stats.clutch + 6, 1, 99); s1.stats.cons = clamp(s1.stats.cons - 18, 1, 99);
-  const s2 = g('flex', lvl + 8); s2.traits = ['fearless', 'ice_veins']; s2.stats.clutch = clamp(s2.stats.clutch + 6, 1, 99); s2.stats.cons = clamp(s2.stats.cons - 18, 1, 99);
+  const s1 = g('fragger', lvl + 9); s1.traits = ['fearless', 'nerves_of_lan']; s1.stats.clutch = clamp(s1.stats.clutch + 6, 1, 99);
+  const s2 = g('flex', lvl + 8); s2.traits = ['fearless', 'ice_veins']; s2.stats.clutch = clamp(s2.stats.clutch + 6, 1, 99);
   return [s1, s2, g('caller', lvl - 5), g('support', lvl - 6), g('anchor', lvl - 6), g('flex', lvl - 9)];
 }
 

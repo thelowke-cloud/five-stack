@@ -190,7 +190,7 @@ function effStats(p: Player, side: MatchSide, ctx: MatchCtx, live: Live, map: st
   // chemistry and skins (capped)
   s.comms += side.chemistry * 0.8; s.sense += side.chemistry * 0.25;
   const skin = Math.min(0.05, side.skinBonus);
-  s.aim *= 1 + skin * 0.5; s.cons *= 1 + skin * 0.5;
+  s.aim *= 1 + skin * 0.1; s.cons *= 1 + skin * 0.1;
   // traits
   addDelta(s, traitMods(p.traits, 'always'));
   addDelta(s, traitMods(p.traits, 'stage'), ctx.stage);

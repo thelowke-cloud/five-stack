@@ -17,6 +17,7 @@ function pair(rng: Rng, lvl: number) {
   return { A: base.map((p) => ({ ...p, id: p.id + 'a', stats: { ...p.stats }, traits: [] as string[] })), B: base.map((p) => ({ ...p, id: p.id + 'b', stats: { ...p.stats }, traits: [] as string[] })) };
 }
 const traits: [string, number][] = [['fearless', 0.9], ['nervous', 0.9], ['pistol_tilt', 0], ['hot_head', 0], ['ice_veins', 0.9], ['clutch_gene', 0], ['metronome', 0], ['streaky', 0], ['eco_demon', 0], ['quiet_genius', 0], ['leader', 0], ['util_nerd', 0], ['info_hoarder', 0], ['one_tap', 0], ['comeback', 0], ['baiter', 0], ['entry_king', 0]];
+if (!process.env.SKINS_ONLY) {
 console.log('| trait | stage | round win % with trait on all five |');
 console.log('|---|---|---|');
 for (const [t, stage] of traits) {
@@ -28,6 +29,7 @@ for (const [t, stage] of traits) {
     for (const rd of r.rounds) { tot++; if (rd.winner === 0) won++; }
   }
   console.log(`| ${t} | ${stage} | ${(won / tot * 100).toFixed(1)}% |`);
+}
 }
 // skins: the same bo3 with and without the maximum skin bonus (5%)
 let wSkin = 0, wNo = 0; const M = N * 3;
