@@ -7,7 +7,7 @@ import { prepareRanked, finishRanked, currentPlan, warmUp, reactionResult, revie
 import { JOB_NAME, JOB_HOW, RISK_NAME, PRIORITY_NAME, MONEY_NAME, JOBS_FOR_ROLE, focusOf, focusWord, planLabel, type MatchPlan, type Job } from '../../engine/plan';
 import { AGENTS, agentsForRole } from '../../engine/agents';
 import { MAP_IDS } from '../../engine/maps/maps';
-import { isOpen, lockReason } from '../../engine/unlocks';
+import { isOpen, lockReason, nextUnlocks } from '../../engine/unlocks';
 import { STAT_LABEL } from '../../engine/types';
 import { runMatch } from '../simClient';
 import { pageHead } from './menu';
@@ -52,43 +52,80 @@ export function setPlanField(p: MatchPlan, field: string, v: string) {
   x[field] = (field === 'siteAtk' || field === 'siteDef') && !v ? null : v;
 }
 
+// ---------------------------------------------------------------- the page: a summary, a grid of tiles, a bar
+/** One option the player can set. Only unlocked options are shown, so a new player sees two or three. */
+interface Opt { key: string; label: string; value: string; choices: { v: string; name: string; sub?: string }[]; cur: string; lock?: string }
+function options(app: App, d: Draft): Opt[] {
+  const w = app.w!; const me = userPlayer(w); const s = w.solo;
+  const contacts = s.contacts.map((id) => w.players[id]).filter((p) => p && !p.retired);
+  const myAgents = [...new Set([...me.agents.map((a) => a.agent), ...agentsForRole(me.role).map((a) => a.id)])].slice(0, 5);
+  const jobs: Job[] = isOpen(w, 'jobs') ? ['entry', 'trade', 'anchor', 'lurker', 'support'] : JOBS_FOR_ROLE[me.role];
+  const p = d.plan;
+  const site = (x: 'A' | 'B' | null) => x ?? 'Team call';
+  const all: Opt[] = [
+    { key: 'job', label: 'Job', value: JOB_NAME[p.job], cur: p.job, choices: jobs.map((j) => ({ v: j, name: JOB_NAME[j], sub: JOB_HOW[j] })) },
+    { key: 'risk', label: 'Risk', value: RISK_NAME[p.risk], cur: p.risk, lock: 'risk', choices: (['safe', 'normal', 'aggressive'] as const).map((r) => ({ v: r, name: RISK_NAME[r], sub: RISK_HOW[r] })) },
+    { key: 'priority', label: 'Priority', value: PRIORITY_NAME[p.priority], cur: p.priority, lock: 'priority', choices: (['kills', 'round', 'team'] as const).map((r) => ({ v: r, name: PRIORITY_NAME[r] })) },
+    { key: 'money', label: 'Money', value: MONEY_NAME[p.money], cur: p.money, lock: 'money', choices: (['follow', 'force', 'save'] as const).map((r) => ({ v: r, name: MONEY_NAME[r] })) },
+    { key: 'sites', label: 'Sites', value: !p.siteAtk && !p.siteDef ? 'Team call' : [p.siteAtk ? `Hit ${p.siteAtk}` : '', p.siteDef ? `Hold ${p.siteDef}` : ''].filter(Boolean).join(' · '), cur: `siteAtk:${p.siteAtk ?? ''},siteDef:${p.siteDef ?? ''}`, lock: 'where',
+      choices: [{ v: 'siteAtk:', name: 'Attack: the team calls it' }, { v: 'siteAtk:A', name: 'Attack: prefer A' }, { v: 'siteAtk:B', name: 'Attack: prefer B' }, { v: 'siteDef:', name: 'Defence: the team calls it' }, { v: 'siteDef:A', name: 'Defence: hold A' }, { v: 'siteDef:B', name: 'Defence: hold B' }] },
+    { key: 'map', label: 'Map', value: d.map ? cap(d.map) : 'Any', cur: d.map, lock: 'mapPick', choices: [{ v: '', name: 'Any' }, ...MAP_IDS.map((m) => ({ v: m, name: cap(m), sub: mapRecord(app, m) }))] },
+    { key: 'agent', label: 'Agent', value: d.agent ? AGENTS.find((x) => x.id === d.agent)?.name ?? d.agent : 'Best for me', cur: d.agent, lock: 'agentPick', choices: [{ v: '', name: 'Best for me' }, ...myAgents.map((a) => ({ v: a, name: AGENTS.find((x) => x.id === a)?.name ?? a }))] },
+    { key: 'duo', label: 'Queue', value: d.duo ? w.players[d.duo]?.handle ?? 'Alone' : 'Alone', cur: d.duo, lock: 'duo', choices: [{ v: '', name: 'Alone' }, ...contacts.slice(0, 5).map((c) => ({ v: c.id, name: c.handle }))] },
+    { key: 'lobby', label: 'In the lobby', value: ({ quiet: 'Carry quietly', call: 'Call shots', flame: 'Flame' } as const)[s.lobby ?? 'quiet'], cur: s.lobby ?? 'quiet', lock: 'lobby', choices: [{ v: 'quiet', name: 'Carry quietly' }, { v: 'call', name: 'Call shots', sub: 'Talkers and teams notice you' }, { v: 'flame', name: 'Flame', sub: 'Only fraggers add you' }] },
+    { key: 'warm', label: 'Warm-up', value: (s.warmup ?? 0) > 0 ? `Ready (+${s.warmup})` : 'None', cur: '', lock: 'warmup', choices: [{ v: 'warm', name: 'Warm up', sub: 'Costs 2 focus' }, { v: 'drill', name: 'Reaction test', sub: 'A fast result gives a better start' }] },
+  ];
+  return all.filter((o) => !o.lock || isOpen(w, o.lock));
+}
+const RISK_HOW: Record<string, string> = { safe: 'Hold angles, wait for them', normal: 'Take the fights that come', aggressive: 'Take the first duel' };
+function mapRecord(app: App, m: string): string {
+  const h = app.w!.solo.history.filter((x) => x.map === m);
+  return h.length ? `Your last ${Math.min(10, h.length)}: ${h.slice(-10).filter((x) => x.win).length}-${h.slice(-10).filter((x) => !x.win).length}` : '';
+}
+let sheetFor: string | null = null;
+
 const planView: Screen = {
   render(app) {
-    const w = app.w!; const me = userPlayer(w); const s = w.solo; const d = getDraft(app);
+    const w = app.w!; const s = w.solo; const d = getDraft(app);
     const f = Math.round(focusOf(w, app.now()));
-    const contacts = s.contacts.map((id) => w.players[id]).filter((p) => p && !p.retired);
-    const myAgents = [...new Set([...me.agents.map((a) => a.agent), ...agentsForRole(me.role).map((a) => a.id)])].slice(0, 5);
     const presets = s.presets ?? [];
-    const warm = (s.warmup ?? 0) > 0;
+    const opts = options(app, d);
+    const next = nextUnlocks(w, 4).find((u) => ['risk', 'priority', 'money', 'where', 'mapPick', 'agentPick', 'duo', 'lobby', 'warmup', 'jobs'].includes(u.item.id));
+    const open = sheetFor ? opts.find((o) => o.key === sheetFor) : null;
     return `${pageHead('Ranked game')}
-      <div class="panel"><div class="row between"><span>Focus <b class="num">${f}</b> <span class="dim">${esc(focusWord(f))}</span></span>${s.endedOnWin ? '<span class="pill lime">Last session ended on a win</span>' : ''}</div>
-        <div class="bar mt"><i class="${f < 50 ? 'coral' : ''}" style="width:${f}%"></i></div>
-        ${f < 50 ? '<div class="why-off">Low focus: you play worse and may start tilted. A break or a drill helps.</div>' : ''}</div>
-      <div class="panel"><h2><span>The game</span></h2>
-        ${seg('Map', 'map', [{ v: '', name: 'Any' }, ...MAP_IDS.map((m) => ({ v: m, name: cap(m) }))], d.map, 'mapPick', app)}
-        ${seg('Agent', 'agent', [{ v: '', name: 'Best for me' }, ...myAgents.map((a) => ({ v: a, name: AGENTS.find((x) => x.id === a)?.name ?? a }))], d.agent, 'agentPick', app)}
-        ${seg('Queue', 'duo', [{ v: '', name: 'Alone' }, ...contacts.slice(0, 4).map((p) => ({ v: p.id, name: p.handle }))], d.duo, 'duo', app)}
-        ${seg('In the lobby', 'lobby', [{ v: 'quiet', name: 'Carry quietly' }, { v: 'call', name: 'Call shots' }, { v: 'flame', name: 'Flame' }], s.lobby ?? 'quiet', 'lobby', app, 'Callers get noticed by talkers and teams; flamers only by fraggers.')}
-        ${isOpen(w, 'warmup') ? `<div class="btns mt"><button class="btn small ${warm ? 'on' : ''}" data-act="warmUp" ${off(warm, 'Warmed up for the next game')} data-testid="warmup">${icon('bolt', 'ic s')}${warm ? 'Warmed up' : 'Warm up · 2 focus'}</button><button class="btn small" data-act="open" data-arg="reaction" data-testid="reaction">Reaction drill</button></div>` : `<div class="why-off">${icon('lock', 'ic s')} Warm-up: ${esc(lockReason(w, 'warmup'))}</div>`}
+      <div class="plan-summary" data-testid="plan-summary">
+        <div class="ps-line"><b>${esc(planLabel(d.plan))}</b><span class="dim"> · focus ${f}</span></div>
+        <div class="chips">${s.plan ? '<button class="chip" data-act="planLast" data-testid="plan-last">Same as last time</button>' : ''}${isOpen(w, 'presets') ? presets.map((p, i) => `<button class="chip" data-act="planPreset" data-arg="${i}">${esc(planLabel(p))}</button>`).join('') + `<button class="chip ghost" data-act="planSave" ${off(presets.length >= 4, 'Four presets at most')}>Save preset</button>` : ''}</div>
+        ${f < 50 ? '<div class="why-off">Low focus: you play worse and may start tilted.</div>' : ''}
       </div>
-      <div class="panel"><h2><span>Your plan</span><span class="dim">${esc(planLabel(d.plan))}</span></h2>
-        ${isOpen(w, 'presets') ? `<div class="btns">${presets.map((p, i) => `<button class="btn small" data-act="planPreset" data-arg="${i}">${esc(planLabel(p))}</button>`).join('')}<button class="btn small ghost" data-act="planSave" ${off(presets.length >= 4, 'Four presets at most')}>Save as preset</button></div>` : ''}
-        ${planRows(app, d.plan)}
-        <div class="dim" style="font-size:12px;margin-top:6px">The plan drives your dot every round. Your stats decide how well it goes; the other team decides whether it was the right plan. You can change it at half-time.</div>
+      <div class="opt-grid" data-testid="plan-options">${opts.map((o) => `<button class="opt" data-act="planOpen" data-arg="${o.key}" data-testid="opt-${o.key}"><span class="opt-l">${esc(o.label)}</span><span class="opt-v">${esc(o.value)}</span></button>`).join('')}
+        ${next ? `<div class="opt locked" aria-disabled="true"><span class="opt-l">${icon('lock', 'ic s')} ${esc(next.item.name)}</span><span class="opt-v dim">${esc(next.reason.replace(/^Opens in /, 'in '))}</span></div>` : ''}</div>
+      <div class="go-bar" data-testid="go-bar">
+        <button class="btn big" data-act="queue" data-arg="auto" data-testid="q-auto">Autopilot<span class="bsub">Result now</span></button>
+        <button class="btn big primary" data-act="queue" data-arg="play" data-testid="q-play">Play it<span class="bsub">Watch · 1.5x growth</span></button>
       </div>
-      <div class="go-row">
-        <button class="btn big" data-act="queue" data-arg="auto" data-testid="q-auto">Autopilot<span class="bsub">Result now · normal growth</span></button>
-        <button class="btn big primary" data-act="queue" data-arg="play" data-testid="q-play">Play it<span class="bsub">Watch, adjust, clutch cards · 1.5x growth</span></button>
-      </div>`;
+      ${open ? `<div class="sheet" data-testid="opt-sheet" data-act="planClose"><div class="card opt-sheet" data-act="none"><div class="row between"><b>${esc(open.label)}</b><button class="back" data-act="planClose" aria-label="Close">${icon('x', 'ic s')}</button></div>
+        <div class="opt-choices">${open.choices.map((c) => `<button class="choice${open.cur.split(',').includes(c.v) ? ' on' : ''}" data-act="planSet" data-arg="${open.key}|${c.v}" data-testid="plan-${open.key}-${(c.v || 'any').replace(':', '-')}"><span class="lbl">${esc(c.name)}</span>${c.sub ? `<span class="dim">${esc(c.sub)}</span>` : ''}</button>`).join('')}</div></div></div>` : ''}`;
   },
+  onBack: (app) => { if (sheetFor) { sheetFor = null; app.render(); return true; } return false; },
+  unmount() { sheetFor = null; },
   actions: {
+    planOpen: (app, k) => { sheetFor = k; app.render(); },
+    planClose: (app) => { sheetFor = null; app.render(); },
+    none: () => {},
     planSet: (app, arg) => {
       const [k, v] = arg.split('|'); const d = getDraft(app); const w = app.w!;
+      sheetFor = null;
       if (k === 'map') d.map = v; else if (k === 'agent') d.agent = v; else if (k === 'duo') d.duo = v;
       else if (k === 'lobby') w.solo.lobby = v as 'quiet' | 'call' | 'flame';
-      else setPlanField(d.plan, k, v);
+      else if (k === 'sites') { const [f, x] = v.split(':'); setPlanField(d.plan, f, x); }
+      else if (k === 'warm') {
+        if (v === 'drill') { app.push('reaction'); return; }
+        if (warmUp(w, app.now())) { feedback('confirm'); toast('Warmed up. A better start next game.'); } else toast('Already warmed up.');
+      } else setPlanField(d.plan, k, v);
       app.render();
     },
+    planLast: (app) => { const s = app.w!.solo; if (s.plan) { getDraft(app).plan = { ...s.plan }; toast('The plan from last time.'); app.render(); } },
     planPreset: (app, i) => { const p = app.w!.solo.presets?.[Number(i)]; if (p) { getDraft(app).plan = { ...p }; toast(`Loaded: ${planLabel(p)}.`); app.render(); } },
     planSave: (app) => { const s = app.w!.solo; s.presets = [...(s.presets ?? []), { ...getDraft(app).plan }].slice(-4); app.save(); toast('Preset saved.'); app.render(); },
     warmUp: (app) => { if (warmUp(app.w!, app.now())) { feedback('confirm'); toast('Warmed up. A better start next game.'); } app.render(); },

@@ -10,18 +10,26 @@ test('ranked: plan page, Play it, half-time plan, clutch card, growth and review
   // a new player sees a small plan page: the job only, the rest locked with what opens it
   await openFromMenu(page, 'm-ranked');
   await tap(page, '[data-testid="ranked-setup"]');
-  await expect(page.locator('[data-testid="plan-job-entry"], [data-testid="plan-job-support"], [data-testid="plan-job-anchor"], [data-testid="plan-job-trade"]').first()).toBeVisible();
-  expect(await page.locator('.plan-row.locked').count()).toBeGreaterThan(3);
-  await expect(page.locator('.plan-row.locked .why-off').first()).toContainText('track point');
+  await expect(page.locator('[data-testid="opt-job"]')).toBeVisible();
+  expect(await page.locator('.opt:not(.locked)').count()).toBeLessThanOrEqual(3);
+  await expect(page.locator('.opt.locked').first()).toContainText('track point');
+  await expect(page.locator('[data-testid="go-bar"]')).toBeInViewport();
   await page.screenshot({ path: `screenshots/${dir}/r3-plan-new.png`, fullPage: true });
 
   // open everything and set a plan
   await page.evaluate(async () => { await (window as any).__fs.track(400); });
   await page.waitForTimeout(200);
-  await expect(page.locator('.plan-row.locked')).toHaveCount(0);
+  await expect(page.locator('.opt.locked')).toHaveCount(0);
+  // every option is a tile; tapping one opens its choices in a sheet
+  await page.click('[data-testid="opt-risk"]');
   await page.click('[data-testid="plan-risk-aggressive"]');
+  await page.click('[data-testid="opt-priority"]');
   await page.click('[data-testid="plan-priority-kills"]');
-  await expect(page.locator('[data-testid="plan-risk-aggressive"]')).toHaveClass(/on/);
+  await expect(page.locator('[data-testid="opt-risk"]')).toContainText('Aggressive');
+  await expect(page.locator('[data-testid="opt-sheet"]')).toHaveCount(0);
+  // the whole page fits a 360 x 640 screen: no scrolling, the bar always visible
+  const fits = await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1 && document.querySelector('.opt-grid')!.getBoundingClientRect().bottom <= document.querySelector('.go-bar')!.getBoundingClientRect().top + 1);
+  if (info.project.name === 'phone-360') expect(fits).toBe(true);
   await page.screenshot({ path: `screenshots/${dir}/r3-plan.png`, fullPage: true });
   await page.click('[data-testid="q-play"]');
   await expect(page.locator('#cv')).toBeVisible();
@@ -95,6 +103,11 @@ test('ranked: plan page, Play it, half-time plan, clutch card, growth and review
 test('the unlock track: reveals with a button that goes there, and the menu grows', async ({ page }, info) => {
   const dir = shots(info.project.name);
   await freshStart(page);
+  // the first menu after its entry animation: the open buttons are bright, the locked ones dim with a condition
+  await page.waitForTimeout(1200);
+  const looks = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.menu-item')].map((e) => [e.getAttribute('data-testid'), +getComputedStyle(e).opacity])));
+  for (const id of ['m-ranked', 'm-train', 'm-player']) expect(looks[id], id).toBe(1);
+  expect(looks['m-pugs']).toBeLessThan(0.7);
   // Pick-up games and Tryouts start locked, with their condition on the menu
   await expect(page.locator('[data-testid="m-pugs"]')).toHaveAttribute('aria-disabled', 'true');
   await expect(page.locator('[data-testid="m-pugs"] .mi-status')).toContainText('track point');
@@ -112,5 +125,5 @@ test('the unlock track: reveals with a button that goes there, and the menu grow
   await page.screenshot({ path: `screenshots/${dir}/r3-unlock-reveal.png` });
   await page.click('[data-testid="unlock-go"]');
   await expect(page.locator('[data-testid="q-auto"]')).toBeVisible();
-  await expect(page.locator('[data-testid="plan-risk-safe"]')).toBeVisible();
+  await expect(page.locator('[data-testid="opt-risk"]')).toBeVisible();
 });

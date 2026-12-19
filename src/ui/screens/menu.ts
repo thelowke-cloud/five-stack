@@ -93,7 +93,8 @@ function soloItems(app: App): Item[] {
   ];
   if (canFormTeam(w)) items.unshift({ kind: 'formTeam', icon: 'star', name: 'Form your team', testid: 'm-form', dot: true, status: 'Four contacts and the rank: register in Open' });
   else if (me.peakRr < FORM_RR) items.push({ kind: 'pugs', icon: 'star', name: 'Form a team', testid: 'm-form', status: `Needs ${rankName(FORM_RR)} and ${PACING.contactsToForm} contacts`, locked: `Reach ${rankName(FORM_RR)} first` });
-  return items;
+  // what you can use now first, bright; what opens next after it, dim, with its condition
+  return [...items.filter((x) => !x.locked), ...items.filter((x) => x.locked)];
 }
 function teamItems(app: App): Item[] {
   const w = app.w!, o = userOrg(w)!, now = app.now();
@@ -148,7 +149,8 @@ const menuView: Screen = {
     const w = app.w!; const o = userOrg(w);
     const items = w.stage === 'solo' ? soloItems(app) : teamItems(app);
     const n = unreadNews(app);
-    items.push({ kind: 'news', icon: 'news', name: 'News', testid: 'm-news', dot: n > 0, status: n ? `${n} unread` : 'Nothing new' });
+    const firstLocked = items.findIndex((x) => x.locked);
+    items.splice(firstLocked < 0 ? items.length : firstLocked, 0, { kind: 'news', icon: 'news', name: 'News', testid: 'm-news', dot: n > 0, status: n ? `${n} unread` : 'Nothing new' });
     const head = o ? `<div class="mh-name">${esc(o.name)}</div><div class="mh-sub">${esc(o.partner ? 'Partner org' : tierLabel(o.tier))} · <span data-count="fans" data-v="${o.fans}" data-fmt="int">${o.fans}</span> fans</div>`
       : `<div class="mh-name">${esc(userPlayer(w).handle)}</div><div class="mh-sub">Solo queue · ${esc(rankName(userPlayer(w).rr))}</div>`;
     return `<div class="menu-head"><div>${head}</div><button class="back" data-act="open" data-arg="settings" aria-label="Settings" data-testid="m-settings">${icon('gear')}</button></div>

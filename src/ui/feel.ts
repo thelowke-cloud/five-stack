@@ -170,7 +170,10 @@ export function afterRender(root: HTMLElement, opts: { entered: boolean }) {
     let i = 0;
     root.querySelectorAll<HTMLElement>('.page.top-page .panel, .page.top-page .menu-item, .page.top-page .list > .li').forEach((el) => {
       if (i > 14) return;
-      el.style.setProperty('--d', `${30 + i * 28}ms`); el.classList.add('enter'); i++;
+      const d = 30 + i * 28;
+      el.style.setProperty('--d', `${d}ms`); el.classList.add('enter'); i++;
+      // if the animation never runs (a paused webview), the row must still show
+      setTimeout(() => el.classList.remove('enter'), d + 600);
     });
   }
 }

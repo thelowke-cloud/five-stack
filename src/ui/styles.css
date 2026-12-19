@@ -145,8 +145,8 @@ html.toasting { --toast-h: 44px; }
 /* toast: ordinary pages slide down under it (a transform, so it moves smoothly); the live viewer,
    whose call bar is fixed to the screen, makes room with padding instead */
 .page.top-page { transition: transform 180ms cubic-bezier(.2,.8,.2,1); }
-html.toasting .page.top-page:not([data-view="live"]):not([data-view="report"]) { transform: translateY(var(--toast-h)); }
-html.toasting .page.top-page[data-view="live"], html.toasting .page.top-page[data-view="report"] { padding-top: var(--toast-h); }
+html.toasting .page.top-page:not([data-view="live"]):not([data-view="report"]):not([data-view="plan"]) { transform: translateY(var(--toast-h)); }
+html.toasting .page.top-page[data-view="live"], html.toasting .page.top-page[data-view="report"], html.toasting .page.top-page[data-view="plan"] { padding-top: var(--toast-h); }
 .toast { transform: translateY(-100%); transition: transform 180ms cubic-bezier(.2,.8,.2,1); display: flex !important; }
 .toast.on { transform: none; }
 .sheet, .moment { top: var(--toast-h) !important; }
@@ -246,8 +246,9 @@ button, [data-act], a, label, select, input, .tri { touch-action: manipulation; 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes badge-in { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
 /* staggered entry of panels and rows on a freshly opened page */
-.enter { animation: rise-in 260ms cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d, 0ms); }
-@keyframes rise-in { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+.enter { animation: rise-in 260ms cubic-bezier(.2,.8,.2,1) backwards; animation-delay: var(--d, 0ms); }
+/* no "to" frame: a row lands on its own opacity (a locked row stays dim), and nothing is held after the animation */
+@keyframes rise-in { from { transform: translateY(10px); opacity: 0; } }
 /* numbers that went up pop once */
 .pop { display: inline-block; animation: pop 420ms cubic-bezier(.2,1.6,.4,1); }
 @keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.22); } 100% { transform: scale(1); } }
@@ -279,7 +280,9 @@ button, [data-act], a, label, select, input, .tri { touch-action: manipulation; 
 .mh-sub { color: var(--dim); font-size: 12px; margin-top: 2px; }
 .menu { display: flex; flex-direction: column; gap: 8px; }
 .menu-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 68px; padding: 10px 12px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); color: var(--text); cursor: pointer; }
-.menu-item.locked { opacity: .55; }
+.menu-item.locked { opacity: .5; min-height: 56px; }
+.menu-item.locked .mi-icon { color: var(--faint); }
+.menu-item.locked .mi-name { font-weight: 500; }
 .mi-icon { width: 42px; height: 42px; border-radius: 12px; background: var(--panel2); display: flex; align-items: center; justify-content: center; color: var(--lime); flex: none; }
 .mi-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .mi-name { font: 600 16px var(--num); display: flex; align-items: center; gap: 6px; }
@@ -351,3 +354,24 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .keyround { display: inline-flex; gap: 4px; }
 .rivals { display: flex; flex-direction: column; gap: 4px; font-size: 12px; margin-top: 8px; }
 .pill.former { color: var(--coral); border-color: rgba(255,122,102,0.4); }
+/* the ranked-game page: summary, option tiles, a fixed bar (perception round, part 0) */
+.plan-summary { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 12px; margin: 8px 0; }
+.ps-line { font-size: 14px; }
+.chips { display: flex; flex-wrap: nowrap; gap: 6px; margin-top: 8px; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chips .chip { flex: none; }
+.chips .chip { cursor: pointer; background: var(--panel2); color: var(--text); height: 30px; font-size: 12px; touch-action: manipulation; }
+.chips .chip.ghost { background: transparent; color: var(--dim); }
+.opt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding-bottom: 88px; }
+.opt { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-height: 44px; padding: 5px 12px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; color: var(--text); cursor: pointer; touch-action: manipulation; }
+.opt .opt-l { font-size: 11px; color: var(--dim); letter-spacing: .02em; }
+.opt .opt-v { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.opt.locked { opacity: .5; cursor: default; border-style: dashed; }
+.opt.locked .opt-v { font-weight: 400; font-size: 12px; }
+.go-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: rgba(13,16,20,0.97); border-top: 1px solid var(--line); max-width: 520px; margin: 0 auto; }
+.go-bar .btn.big { min-height: 58px; }
+.opt-sheet { width: min(480px, 100%); }
+.opt-choices { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.opt-choices .choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 48px; padding: 9px 12px; text-align: left; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; color: var(--text); font-size: 15px; cursor: pointer; touch-action: manipulation; }
+.opt-choices .choice.on { border-color: var(--lime); }
+.opt-choices .choice .dim { font-size: 12px; }
