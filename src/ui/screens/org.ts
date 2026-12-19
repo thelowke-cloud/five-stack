@@ -7,6 +7,7 @@ import { FACILITY_BUILD } from '../../engine/economy';
 import { exportSave } from '../store';
 import type { StatKey } from '../../engine/types';
 import { STAT_LABEL, STAT_KEYS } from '../../engine/types';
+import { MAP_IDS } from '../../engine/maps/maps';
 
 export function render(app: App): string {
   const w = app.w!; const o = userOrg(w);
@@ -28,6 +29,8 @@ export function render(app: App): string {
       <div class="kv"><span>Auto timeouts</span><button class="btn small" data-act="autoTimeout">${orders.autoTimeout ? 'On' : 'Off'}</button></div>
       <div class="kv"><span>Eco discipline</span><span class="seg" style="width:180px">${[0.3, 0.6, 0.9].map((p) => `<button class="${Math.abs(orders.ecoDiscipline - p) < 0.05 ? 'on' : ''}" data-act="eco" data-arg="${p}">${p < 0.5 ? 'Loose' : p < 0.8 ? 'Normal' : 'Strict'}</button>`).join('')}</span></div>
       <div class="kv"><span>Third-party cups</span><button class="btn small" data-act="cups">${w.flags.skipCups === 1 ? 'Skip' : 'Enter'}</button></div>
+      <div class="kv"><span>Map veto</span><button class="btn small" data-act="vetoAuto">${orders.vetoAuto ? 'Auto' : 'Mine'}</button></div>
+      ${orders.vetoAuto ? '' : MAP_IDS.map((m) => { const pick = orders.mapPicks?.[0] === m, ban = orders.mapBans?.[0] === m; return `<div class="kv"><span>${esc(m[0].toUpperCase() + m.slice(1))}</span><span class="seg" style="width:180px"><button class="${pick ? 'on' : ''}" data-act="mapPref" data-arg="pick|${m}">Pick</button><button class="${!pick && !ban ? 'on' : ''}" data-act="mapPref" data-arg="none|${m}">–</button><button class="${ban ? 'on' : ''}" data-act="mapPref" data-arg="ban|${m}">Ban</button></span></div>`; }).join('')}
       <div class="kv"><span>Training focus</span><select class="text" style="width:160px;min-height:36px" data-change="focus"><option value="">Balanced</option>${STAT_KEYS.map((k) => `<option value="${k}" ${w.trainingFocus === k ? 'selected' : ''}>${STAT_LABEL[k]}</option>`).join('')}</select></div>
     </div>
     <div class="panel"><h2><span>Save</span></h2><div class="btns"><button class="btn" data-act="export">${icon('save', 'ic s')}Export</button><label class="btn" for="imp">Import<input id="imp" type="file" accept="application/json" style="display:none" data-change="importSave"></label></div><button class="btn ghost wide mt" data-act="resetGame">Start over</button></div>
@@ -36,6 +39,13 @@ export function render(app: App): string {
 
 export const actions: Screen['actions'] = {
   pace: (app, v) => { app.w!.orders.pace = Number(v); app.render(); },
+  vetoAuto: (app) => { const o = app.w!.orders; o.vetoAuto = !o.vetoAuto; o.mapBans ??= []; o.mapPicks ??= []; app.render(); },
+  mapPref: (app, arg) => {
+    const [kind, m] = arg.split('|'); const o = app.w!.orders;
+    o.mapBans = (o.mapBans ?? []).filter((x) => x !== m); o.mapPicks = (o.mapPicks ?? []).filter((x) => x !== m);
+    if (kind === 'ban') o.mapBans.unshift(m); if (kind === 'pick') o.mapPicks.unshift(m);
+    app.render();
+  },
   autoTimeout: (app) => { app.w!.orders.autoTimeout = !app.w!.orders.autoTimeout; app.render(); },
   eco: (app, v) => { app.w!.orders.ecoDiscipline = Number(v); app.render(); },
   cups: (app) => { if (app.w!.flags.skipCups === 1) delete app.w!.flags.skipCups; else app.w!.flags.skipCups = 1; app.render(); },

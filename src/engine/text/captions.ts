@@ -101,7 +101,7 @@ export function buildCaptions(r: RoundSummary, ctx: CaptionCtx, mem: LineMemory,
       say(k.t, [`clutch.start.${lastMine ? 'us' : 'them'}`], { name: names[lastIdx] ?? '?', n: lastMine ? theirAlive : myAlive });
       continue;
     }
-    if (rng.chance(0.5)) say(k.t, ['state.numbers', `kill.plain.${us(mine(k.p))}`], { a: myAlive, b: theirAlive, killer, victim, zone });
+    if (myAlive > 0 && theirAlive > 0 && rng.chance(0.5)) say(k.t, ['state.numbers', `kill.plain.${us(mine(k.p))}`], { a: myAlive, b: theirAlive, killer, victim, zone });
   }
   // ---- spike
   for (const e of ev) {

@@ -554,7 +554,7 @@ export function orgSide(w: World, org: Org, oppId: string | null, matchId?: stri
   const skinBonus = org.isUser ? Math.min(0.05, w.skins.filter((s) => s.equipped).reduce((s, k) => s + k.bonus, 0) + skinSetBonus(w)) : 0;
   const mapSkill = { ...org.mapPrefs };
   if (org.isUser) chem += w.flags.chemBonus ?? 0;
-  return { orgId: org.id, name: org.name, tag: org.tag, players: starters, bench, iglId: org.igl, mapSkill, tendency, prep, orders: org.isUser ? w.orders : DEFAULT_ORDERS, skinBonus, chemistry: clamp(chem, -10, 10), analyst, coach };
+  return { orgId: org.id, name: org.name, tag: org.tag, players: starters, bench, iglId: org.igl, mapSkill, tendency, prep, orders: org.isUser ? w.orders : DEFAULT_ORDERS, skinBonus, chemistry: clamp(chem, -10, 10), analyst, coach, forcedAgents: org.isUser ? (w as World & { agentPicks?: Record<string, string> }).agentPicks ?? {} : undefined };
 }
 
 export function skinSetBonus(w: World): number {

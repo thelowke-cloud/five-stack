@@ -37,6 +37,7 @@ export interface MatchSide {
   chemistry: number;          // -10..10
   analyst: number;            // 0..1 staff quality that sharpens prep
   coach: number;              // 0..1 improves timeouts and economy calls
+  forcedAgents?: Record<string, string>; // player id -> agent the player chose (else auto)
 }
 
 export interface MatchCtx {
@@ -133,10 +134,12 @@ export function veto(a: MatchSide, b: MatchSide, bo: 1 | 3 | 5, rng: Rng): Match
 }
 
 /** Choose agents: each player's best agent for their role on this patch; guarantee smokes. */
-export function pickComp(players: Player[], patch: Patch): string[] {
+export function pickComp(players: Player[], patch: Patch, forced: Record<string, string> = {}): string[] {
   const used = new Set<string>();
   const comp: string[] = [];
   for (const p of players) {
+    const f = forced[p.id];
+    if (f && AGENT_BY_ID[f] && !used.has(f)) { used.add(f); comp.push(f); continue; }
     const opts = p.agents.length ? p.agents : agentsForRole(p.role).map((a) => ({ agent: a.id, prof: 0.4 }));
     const best = [...opts].filter((o) => !used.has(o.agent)).sort((x, y) => y.prof * (patch.potency[y.agent] ?? 1) - x.prof * (patch.potency[x.agent] ?? 1))[0];
     const ag = best?.agent ?? agentsForRole(p.role).find((a) => !used.has(a.id))?.id ?? 'vesper';
@@ -224,7 +227,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
   const m = getMap(map);
   const sides = [A, B];
   let starters: Player[][] = [A.players.slice(0, 5), B.players.slice(0, 5)];
-  const comps: [string[], string[]] = [pickComp(starters[0], ctx.patch), pickComp(starters[1], ctx.patch)];
+  const comps: [string[], string[]] = [pickComp(starters[0], ctx.patch, A.forcedAgents), pickComp(starters[1], ctx.patch, B.forcedAgents)];
   const live = new Map<string, Live>();
   for (const t of starters) for (const p of t) live.set(p.id, { tilt: 0, conf: 0, credits: 800, loadout: 0, armor: 0, kept: false });
   // today's form: consistency sets the spread
