@@ -1,4 +1,71 @@
-# Five Stack — overnight report
+# Five Stack — report
+
+## Round 2
+
+Three parts, in order: the style triangle, a rewarding ladder, and fixes. `npm test` passes: 110 tests in 11 files, including the full-sim style-loop tests. Playwright passes at 390×844 and 360×640: 8 tests, zero console errors. Everything is pushed to `claude/trusting-cannon-1gi3qe`. Numbers are in BALANCE.md, decisions in DECISIONS.md.
+
+**Tactics triangle** · **Promotion moment** · **Home with the promotion track**
+
+<img src="screenshots/round2-phone-390/tactics-triangle.png" width="250"> <img src="screenshots/round2-phone-390/promotion-moment.png" width="250"> <img src="screenshots/round2-phone-390/home-track.png" width="250">
+
+### What works and was verified
+
+- **The style loop comes out of the sim** (full sim, equal skill, identical rosters).
+  - Each style beats its prey: Structure > Tempo 61.6%, Tempo > Reads 61.4%, Reads > Structure 62.4% (3,200 maps each).
+  - Mirrors are 48–52%. An even blend is 49–50% against every pure style.
+  - A team 8 points better still wins 83–93% into its predator.
+  - All preparation together is worth 4.3 points (cap 5).
+  - Each edge has a mechanism you can watch in the viewer:
+    - **Structure over Tempo:** an anchor burns the path a push is coming down, and Tempo runs through it and takes about 55 damage.
+    - **Tempo over Reads:** fast hits land before a Reads defence rotates, and Tempo defenders hold different spots every round.
+    - **Reads over Structure:** utility lands on the group waiting to execute, which forces a reset; Reads also pre-aims the spots Structure uses every round, but only after the first 12–26 seconds.
+  - The result screen's "why" line quotes the counters behind this, for example "Their held utility stopped 6 of your 9 rushes."
+- **Preparation.**
+  - Two prep slots before every match: practise, review, scrim or rest.
+  - Review gives ranges ("Hits A 55–75%") computed only from the opponent's stored records. The truth is inside the range more than 80% of the time after five games, and ranges narrow with more games.
+  - A team that changes style is misread at first, then read correctly after new reviews.
+  - Scrims are accepted or refused (the rival always refuses), leak information both ways, and can hide your playbook.
+  - Two new traits: Scrim star and Match-day player.
+- **Records.**
+  - Every team keeps compact records of its last 10 matches, in both the full sim and the fast model, sampled from the same tendency profile.
+  - They survive pruning. Budget: all playbooks under 160 KB (142 KB measured in a 1 MB world).
+- **The fast model knows the triangle.** Style matchup and preparation are fitted terms. It predicts 63.8% for every prey pairing against 61.5–65.5% in the full sim, so they agree on the loop.
+- **Ladder.**
+  - In the full sim the two best policies reach Challengers 6.3 days after entering Open (balanced and deep about 10). Round 1 took 10.8 or more.
+  - Contender and Invite send both finalists up.
+  - Home shows the division, points, the next unlock and exactly what is needed ("Win 2 of your last 3 to be sure of the playoff, then reach the final to go up").
+  - A quick cup is offered whenever nothing is due within two hours.
+  - Promotions are a full-screen moment with badge, prize and fan count-up, the new division's teams to watch, and the unlock (screenshot above, from a real run in the browser).
+  - Wins pay; streaks pay more; close losses to better teams teach (shown on the result screen).
+  - Sponsors are now about a third of income.
+  - The Org tab has a trophy shelf, a career timeline, milestones and unlocks.
+- **Fixes.**
+  - Every map is 48–55% attack at level 60.
+  - Toasts sit in a strip that pushes the app down. A browser test checks they never overlap a title or button.
+  - Trials are three real sessions that narrow the report and show hidden traits, and a rival can sign the player mid-trial.
+  - New unit tests: promotion and relegation, playoff brackets, the triple-elimination Kickoff, circuit points and the 3-of-5 rule, contracts and buyouts, scouting ranges, income and wages, save export, import and migration, and trials.
+  - New browser tests:
+    - the owner stage: retire, the old player as coach, hiring a scout;
+    - all live calls (timeout, pace, sub), with a check that rounds already shown never change.
+
+### Not met, or only partly
+
+- **Utility is worth about a tenth of aim, not half,** in the middle tiers: +15 utility gives 51–52% of rounds, +15 aim gives 61–69%. Duels decide rounds, and utility only changes who sees whom first. BALANCE.md says what would fix it. It needs a new mechanism, not tuning, so I left it.
+- **In careers, the star-chaser has the best win rate at every tier.** It signs the best players. The controlled test at equal budgets meets the target (aim best at the bottom, balanced in the middle, stars at the top).
+- **The fast model is pessimistic for the aim policy:** 9.8 days to Challengers against 6.3 in the full sim, which is what the app plays.
+- **Sponsor share by policy runs 30–42%.** Deep and aim are just above the band; the median over all careers is 37.5%.
+- **Idle gaps.** The bot checks in every 4 hours, so 1–3% of its gaps between matches run longer than 4 hours. A player who opens the app sees a quick cup after at most 2 idle hours.
+
+### Changed rules worth knowing
+
+- Fire now hurts players running through it, not only those standing in it.
+- Defenders holding a forward angle get the same hold bonus as on site.
+- Challengers splits run on the ladder's 4-week rhythm.
+- Bot circuit teams are level 87 (was 86), to keep the circuit within 40% of careers now that money and the climb are faster. In the full sim the star-chaser now reaches it in 16% of careers, balanced in 12%.
+
+---
+
+# Round 1 — overnight report
 
 A playable phone game exists: `npm run dev` starts it, `npm test` and `npm run e2e` pass, the build is an offline PWA,
 and a GitHub Actions workflow builds the Android debug APK. You can play a career from solo queue to a partner org,

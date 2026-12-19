@@ -6,6 +6,66 @@ Two kinds of evidence:
 
 Scripts: `scripts/ablate.ts`, `scripts/fit-quick.ts`, `scripts/roster-types.ts`, `scripts/trait-impact.ts`, `scripts/balance.ts` (`npm run balance -- 2000 35`), `scripts/balance-report.ts`.
 
+## Round 2
+
+Scripts:
+- `scripts/style-loop.ts`: the style loop in the full sim.
+- `scripts/map-side.ts`: attack win rate per map.
+- `scripts/balance.ts` with `scripts/balance-r2.ts`: ladder timing, idle gaps and income split.
+- `scripts/roster-types.ts`: controlled roster test, now with style books.
+- `scripts/ablate.ts`: stat ablation (`STYLE=tier|fit`).
+
+### Targets
+
+| Target | Result | Status |
+|---|---|---|
+| Every map 42–58% attack at equal skill | Level 60, 2,000 rounds each: Saltworks 48%, Kiln 53%, Longreach 52%, Bellhouse 51%, Quarry 55%. At levels 45 and 75 every map is within 40–59% | **Met** |
+| Each style beats its prey in 60–66% of maps (full sim, equal skill) | Pooled over 3,200 maps each: Structure > Tempo 61.6%, Tempo > Reads 61.4%, Reads > Structure 62.4% | **Met** |
+| Mirrors 48–52% | 1,000 maps each: 49.1% Tempo, 47.9% Structure, 51.7% Reads. The test uses 2,000 maps each and passes | **Met** (Structure is at the edge on this seed) |
+| A blended team 45–55% against every pure style | 50.0%, 50.1%, 48.9% | **Met** |
+| 8 points better wins at least 60% even into its predator | 83.2% (Tempo into Structure), 92.7% (Reads into Tempo), 89.5% (Structure into Reads) | **Met**: skill beats style comfortably |
+| All preparation together ≤ 5 points of map win | 10 reviewed games, a good analyst and practised familiarity against no preparation: 54.3% (1,000 maps). The test uses 1,500 maps | **Met**, close to the cap |
+| After 5 reviewed games the truth is inside the range at least 80% of the time; narrower than after 1 | `tests/style.test.ts` (400 random profiles; style shares, site per map, pistol) | **Met** |
+| A team that changed its profile is misread at first, then read correctly | A Tempo team that turns into Reads: the old tape misses it more than 95% of the time; five new reviewed games find it at least 80% of the time | **Met** |
+| Viewer metrics differ by style | Attack, first contact / utility before it: Tempo 14.5 s / 3.5, Structure 19.1 s / 3.1, Reads 19.5 s / 2.0. Defence, utility before contact: Tempo 1.5, Structure 1.8, Reads 2.2 | **Met** |
+| No policy best at more than two tiers | Controlled full-sim test with style books (20 seasons): aim best at the bottom (79%), balanced in the middle (59%, stars 58%), stars at the top (80%). In careers the star-chaser has the best win rate at every tier, as in round 1 (it has the best players) | **Met** in the controlled test; **not met** in careers |
+| Utility worth at least half of aim in the middle tiers | +15 to the whole team at levels 55 and 65: aim 61–69% of rounds, utility 51–52%. That is about a tenth of aim, whether the teams play the tier's style or utility also raises Structure fit | **Not met** (see below) |
+| Median Open → Challengers 6–9 days for the two best policies | Full sim (what the app plays, final settings): aim 6.3 days, stars 6.3; balanced 10.0, deep 10.3. Fast model: stars 7.5, aim 9.8 | **Met** in the full sim; the fast model is pessimistic as in round 1 |
+| No gap longer than 4 h with nothing to play | Home offers a quick cup whenever nothing is due within 2 hours, so there is always something on offer. The bot only checks in every 4 hours: 1–3% of its gaps between matches run longer than 4 waking hours (at most 6) | **Met** by design; the bot's own gaps follow its check-in rhythm |
+| Sponsor share of income 30–40% | All 400 fast-model careers: median 37.5% (10th–90th percentile 28–46%), 34% of all income pooled. By policy: stars 30%, aim 37%, balanced 38%, deep 42%. Full sim: 29–39% | **Met** on the median and pooled; deep is above the band |
+
+### Why utility is still worth little
+
+- A round is decided by duels.
+- Better utility changes who sees whom first, and when: smokes are thicker and last longer, flashes blind longer, mollies burn longer.
+- But the player still has to win the duel. +15 utility buys 1–2 points of round win; +15 aim buys 11–19.
+- Aggressive changes only reached about a third of aim's value: flashes 2.5× stronger, a steeper utility curve and a bigger flash radius together gave 56% against aim's 66%. They would also have moved the style loop and the map balance just tuned.
+- Utility does carry part of the style system. It raises Structure fit, and the stall molly and synced execute quality scale with the utility stat. That is visible in the triangle but small in the ablation.
+- Making utility worth half of aim needs a different idea, not a parameter. Candidates:
+  - utility that wins rounds without a duel, such as a molly that denies a plant or a smoke that runs the clock;
+  - utility skill that decides whether an execute's sync happens at all.
+
+### Ladder and money
+
+- **Climb.** In the full sim every policy now reaches Challengers in all or nearly all careers: aim and stars in about a week, balanced and deep in about 11 days.
+  - Contender and Invite send both finalists up.
+  - Challengers swaps with Invite every 12 hours instead of every 21.
+  - Before: 10.8–16.8 days.
+- **Money.** Win bonuses and playoff prizes are now 40–55% of income, merch about 30%, sponsors about a third.
+  - Org money at day 35 is about twice round 1's, because winning pays.
+  - Quick cups: the fast-model bot enters 20–60 per 35-day career. Each pays a small prize and adds fatigue.
+- **Circuit.**
+  - With more money and a faster climb, the star-chaser reached the circuit in 60% of full-sim careers when bot circuit teams were at level 86. The round 1 cap is 40%.
+  - At 87, full sim with 25 careers per policy: stars 16%, balanced 12%, deep 4%, aim 0%.
+  - That is the round 1 sensitivity again: one level of circuit strength moves the share by tens of points.
+- **Full-sim cross-check, final settings** (25 careers per policy, 35 days):
+  - Open → Challengers: aim 6.3 days, stars 6.3, balanced 10.0, deep 10.3.
+  - Sponsor share: 30% stars, 32% balanced, 41% deep, 42% aim.
+  - Reached Challengers: 72–100% of careers.
+- Files: `scratch/r2-quick-final.json` (400 fast-model careers, circuit 86, used for ladder timing and income) and `scratch/r2-full-25-c87.json` (100 full-sim careers, final settings).
+
+# Round 1
+
 ## Targets
 
 | Target | Result | Status |

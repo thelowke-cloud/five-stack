@@ -174,3 +174,5 @@ Decisions made without being able to ask. Newest at the bottom of each section.
   - Signing uses the real asking wage. A unit test caught that the old trial button offered the base wage, which good players refused.
 - **3-of-5 rule.** The circuit points rule moved into an exported function (`applyThreeOfFive`) so it can be unit-tested. The behaviour is unchanged.
 - **Live-call test.** The live viewer's state is exposed as a test hook (`__fs.live()`). The test compares every round already shown before and after each call.
+- **Bot circuit teams are level 87 (was 86).** Round 2 makes careers richer and the climb faster. At 86 the star-chaser reached the circuit in 60% of full-sim careers, above the 40% cap. At 87: stars 16%, balanced 12%. This is the same one-level sensitivity round 1 found.
+- **Utility worth half of aim: not met.** It would need a mechanism where utility wins rounds without a duel. Tuning flash and utility strength reached about a third of aim's value, and moved the style loop and map balance. Details in BALANCE.md.
