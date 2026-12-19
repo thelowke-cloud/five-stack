@@ -373,3 +373,39 @@ Decisions made without being able to ask. Newest at the bottom of each section.
 - **Invariants added** (2,000 rounds a map in the slow suite): no aim at an enemy outside the shooter's view; no
   hearing outside a sound's radius; every drawn facing matches the sim's face events and every ring has its sound
   in the log; the team view never shows an enemy nobody on the team sees.
+
+### Part 6: balance
+- **Why the style loop broke.** With cones and sound, all three edges fell toward 50%: Structure > Tempo 53%,
+  Tempo > Reads 51%, Reads > Structure 64%. A 3×3 attack matrix showed the cause: cones cost Tempo's attack 10 to 15
+  points against every defence, Structure's about 7 and Reads' about 3. Corner checks and peripheral noticing favour
+  a slow, careful clear, and Tempo had nothing perceptual on its side. No single cone or sound parameter moved the
+  loop by more than the noise.
+- **The fixes are mechanisms tied to the stated reasons, not modifiers.**
+  - *A pack shares sight* (`VIS.pack`, 16 units). An enemy in the view of a teammate right beside you is called
+    at once (0.15 s, then you turn and pay the turn in the duel). This holds for both sides. Tempo's rush moves as
+    one pack most often, so it gains the most. That is the "numbers through one door" half of "Tempo is loud and
+    fast".
+  - *A Structure clear is drilled* (`ST.sDrill`). On a rehearsed execute every common spot on the script is
+    pre-aimed, by playbook rather than game sense (scaled by execution quality). This is the cone version of
+    "Structure clears the forward spots Tempo defenders push to".
+  - *Reads reads a scripted entry* (`ST.rKnowExec`). Structure walks the same path each round, so a Reads defence
+    pre-aims the entry spots it has met before, the same rule Reads already used for holds.
+  - *Corner checks use memory, not truth.* A mover used to check the spot an enemy actually stood on (with a
+    chance). Now it checks the spot this team met enemies at before, so a team that varies its spots (Tempo) is
+    checked less well than one that always holds the same spot (Structure). This removes a hidden knowledge leak.
+  - *Turning to a shot is quicker* (`VIS.turnShot` 0.15 → 0.05 s plus up to 0.1 s by sense). The duel that follows
+    still pays the full turn and reaction. Out-of-cone kills had become a coin flip that diluted every style edge.
+  - *Reads' known-spot pre-aim* `ST.rKnow` 0.6 → 0.9, because cones make an unknown angle cost more.
+- **Rejected** after 1,000 to 1,500 maps each (all within noise or worse): sound call lag, less threat from run
+  sounds, Reads rotating slower, more Tempo rushes, tighter Tempo spacing, longer Tempo peeks, an off-angle choice for
+  Tempo holders (the maps have almost no off-angles next to holds), checking the standard spot first, and attack-only
+  pack sight.
+- **Preparation through perception** (`PREP`). A reviewed opponent's usual hold spots go into a separate memory
+  (`prepSpots`, which does not decay). How regular those spots are comes from the opponent's public style:
+  - Structure holds its best spot about every round.
+  - Tempo varies its spots.
+  - The review's confidence scales all of it.
+  
+  A spot on the tape is pre-aimed from the first second by any style, and movers check it first. On defence, the
+  crossfire on their favourite site is rehearsed: it is set up whatever the team's comms. Synced utility cannot undo
+  a pre-aimed angle. Prep row: 48.6% with these effects off, 53.9% with them on (2,000 maps).

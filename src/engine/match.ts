@@ -1,7 +1,8 @@
 // Match simulation: veto, agent comps, economy, rounds (spatial sim), timeouts, tilt and momentum.
 import { Rng, clamp } from './rng';
 import { getMap, MAP_IDS } from './maps/maps';
-import { simulateRound, newMemory, STYLE_IDS, type SimPlayerIn, type TeamIn, type TeamMemory, type RoundResult, type StyleIn, type StyleId, type StyleBlend } from './round';
+import { mapTactics } from './tactics';
+import { simulateRound, newMemory, STYLE_IDS, PREP, type SimPlayerIn, type TeamIn, type TeamMemory, type RoundResult, type StyleIn, type StyleId, type StyleBlend } from './round';
 import { AGENT_BY_ID, agentsForRole, type Patch, type AbilityKind } from './agents';
 import type { Player, Stats, StatDelta, Side } from './types';
 import { STAT_KEYS } from './types';
@@ -307,6 +308,17 @@ export function compPref(s: MatchSide): AbilityKind | undefined { return s.style
 /** Diagnostics hook: scripts can watch every simulated round (null in the game). */
 export const roundTap: { fn: ((r: RoundResult, atkTeam: 0 | 1) => void) | null } = { fn: null };
 
+/** How regularly a side holds its i-th best spot on a site (what a review of its tape shows): Structure takes the
+ *  rehearsed best spot every round, Tempo varies its spots, Reads sits in between. From the style, which is public. */
+export function holdHabit(side: MatchSide, i: number): number {
+  const b = side.style?.blend, q = side.style?.q ?? 0.5;
+  const base = [0.6, 0.45, 0.3][i] ?? 0.25;
+  if (!b) return base;
+  const st = [1, 0.35, 0.2][i] ?? 0.15, te = 0.3, re = [0.6, 0.45, 0.35][i] ?? 0.3;
+  const styled = b.structure * st + b.tempo * te + b.reads * re;
+  return base + (styled - base) * q;
+}
+
 export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, rng: Rng, firstAtk: 0 | 1, hook?: LiveHook, mapIndex = 0, pickedBy: 0 | 1 | null = null): MapResult {
   const m = getMap(map);
   const sides = [A, B];
@@ -353,6 +365,14 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     const k = me.read ? me.read.conf * (0.5 + me.analyst * 0.5) * 6 : 0;
     mem[ti].oppSiteHits = { A: siteA * k, B: (1 - siteA) * k };
     mem[ti].oppStack = { A: 0, B: 0 };
+    // the tape also shows where they hold: their usual spots on each site, as sure as the review
+    if (me.read && me.read.conf > 0) {
+      const tac = mapTactics(getMap(map)), opp = sides[1 - ti];
+      mem[ti].prep = clamp(me.read.conf * (0.5 + me.analyst * 0.5), 0, 1);
+      const ps: Record<number, number> = {};
+      for (const s of ['A', 'B'] as const) tac.holds[s].slice(0, PREP.spotsPerSite).forEach((h, i) => { ps[h.node] = Math.max(ps[h.node] ?? 0, holdHabit(opp, i)); });
+      mem[ti].prepSpots = ps;
+    }
     const tMe = me.tendency[map] ?? { siteA: 0.5, stackA: 0.5 };
     // own habits: lean toward the site they always hit
     (mem[ti] as TeamMemory & { lean?: number }).lean = (tMe.siteA - 0.5) * 2;

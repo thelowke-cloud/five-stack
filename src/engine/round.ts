@@ -37,6 +37,8 @@ export interface TeamMemory {
   lastStrat?: string;
   spots?: Record<number, number>;        // where enemies were met this map (decays each round)
   fakesBitten?: number;                  // defenders: fakes this map that pulled a rotation
+  prep?: number;                         // preparation: how sure the review is (0-1)
+  prepSpots?: Record<number, number>;    // preparation: where the reviewed tape shows them holding (does not decay)
 }
 export function newMemory(): TeamMemory { return { stratScore: {}, oppSiteHits: { A: 0, B: 0 }, oppStack: { A: 0, B: 0 } }; }
 
@@ -154,30 +156,33 @@ const DT = 0.2;
 export const T = {
   reactFloor: 0.14, reactSpan: 0.55, reactScale: 22, accSpan: 1.0, accScale: 25, utilMid: 62, utilWidth: 6, senseReact: 0.0014, turnBase: 0.6, turnSense: 0.0048, clutchReact: 0.0016,
   accBase: 1.3, accDiv: 320, flashDelay: 0.45, flashRadius: 15, flashBase: 0.3, flashUtil: 1.3, holdBonus: 0.06, revealReact: 0.06,
-  calloutReveal: 2.2, spotReveal: 1.6, lapse: 0.0015, rotateDelayPerIgl: 0.085,
+  calloutReveal: 2.2, spotReveal: 1.6, lapse: 0.0015, rotateDelayPerIgl: 0.085, aimReact: 0,
 };
 /** Style tuning: how strongly each style's habits show at full execution quality. */
 /** Utility that wins rounds without a duel (round 3). Each scales with the thrower's utility quality. */
 export const UT = { syncBase: 0.05, syncSpan: 0.9, cover: 0.12, coverT: 5, noSync: 0.04, stallPlant: 1, denyDur: 12, tempoSync: 0, sightSmoke: 1, corner: 1, on: 1 };
 /** Vision cones (perception round). Angles are half-widths: a clear cone of 100 degrees, a peripheral band to 160. */
-export const VIS = { clear: (50 * Math.PI) / 180, peri: (80 * Math.PI) / 180, periDelay: 0.12, periSense: 0.002, turnShot: 0.15, turnShotSense: 0.003,
-  preaim: 0.5, preaimReact: 0.015, offTurn: 0.08, offReact: 0.02, openReact: 0.02, checkT: 0.6, double: 0.45, on: 1 };
+export const VIS = { clear: (50 * Math.PI) / 180, peri: (80 * Math.PI) / 180, periDelay: 0.12, periSense: 0.002, turnShot: 0.05, turnShotSense: 0.001,
+  preaim: 0.5, preaimReact: 0.015, offTurn: 0.08, offReact: 0.02, openReact: 0.02, checkT: 0.6, double: 0.45, on: 1,
+  corners: 1, glances: 1, calls: 1, cross: 1, flank: 1, turnShotOn: 1, pack: 16, packCall: 0.15 };
+/** Preparation (a reviewed opponent): their hold spots pre-aimed, a rehearsed crossfire on their favourite site. */
+export const PREP = { on: 1, spot: 1.1, cross: 1, spotsPerSite: 3 };
 /** Sound: radius in map units by action. Walking makes none. Hearing gives an area and a direction, not a position. */
 export const SND = { run: 14, dash: 18, util: 16, plant: 20, defuse: 20, shot: 34, every: 0.9, err: 9, turnBase: 0.3, revert: 2.5,
-  threatRun: 0.5, threatUtil: 2.0, fakeMem: 0.6, fakeMemReads: 0.3, heardFor: 2.5, groupFor: 8, on: 1 };
+  readsWalk: 1, callLag: 0, turns: 1, threatRun: 0.5, threatUtil: 2.0, fakeMem: 0.6, fakeMemReads: 0.3, heardFor: 2.5, groupFor: 8, on: 1 };
 export interface PercCounts { untraded: [number, number]; outCone: [number, number]; offAngle: [number, number]; crossfire: [number, number]; caughtOpen: [number, number]; flank: [number, number]; soundTurns: [number, number]; doubles: [number, number] }
 export const newPerc = (): PercCounts => ({ untraded: [0, 0], outCone: [0, 0], offAngle: [0, 0], crossfire: [0, 0], caughtOpen: [0, 0], flank: [0, 0], soundTurns: [0, 0], doubles: [0, 0] });
 export const ST = {
   // attack: opening mix per style
   tRush: 3, tExecT: [4, 10] as [number, number], tSpacing: 0.7, tGoWait: 0.7, tHabit: 0.9,
-  sExec: 1.5, sHabit: 3, sSync: 0.7, sRepeat: 1.0, sExecT: [16, 28] as [number, number], sNoRead: 0.7,
+  sExec: 1.5, sDrill: 1, sDrillOff: 0, sHabit: 3, sSync: 0.7, sRepeat: 1.0, sExecT: [16, 28] as [number, number], sNoRead: 0.7,
   rDefault: 1.5, rFake: 3, rRead: 1.5, rSwitch: 1.2, rLurk: 0.6, rExecT: [24, 38] as [number, number], rUtilRead: 3, rFine: 0.5,
   // defence
   tPeek: 0.3, tPeekHold: [28, 42] as [number, number], tVary: 1,
   sStallDist: 7, sStallFar: 18, sLead: 4, sChain: 0, sStallReact: 0.5, sCall: 0, sClear: 1, sDur: 9, sRotSlow: 2, sBurn: 55, sBurnWait: 2.0,
   rStack: 2, rRotFast: -1.5, rMid: 1.0, rGroupDist: 32, rGroupMin: 2, rExecN: 3, rReset: 6, rExecCall: 0, rExecAlways: 0,
   // reads: pre-aiming spots the enemy has been met on before (needs repeats and round time)
-  rKnow: 0.6, rKnowTurn: 0.4, rKnowMin: 2.5, rKnowT: [12, 26] as [number, number],
+  rKnowExec: 1, rKnow: 0.9, rKnowTurn: 0.4, rKnowMin: 2.5, rKnowT: [12, 26] as [number, number],
 };
 const TAU = Math.PI * 2;
 
@@ -357,7 +362,7 @@ export class RoundSim {
     // your movement choice: quiet always walks, mixed walks near the sites; Reads walks its approach
     const mv = p.inp.plan?.move;
     const nearSite = Math.min(this.tac.distToSite.A[nx], this.tac.distToSite.B[nx]) < 18;
-    if (p.speed <= RUN_SPEED * 1.1 && p.speed > WALK_SPEED && (mv === 'quiet' || (mv === 'mixed' && nearSite) || (!mv && p.side === 'atk' && this.as === 'reads' && !this.executed && nearSite && this.rng.chance(this.qa)))) p.speed = WALK_SPEED;
+    if (p.speed <= RUN_SPEED * 1.1 && p.speed > WALK_SPEED && (mv === 'quiet' || (mv === 'mixed' && nearSite) || (!mv && SND.on > 0 && SND.readsWalk > 0 && p.side === 'atk' && this.as === 'reads' && !this.executed && nearSite && this.rng.chance(this.qa * SND.readsWalk)))) p.speed = WALK_SPEED;
     else if ((mv === 'run' && p.speed < RUN_SPEED) || (mv === 'mixed' && !nearSite && p.speed === WALK_SPEED)) p.speed = RUN_SPEED;
     // running is loud, walking is silent
     let loud = false;
@@ -423,12 +428,25 @@ export class RoundSim {
     return d;
   }
   inView(p: P, q: P): boolean { return !VIS.on || this.viewAng(p, q) <= VIS.peri; }
+  /** Seen by p, or by a teammate right beside p (a pack clears angles together: the one next to you calls it at once). */
+  packSees(p: P, q: P): boolean {
+    if (this.inView(p, q)) return true;
+    if (!VIS.pack) return false;
+    const [px, py] = this.posOf(p);
+    for (const o of this.ps) {
+      if (o === p || !o.alive || o.side !== p.side) continue;
+      const [ox, oy] = this.posOf(o);
+      if (Math.hypot(ox - px, oy - py) > VIS.pack) continue;
+      if (this.inView(o, q) && this.sightClear(o.moving ? o.to : o.node, q.node)) return true;
+    }
+    return false;
+  }
   /** A fight starts when someone notices: p sees an enemy in their view, or a still enemy has p in theirs. */
   contact(p: P): boolean {
     for (const q of this.ps) {
       if (!q.alive || q.side === p.side || q.moving) continue;
       if (!this.sightClear(p.node, q.node)) continue;
-      if (this.inView(p, q) || this.inView(q, p)) return true;
+      if (this.packSees(p, q) || this.inView(q, p)) return true;
     }
     return false;
   }
@@ -464,7 +482,7 @@ export class RoundSim {
   /** On arrival a mover checks a corner: a known spot in sight ahead. Good game sense checks the right one first,
    *  and keeps it in view a little longer (it checks more of them). */
   checkCorner(p: P, t: number) {
-    if (!VIS.on) return;
+    if (!VIS.on || !VIS.corners) return;
     const a = this.m.nodes[p.node];
     const cands: number[] = [];
     for (const c of this.spots.commonList) {
@@ -477,8 +495,12 @@ export class RoundSim {
     }
     if (!cands.length) return;
     const sense = this.stat(p, 'sense');
-    const held = cands.filter((c) => this.ps.some((q) => q.alive && q.side !== p.side && !q.moving && q.node === c));
-    const pick = held.length && this.rng.chance(0.2 + sense / 140) ? held[0] : this.rng.pick(cands);
+    // the right corner is the one enemies were met at before (this map's memory): a team that holds the same
+    // spots gets checked first; one that varies them does not. Game sense decides how often the memory is used.
+    const mem = p.team.memory.spots ?? {}, tape = p.team.memory.prepSpots ?? {};
+    let known = -1, kc = 0;
+    for (const c of cands) { const k = Math.max(mem[c] ?? 0, tape[c] ?? 0); if (k > kc) { kc = k; known = c; } }
+    const pick = known >= 0 && this.rng.chance(0.2 + sense / 140) ? known : this.rng.pick(cands);
     const cd = this.dirTo(p.node, pick);
     if (angDiff(cd, p.face) <= VIS.clear) return;   // already in the clear cone: no glance needed
     p.checkDir = Math.round(cd * 100) / 100;
@@ -522,13 +544,14 @@ export class RoundSim {
           const bitten = mem.fakesBitten ?? 0;
           const fakeDisc = snd.s === 'util' ? Math.pow(this.ds === 'reads' ? SND.fakeMemReads : SND.fakeMem, bitten) : 1;
           const w = (snd.s === 'util' ? SND.threatUtil : SND.threatRun) * (0.5 + this.stat(L, 'comms') / 200) * fakeDisc;
-          if (this.plantedAt < 0) this.defThreat[near] += w / Math.max(1, this.aliveOf('def'));
+          // the call takes time to land: a fast hit arrives before the defence can use what it heard
+          if (this.plantedAt < 0) { const add = w / Math.max(1, this.aliveOf('def')); const site = near; if (SND.callLag > 0) this.schedule(this.t + SND.callLag * (1.4 - this.stat(L, 'comms') / 100), () => { if (this.plantedAt < 0) this.defThreat[site] += add; }); else this.defThreat[site] += add; }
           this.heardGroup[near].set(src.i, snd.t);
           if ((L as P & { stall?: 'A' | 'B' }).stall === near) L.heardPush = snd.t;
         }
         // turning to it: a still player not already in a fight. A holder does not leave the angle for the noise:
         // they pre-aim the entry it will come through (good game sense picks the right one); others face the sound
-        if (snd.s !== 'plant' && !L.moving && L.target < 0 && L.planting < 0 && L.defusing < 0) {
+        if (SND.turns && snd.s !== 'plant' && !L.moving && L.target < 0 && L.planting < 0 && L.defusing < 0) {
           const [px, py] = this.posOf(L);
           let dir = Math.atan2(ey - py, ex - px);
           if (L.watch >= 0) {
@@ -554,7 +577,7 @@ export class RoundSim {
   /** Holders with more than one entry in sight glance at the other one now and then, keeping their angle: game
    *  sense decides how often (the holder's version of checking corners). */
   holderGlances() {
-    if (!VIS.on || Math.round(this.t * 5) % 10 !== 0) return;   // every two seconds
+    if (!VIS.on || !VIS.glances || Math.round(this.t * 5) % 10 !== 0) return;   // every two seconds
     for (const p of this.ps) {
       if (!p.alive || p.moving || p.target >= 0 || p.watch < 0 || p.checkUntil >= this.t || p.planting >= 0 || p.defusing >= 0) continue;
       if (!this.rng.chance(clamp((this.stat(p, 'sense') - 20) / 110, 0, 0.7))) continue;
@@ -648,7 +671,7 @@ export class RoundSim {
     const dir = Math.atan2(b.y - a.y, b.x - a.x);
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
     // reaction is its own stat now (who starts shooting first); aim decides how fast and how well the shots land
-    let reaction = (p.inp.react ?? T.reactFloor + T.reactSpan * Math.exp(-aim / T.reactScale)) - (sense - 50) * T.senseReact;
+    let reaction = (p.inp.react !== undefined && !T.aimReact ? p.inp.react : T.reactFloor + T.reactSpan * Math.exp(-aim / T.reactScale)) - (sense - 50) * T.senseReact;
     let turn = (angDiff(p.face, dir) / Math.PI) * Math.max(0.08, T.turnBase - sense * T.turnSense);
     // last alive or outnumbered: the clutch stat takes over
     const mine = this.aliveOf(p.side), theirs = this.aliveOf(p.side === 'atk' ? 'def' : 'atk');
@@ -656,8 +679,10 @@ export class RoundSim {
     // common spots are pre-aimed by anyone clearing; an off-angle surprises; caught moving in the open is punished
     if (VIS.on) {
       const clearing = p.task === 'exec' || p.task === 'lurk' || p.task === 'hunt' || p.task === 'retake' || p.task === 'rotate' || p.task === 'fetch';
-      if (clearing && this.spots.common[q.node]) { turn *= 1 - VIS.preaim * sense / 100; reaction -= VIS.preaimReact * sense / 100; }
-      if (this.spots.off[q.node]) { turn += VIS.offTurn; reaction += VIS.offReact; }
+      // a rehearsed Structure clear checks every spot on its script, off-angles included: playbook, not game sense
+      const drill = p.side === 'atk' && this.as === 'structure' ? this.qa * ST.sDrill : 0;
+      if (clearing && this.spots.common[q.node]) { const f = Math.max(sense / 100, drill); turn *= 1 - VIS.preaim * f; reaction -= VIS.preaimReact * f; }
+      if (this.spots.off[q.node]) { turn += VIS.offTurn * (1 - (clearing ? drill * ST.sDrillOff : 0)); reaction += VIS.offReact * (1 - (clearing ? drill * ST.sDrillOff : 0)); }
       if (this.spots.open[q.node] && (q.task === 'rotate' || q.task === 'fallback' || q.task === 'hunt' || q.task === 'fetch')) reaction -= VIS.openReact;
     } else if (p.side === 'atk' && (p.task === 'exec' || p.task === 'lurk')) turn *= 1 - sense / 150;
     // peeker's advantage: whoever just stepped into the angle sees first
@@ -669,7 +694,13 @@ export class RoundSim {
     if (this.t < q.revealedUntil) { turn *= 0.2; reaction -= T.revealReact; }
     // reads: an enemy standing where this team has met them before is pre-aimed
     const myStyle = p.side === 'atk' ? this.as : this.ds;
-    if (myStyle === 'reads' && (q.task === 'hold' || q.task === 'stage' || q.task === 'postplant')) {
+    // (a scripted execute walks the same path each round, so its entry spots get read too)
+    // preparation: a spot the reviewed tape shows them holding is pre-aimed from the first second, by any style
+    const tape = q.task === 'hold' ? p.team.memory.prepSpots?.[q.node] ?? 0 : 0;
+    if (tape > 0 && PREP.on) {
+      const f = Math.min(1, tape) * (p.team.memory.prep ?? 0);
+      turn *= 1 - ST.rKnowTurn * f; reaction -= T.revealReact * PREP.spot * f;
+    } else if (myStyle === 'reads' && (q.task === 'hold' || q.task === 'stage' || q.task === 'postplant' || (ST.rKnowExec && q.task === 'exec' && this.as === 'structure'))) {
       const k = p.team.memory.spots?.[q.node] ?? 0;
       // reading takes time: early fights (a fast hit) come before the read is made
       const ready = clamp((this.t - ST.rKnowT[0]) / (ST.rKnowT[1] - ST.rKnowT[0]), 0, 1);
@@ -726,7 +757,7 @@ export class RoundSim {
       for (const q of this.ps) {
         if (!q.alive || q.side === p.side || q.moving) continue;
         if (!this.sightClear(p.node, q.node)) continue;
-        if (!this.inView(p, q)) continue;     // outside the cone: not seen until p turns
+        if (!this.packSees(p, q)) continue;     // outside the cone (and the pack's): not seen until p turns
         const b = this.m.nodes[q.node];
         let d = Math.hypot(a.x - b.x, a.y - b.y);
         if (q.planting >= 0 || q.defusing >= 0) d *= 0.6;
@@ -734,25 +765,28 @@ export class RoundSim {
       }
       if (best >= 0) {
         const q = this.ps[best];
+        // seen by a pack-mate, not by p: the call takes a moment, then p turns (the turn is paid in ttk)
+        const byPack = !this.inView(p, q);
         if (this.firstContactT < 0) this.firstContactT = this.t;
         p.target = best;
         // noticing: in the clear cone at once, in the peripheral band a little later (sooner with game sense)
         const va = this.viewAng(p, q);
-        const notice = VIS.on && va > VIS.clear ? VIS.periDelay + (100 - this.stat(p, 'sense')) * VIS.periSense : 0;
+        const notice = byPack ? VIS.packCall : VIS.on && va > VIS.clear ? VIS.periDelay + (100 - this.stat(p, 'sense')) * VIS.periSense : 0;
         // one burst can take two: a target standing right next to the last kill
-        const dbl = this.t - p.lastKillT < 0.8 && p.lastVictimNode >= 0 && this.dist(p.lastVictimNode, q.node) < 3;
+        const dbl = VIS.on > 0 && this.t - p.lastKillT < 0.8 && p.lastVictimNode >= 0 && this.dist(p.lastVictimNode, q.node) < 3;
         p.fireAt = this.t + notice + this.ttk(p, q) * (dbl ? VIS.double : 1);
         if (dbl) (q as P & { dbl?: boolean }).dbl = true;
         const b = this.m.nodes[q.node];
+        if (byPack) this.setFace(p, Math.atan2(b.y - a.y, b.x - a.x), 'call');
         p.face = Math.atan2(b.y - a.y, b.x - a.x);
         this.emit({ t: this.t, k: 'aim', p: p.i, target: best });
         // the call: teammates near enough to help turn toward it (how many, and how fast, depends on comms)
-        if (VIS.on) this.callOut(p, q);
+        if (VIS.on && VIS.calls) this.callOut(p, q);
         // was q looking the other way when this fight started? (counted if p kills q)
         (q as P & { blindTo?: Map<number, boolean> }).blindTo ??= new Map();
         (q as P & { blindTo?: Map<number, boolean> }).blindTo!.set(p.i, !this.inView(q, p));
         // caught looking the other way: q turns toward the shooter, late
-        if (VIS.on && q.target < 0 && !this.inView(q, p)) {
+        if (VIS.on && VIS.turnShotOn && q.target < 0 && !this.inView(q, p)) {
           const qq = q, pp = p;
           this.schedule(this.t + VIS.turnShot + (100 - this.stat(q, 'sense')) * VIS.turnShotSense, () => {
             if (qq.alive && pp.alive && qq.target < 0 && !qq.moving && !this.inView(qq, pp)) this.setFace(qq, this.dirTo(qq.node, pp.node), 'shot');
@@ -1315,7 +1349,9 @@ export class RoundSim {
       const pickW = list.map((c, idx) => Math.exp(-idx * (sense / 60) * sharp) * (1 + this.rng.next() * 0.3));
       let h = this.rng.weighted(list, pickW);
       const f0 = firstOn[slot];
-      if (VIS.on && f0 && slot !== 'mid' && this.rng.chance(clamp((comms - 40) / 45, 0, 0.9))) {
+      // preparation: the crossfire on their favourite site is set up in practice, not called on the fly
+      const prepX = PREP.on && this.inp.def.holdFor === slot ? PREP.cross * (this.inp.def.memory.prep ?? 0) : 0;
+      if (VIS.on && VIS.cross && f0 && slot !== 'mid' && this.rng.chance(Math.max(prepX, clamp((comms - 40) / 45, 0, 0.9)))) {
         const w0 = this.dirTo(f0.node, f0.watch);
         const cross = list.filter((c) => c.watch === f0.watch && c.node !== f0.node && angDiff(w0, this.dirTo(c.node, c.watch)) > Math.PI / 4);
         if (cross.length) { h = cross[0]; (p as P & { crossing?: boolean }).crossing = true; }
@@ -1461,7 +1497,7 @@ export class RoundSim {
         this.emit({ t, k: 'face', p: p.i, ang: p.face });
       }
       // a team that talks keeps someone on the flank after a rotation: they watch the way they came
-      if (VIS.on && p.task === 'rotate' && p.side === 'def' && (p as P & { rotFrom?: number }).rotFrom !== undefined && !this.ps.some((o) => o !== p && o.alive && o.side === 'def' && (o as P & { flankWatch?: boolean }).flankWatch)
+      if (VIS.on && VIS.flank && p.task === 'rotate' && p.side === 'def' && (p as P & { rotFrom?: number }).rotFrom !== undefined && !this.ps.some((o) => o !== p && o.alive && o.side === 'def' && (o as P & { flankWatch?: boolean }).flankWatch)
         && this.rng.chance(clamp((this.stat(p, 'comms') - 35) / 60, 0, 0.85))) {
         (p as P & { flankWatch?: boolean }).flankWatch = true;
         this.setFace(p, this.dirTo(p.node, (p as P & { rotFrom?: number }).rotFrom!), 'flank');
