@@ -59,3 +59,16 @@ Decisions made without being able to ask. Newest at the bottom of each section.
 - **Circuit strength was set against full-sim careers.** The player's matches in the app always use the full sim, so the 40% circuit cap was checked against a full-sim sample. The fast-model run is used for the large-sample numbers.
   - The threshold is steep: bot circuit teams at level 84 let the star-chaser reach the circuit in about half of careers, at 87 in about a sixth.
   - 86 is the final value.
+
+## Round 2
+
+- **The map side fix (Part 3, item 1) was done first.** The style loop is measured on top of map balance. Tuning styles on maps where attack won 27% of rounds, and then moving the maps, would have broken the style numbers.
+  - Only cover was changed; no rules differ per map.
+  - Quarry: two boxes at the ramp heads break the sightline from site down into the open field.
+  - Saltworks: a mid box, and one cover box on each site for the post-plant.
+  - Bellhouse: one box on each site and one in each main.
+  - Longreach: one box on each site, for defenders.
+  - Kiln: unchanged.
+  - Result at level 60, 2,000 rounds per map: Saltworks 50%, Kiln 53%, Longreach 52%, Bellhouse 49%, Quarry 55%.
+  - At levels 45 and 75 every map is within 41–59%. Low-skill attack is a little weaker everywhere, because entries need aim.
+  - `tests/map-sides.test.ts` checks 42–58% at level 60. The viewer invariant and variety tests still pass.
