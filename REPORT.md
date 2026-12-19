@@ -1,5 +1,82 @@
 # Five Stack — report
 
+## Round 3
+
+Five parts, in the order asked: feel and menus, focus and the match plan, skill against style, world and records,
+small fixes. Everything is on `claude/trusting-cannon-1gi3qe`. Numbers are in BALANCE.md (skill, utility, ladder)
+and PACING.md (focus, plan, unlock track, save budget); decisions are in DECISIONS.md. `npm test` passes (110 tests, about 18 s), `npm run test:slow` passes (24 full-sim tests, about 8 minutes one file at a time), and Playwright passes at 390×844 (10 tests) and 360×640 (9; the video test runs once).
+
+**Title** · **Menu, solo** · **Menu, team** · **World rankings** · **Stats hub**
+
+<img src="screenshots/phone-390/00-title.png" width="190"> <img src="screenshots/phone-390/r3-menu-solo.png" width="190"> <img src="screenshots/phone-390/r3-menu-team.png" width="190"> <img src="screenshots/phone-390/r3-rankings.png" width="190"> <img src="screenshots/phone-390/r3-stats-hub.png" width="190">
+
+**Plan page** · **Clutch card** · **Result: what you trained** · **Unlock reveal**
+
+<img src="screenshots/phone-390/r3-plan.png" width="190"> <img src="screenshots/phone-390/r3-clutch.png" width="190"> <img src="screenshots/phone-390/r3-result-growth.png" width="190"> <img src="screenshots/phone-390/r3-unlock-reveal.png" width="190">
+
+Videos at 390×844 (`screenshots/round3-video/`): `01-cold-start-to-menu.webm`, `02-three-pages-and-back.webm`,
+`03-match-result-counting.webm`, `04-promotion.webm`.
+
+### What works and was verified
+- **Navigation.** Every cold start opens on the title screen (Continue, New career, Settings). The main menu of large
+  buttons replaces the dashboard and tabs; each button has a live status line and an attention dot. The menu grows
+  with the unlock track, and locked buttons say what opens them. Pages have a back arrow. Android's hardware back
+  and the browser's back go up one level, and at the menu they ask before leaving. News has an unread count, and a
+  summary appears after a long absence. Playwright checks back at every depth.
+- **Every tap answers.** A pressed state appears within 50 ms on every kind of tappable element (checked on every
+  page). Haptics and four interface sounds each have a toggle. Disabled buttons say why. Heavy work (matches, catch-up)
+  runs off the main thread or in chunks behind progress. At a 4x CPU slowdown the ten most used actions answered in
+  7–15 ms (target under 100).
+- **Motion.** Pages slide, modals scale in, lists stagger, numbers count, bars fill, tables reorder, rewards pop.
+  Only transform and opacity animate. Reduce motion is a setting and also follows the system. Stepping through the
+  video frames found two abrupt spots, both fixed: the old page replayed its entry animation on the way back, and the
+  toast strip jumped the page 44 px.
+- **Focus instead of energy.** You can always play. Long sessions wear focus down, and low focus costs stats and can
+  start a game tilted (measured in the full sim: focus 50 costs 2 points of win rate, focus 30 costs 4.6). Breaks,
+  drills, a warm-up and ending on a win help. Drills are instant, with diminishing returns.
+- **The match plan.** Before a ranked game you choose the agent, map, warm-up, solo or duo queue, lobby manner and the
+  plan (job, risk, priority, money, where), with presets and "same as last time". The plan drives your player in
+  the round sim. Autopilot and Play it give the same match (tested); Play it adds half-time plan changes and clutch
+  cards (two at most per map, five seconds, the round re-simulated from the moment of the clutch) and grows your
+  player 1.5x. The result screen shows what the plan did ("Lurk: 4 picks, 2 rounds lost arriving late") and each
+  stat that moved, with its reason. Then come the review, the reaction drill and the weekly focus. The plan and the
+  clutch cards carry into the team stage.
+- **Unlock track.** It is fed by everything you do, opens the plan's options and the menu over time, reveals each
+  unlock with a button that goes to it, and shows the next two on the menu and the result screen. In 180 bot careers
+  the median gap was 8.5 minutes of play in the first 10 hours, and the worst gap after that was 80 minutes
+  (targets: under 20, never over 90).
+- **Skill against style.** Before, 4 points better into a counter won 63–72% of maps. Now it wins 48–56%; 8 points
+  wins 62–73% and 15 points 85.5–95%. The style loop stays at 61–64% and maps at 49–54% attack. Five utility
+  mechanisms win rounds without a duel, each shown in the viewer and the why line. Stars cost a wage premium and
+  chemistry, and no recruiting policy is best at more than one tier. The fast model was refitted and calibrated and
+  now matches the full sim within about 2 points on every row.
+- **World and records.** World rankings with movement arrows, a stats hub (maps, styles, pistols, heatmaps, a radar),
+  season awards, a records book that bots can break (you are told), a replay archive with pins, head to head and
+  former-player tags. The save budget is written down and tested: stored matches went from 5.4 MB to 2.0 MB.
+- **Fixes.** Triangle labels never overlap (300 random layouts tested). Locked features show their condition. Division
+  names fit at 360 px. `npm test` (fast, about 15 s) and `npm run test:slow` (full-sim style loop, map sides, viewer
+  invariants) run as two CI jobs.
+
+### Not met, or only partly
+- **Ladder pace: 14–21 days Open to Challengers** in bot careers (target 6–9). This is the cost of the flatter skill
+  curve: a team 8 points better wins about two maps in three, so a division takes about two splits. Two changes
+  helped only a little: both finalists now go up everywhere, and divisions are about five points apart. Options are
+  in ROADMAP.md.
+- **Utility is worth 19% of aim at level 55 and 42% at 65** (target half in the middle tiers). Up from 7%.
+- **Preparation now buys nothing measurable** (49% with ten reviewed games, was 54%). Still inside the 5-point cap.
+- **Sensible solo choices climb only about 5% faster than random ones.** Expert choices climb about 40% faster.
+  Play it grows the player 1.35–1.47x as fast as Autopilot (target about 1.5).
+- **Some edges of the skill bands**: Reads into Tempo is 1.3 points over at +4 and 0.6 over at +8; Tempo into
+  Structure is 2.5 short at +15; the Tempo mirror is 53.4% on the tuning seed (the 2,000-map slow test passes).
+- Not built from the brief's lists: player rankings, a best shot-caller award, and automatic storage of finals.
+
+### Changed rules worth knowing
+- No energy. Focus never blocks a game; it changes how well you play.
+- Drills no longer take 40 minutes.
+- Both finalists of every ladder playoff go up.
+- Bot divisions: Open 38, Intermediate 43, Advanced 48, Elite 53, Contender 57, Invite 60, Challengers 65, Circuit 80.
+- Your last 5 stored matches keep full logs; older ones keep less. Pinned rounds are kept for good.
+
 ## Round 2
 
 Three parts, in order: the style triangle, a rewarding ladder, and fixes. `npm test` passes: 110 tests in 11 files, including the full-sim style-loop tests. Playwright passes at 390×844 and 360×640: 8 tests, zero console errors. Everything is pushed to `claude/trusting-cannon-1gi3qe`. Numbers are in BALANCE.md, decisions in DECISIONS.md.

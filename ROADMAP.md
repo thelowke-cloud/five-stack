@@ -11,14 +11,34 @@ Engine, spatial round sim, map viewer, ladder, Challengers, top circuit, scoutin
 - Rewarding ladder: faster promotion, promotion track, an unlock per division, promotion events, wins pay.
 - Fixes: lopsided maps, toasts, real trials, missing tests, browser coverage.
 
-## Round 3 — the world and its records
-Low risk, and it makes every later system more satisfying.
-- **World rankings.** A live ranking of every team and every player, updated after each match, with movement arrows. Your place in it is always visible.
-- **Season awards.** MVP, rookie of the year, best shot-caller, team of the season. Voted from sim stats, announced at season end with their own screen.
-- **Hall of fame and records book.** Most titles, longest win streak, highest-rated season, biggest upset. Bots can break your records.
-- **Stats hub.** Per-map win rates, win rate against each style, heatmaps of where your team dies and gets kills, player radar charts over time, economy stats (pistol and save-round conversion).
-- **Replay archive.** Every final and every milestone match is stored and can be rewatched in the viewer. Pin favourites.
-- **Rivals, kept light.** No story arcs. Players and coaches remember: a head-to-head record shown before the match, a "former player of yours" tag, a small motivation effect when someone faces the team that released or poached them, and feed lines that use it.
+## Round 3 — done (see REPORT.md)
+Delivered as asked, in order:
+- **Part 1, feel and menus**: title screen, menu tree, back everywhere, News, pressed states, haptics, sounds,
+  motion, and the tap-latency and video checks.
+- **Part 1b, focus and the match plan**: focus instead of energy, instant drills, the plan page, Autopilot or
+  Play it, clutch cards, half-time plan changes, growth that follows the plan, the review, the reaction drill,
+  lobby manner, and a continuous unlock track.
+- **Part 2, skill against style**: a flatter skill curve, five utility mechanisms, star costs, a refitted and
+  calibrated fast model.
+- **Part 3, world and records**: rankings, stats hub, awards, records, replay pins, light rivals, and a save budget.
+- **Part 4, fixes**: triangle labels, locked features with their conditions, short division names, a fast and a
+  slow test suite in CI.
+
+Left open from round 3, carried into the next prompt:
+- **Ladder pace**: 14–21 days Open to Challengers for the bot policies (target 6–9). The flatter skill curve makes
+  each division take about two splits. Options: shorter splits at the top, more weight on style and preparation,
+  or wider gaps only between the very best teams.
+- **Preparation buys nothing measurable any more** (49% with ten reviewed games). Synced executes undo the stack
+  that prep enables. Prep needs its own effect, for example on the defence's utility placement.
+- **Utility is worth 19% of aim at level 55** (42% at 65; target half). It saturates at about 4 round points with
+  the current mechanisms.
+- **Sensible solo choices climb only about 5% faster than random ones** (expert about 40% faster). Safe risk is
+  the one plan option with a measured edge for an average player; the right risk should depend on the lobby.
+- **Skill against style is uneven by matchup**: Tempo into Structure is about 10 points harder than Reads into
+  Tempo at the same gap.
+- **Rankings are for teams only**; a player ranking (the brief's "every team and every player") is not built.
+- **Awards** cover team, player, rookie and world number one; best shot-caller is not built.
+- **Replay archive**: you pin rounds; finals and milestone matches are not stored automatically.
 
 ## Round 4 — match depth and the playbook
 Needs the style loop from round 2.

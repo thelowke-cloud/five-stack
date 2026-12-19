@@ -64,3 +64,6 @@ export function cap(s: string): string { return s ? s[0].toUpperCase() + s.slice
 export function orgTier(w: World, orgId: string): string { const o = w.orgs[orgId]; return o ? (o.partner ? 'Partner' : tierLabel(o.tier)) : ''; }
 export function oppOf(w: World, m: MatchRec): string { return (m.a === w.userOrgId ? m.b : m.a) ?? ''; }
 export function trophySvg(): string { return '<svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H5a3 3 0 003 4M16 6h3a3 3 0 01-3 4"/><path d="M12 13v4M8 20h8M10 17h4"/></svg>'; }
+
+/** Division names short enough for a step strip on a 360 px screen. */
+export const SHORT_TIER: Record<string, string> = { open: 'Open', intermediate: 'Int.', advanced: 'Adv.', elite: 'Elite', contender: 'Cont.', invite: 'Invite', challengers: 'Chall.', circuit: 'Circuit', amateur: 'Open' };

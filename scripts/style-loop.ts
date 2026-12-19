@@ -46,7 +46,16 @@ function prepare(me: Side, opp: Side, games: number, rng: Rng) {
 
 export interface PairOut { maps: number; win: number; rAtk: number; rDef: number; rounds: number; sc: Record<string, number> }
 export interface PairOpts { q?: number; qb?: number; delta?: number; lvl?: number; prepGames?: number; analyst?: number; stat?: string }
+/** pair(), yielding to the event loop every 25 maps (same results): long test runs keep their worker responsive. */
+export async function pairAsync(a: StyleBlend, b: StyleBlend, n: number, seed: string, opts: PairOpts = {}): Promise<PairOut> {
+  const g = pairGen(a, b, n, seed, opts);
+  for (;;) { const r = g.next(); if (r.done) return r.value; await new Promise((res) => setImmediate(res)); }
+}
 export function pair(a: StyleBlend, b: StyleBlend, n: number, seed: string, opts: PairOpts = {}): PairOut {
+  const g = pairGen(a, b, n, seed, opts);
+  for (;;) { const r = g.next(); if (r.done) return r.value; }
+}
+function* pairGen(a: StyleBlend, b: StyleBlend, n: number, seed: string, opts: PairOpts = {}): Generator<void, PairOut> {
   const rng = new Rng(seed);
   let win = 0, ra = 0, na = 0, rd = 0, nd = 0;
   const sc: Record<string, number> = {};
@@ -67,6 +76,7 @@ export function pair(a: StyleBlend, b: StyleBlend, n: number, seed: string, opts
     add(key + ':open:' + res.opening.split(':')[0], 1);
   };
   for (let i = 0; i < n; i++) {
+    if (i && i % 25 === 0) { const keep: typeof roundTap.fn = roundTap.fn; yield; roundTap.fn = keep; }
     const lvl = opts.lvl ?? 50 + (i % 5) * 6;
     const base = roster(rng, lvl);
     const A = side(clone(base, 'a', opts.delta ?? 0, opts.stat), 'A', a, opts.q ?? Q, rng), B = side(clone(base, 'b'), 'B', b, opts.qb ?? opts.q ?? Q, rng);

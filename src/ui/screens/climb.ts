@@ -1,5 +1,6 @@
 // The climb: promotion track on Home, the idle offer, trophy shelf, career timeline, milestones,
 // and the result screen's pay and lessons.
+import { SHORT_TIER } from '../helpers';
 import type { App, Screen } from '../app';
 import { esc, icon, money, toast } from '../dom';
 import { userOrg, startQuickCup, tierLabel, LADDER, nextUserMatch } from '../../engine/game';
@@ -14,7 +15,7 @@ export function trackPanel(app: App): string {
   const w = app.w!; const t = promotionTrack(w); const o = userOrg(w);
   if (!t || !o) return '';
   const cur = STEPS.indexOf(o.tier === 'amateur' ? 'open' : o.tier);
-  const dots = STEPS.map((s, i) => `<div class="step ${i < cur ? 'done' : i === cur ? 'cur' : ''}"><i></i><span>${esc(tierLabel(s).slice(0, 5))}</span></div>`).join('');
+  const dots = STEPS.map((s, i) => `<div class="step ${i < cur ? 'done' : i === cur ? 'cur' : ''}"><i></i><span>${esc(SHORT_TIER[s] ?? tierLabel(s))}</span></div>`).join('');
   const nu = t.next;
   return `<div class="panel track" data-testid="track"><h2><span>${esc(t.division)}${t.place ? ` · ${t.place} of ${t.of}` : ''}</span>${t.place ? `<span class="dim">${t.points} pts · ${t.left} left</span>` : ''}</h2>
     <div class="steps">${dots}</div>

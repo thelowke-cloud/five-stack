@@ -10,7 +10,7 @@ import { isOpen, lockReason, nextUnlocks } from '../../engine/unlocks';
 import { currentPlan } from '../../engine/solo';
 import { STAT_LABEL } from '../../engine/types';
 import { PACING } from '../../engine/pacing';
-import { winChance, oppOf, cap, statBars } from '../helpers';
+import { winChance, oppOf, cap, statBars, SHORT_TIER } from '../helpers';
 import { prepPanel } from './tactics';
 import { trackPanel, idlePanel } from './climb';
 import { feedHtml, relevantFeed } from './home';
@@ -72,8 +72,8 @@ const settingsView: Screen = {
 
 // ---------------------------------------------------------------- the main menu
 interface Item { kind: string; arg?: string; icon: string; name: string; status: string; dot?: boolean; testid: string; locked?: string }
-const SHORT: Record<string, string> = { open: 'Open', intermediate: 'Int.', advanced: 'Adv.', elite: 'Elite', contender: 'Cont.', invite: 'Invite', challengers: 'Chall.' };
-export const SHORT_TIER = SHORT;
+const SHORT = SHORT_TIER;
+export { SHORT_TIER };
 
 export function unreadNews(app: App): number {
   const w = app.w!; const seen = Number(localStorage.getItem('fs.newsSeen') ?? 0);
