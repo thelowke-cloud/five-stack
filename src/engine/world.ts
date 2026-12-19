@@ -39,10 +39,11 @@ export interface Sponsor { id: string; name: string; perWeek: number; target: { 
 export interface Staff { id: string; name: string; role: 'coach' | 'analyst' | 'psych' | 'scout'; skill: number; wage: number; color: string; formerPlayer?: string }
 export interface Skin { id: string; name: string; set: string; rarity: 'common' | 'rare' | 'mythic'; bonus: number; equipped: boolean }
 
+/** What a ranked game you played did to your player (shown on the result screen). */
+export interface MatchGrowth { gains: import('./plan').Gain[]; lines: string[]; plan: import('./plan').MatchPlan; played: boolean; focus: [number, number]; tilted: boolean; warm: number }
+
 export interface SoloState {
-  energy: number;
-  energyAt: number;          // last regen timestamp
-  trainingUntil: number;
+  trainingUntil: number;      // the last drill plus 30 minutes ("still at the range")
   trainingStat: StatKey | null;
   rankedGames: number;
   wins: number;
@@ -53,11 +54,27 @@ export interface SoloState {
   tryoutOffers: string[];    // org ids
   formedAt?: number;
   playTimeSec: number;       // estimated active play time
+  focus?: number;            // 0..100, replaces energy: wears down over a session, recovers with time away
+  focusAt?: number;
+  breaks?: number;           // breaks taken this session (each gives less)
+  drills?: number;           // drills done this session (each gives less)
+  weekFocus?: StatKey;       // the stat you drill this week: drills on it count 30% more
+  lastWin?: boolean;
+  endedOnWin?: boolean;      // the last session ended on a win: a small edge next time
+  plan?: import('./plan').MatchPlan;          // your own match plan (solo and team stage)
+  presets?: import('./plan').MatchPlan[];
+  agentPick?: string;        // agent you queue as
+  warmup?: number;           // form bonus for the next game from a warm-up or the reaction drill
+  lobby?: 'quiet' | 'call' | 'flame';         // how you behave in lobbies
+  lobbyRep?: { quiet: number; call: number; flame: number };
+  reviewFor?: string;        // detail id waiting for a post-game review
+  autoplay?: boolean;        // last mode used
+  cardColour?: string;       // your player card colour (unlocked on the track)
 }
 
 export interface Ledger { prize: number; wages: number; sponsor: number; merch: number; staff: number; facilities: number; transfers: number; stipend: number; skins: number }
 
-export interface Moment { id: string; kind: 'rankup' | 'promotion' | 'trophy' | 'relegation' | 'stage' | 'partner' | 'retire'; title: string; sub: string; at: number; seen: boolean; prize?: number; fans?: number; rivals?: string[]; unlock?: string }
+export interface Moment { id: string; kind: 'rankup' | 'promotion' | 'trophy' | 'relegation' | 'stage' | 'partner' | 'retire' | 'unlock'; go?: string; title: string; sub: string; at: number; seen: boolean; prize?: number; fans?: number; rivals?: string[]; unlock?: string }
 
 export interface World {
   version: number;
@@ -71,7 +88,7 @@ export interface World {
   orgs: Record<string, Org>;
   comps: Record<string, Competition>;
   matches: Record<string, MatchRec>;
-  details: Record<string, MatchResult & { at: number; vs: string; compName: string }>; // user match details
+  details: Record<string, MatchResult & { at: number; vs: string; compName: string; growth?: MatchGrowth }>; // user match details
   userPlayerId: string;
   userOrgId: string | null;
   rivalOrgId: string;
@@ -99,6 +116,7 @@ export interface World {
   rngState: number[];
   idSeq: number;
   flags: Record<string, number>;
+  track?: import('./unlocks').TrackState;   // the continuous unlock track
   fanHistory: number[];
   moneyHistory: number[];
   retiredAt?: number;

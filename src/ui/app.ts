@@ -3,7 +3,7 @@
 import { SystemClock, HOUR } from '../engine/clock';
 import { createWorld, advance, userOrg } from '../engine/game';
 import type { World } from '../engine/world';
-import { regenEnergy } from '../engine/solo';
+import { focusOf } from '../engine/plan';
 import { saveWorld, loadWorld, clearSave } from './store';
 import { esc, toast } from './dom';
 import * as Squad from './screens/squad';
@@ -15,6 +15,7 @@ import * as Home from './screens/home';
 import * as Overlays from './screens/overlays';
 import * as Tactics from './screens/tactics';
 import * as Menu from './screens/menu';
+import * as PlanS from './screens/plan';
 import { animateCountups } from './screens/climb';
 import { installPress, afterRender, captureRows, feedback, applySettings, initNative, isNative } from './feel';
 
@@ -61,7 +62,7 @@ export class App {
     this.views.scout = asPage('Scout', Scout);
     this.views.compete = asPage('Compete', Compete);
     this.views.org = asPage('Org', OrgS);
-    Object.assign(this.views, Squad.VIEWS, Scout.VIEWS, Compete.VIEWS, OrgS.VIEWS, Live.VIEWS, Home.VIEWS, Tactics.VIEWS, Menu.VIEWS);
+    Object.assign(this.views, Squad.VIEWS, Scout.VIEWS, Compete.VIEWS, OrgS.VIEWS, Live.VIEWS, Home.VIEWS, Tactics.VIEWS, Menu.VIEWS, PlanS.VIEWS);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !this.titleMode) this.onOpen(); else this.flushSave(); });
     applySettings();
   }
@@ -117,7 +118,7 @@ export class App {
     this.lastAway = now - lastSeen;
     this.awayFrom = this.lastAway > 20 * 60_000 ? lastSeen : this.awayFrom || lastSeen;
     await this.catchUp(now);
-    regenEnergy(this.w, now);
+    focusOf(this.w, now);
     localStorage.setItem('fs.lastSeen', String(now));
     this.save();
     this.render();
@@ -151,10 +152,13 @@ export class App {
     try {
       if (now - w.now > 2 * 3 * HOUR) { void this.onOpen(); return; }
       advance(w, now, { present: true });
-      regenEnergy(w, now);
+      focusOf(w, now);
     } catch (err) { console.warn('advance failed', err); }
     localStorage.setItem('fs.lastSeen', String(now));
     this.save();
+    // never swap the page under a finger that is down, or under the reaction drill
+    const top = this.stack[this.stack.length - 1]?.kind;
+    if (this.root.querySelector('.pressed') || top === 'reaction') return;
     this.render();
   }
 

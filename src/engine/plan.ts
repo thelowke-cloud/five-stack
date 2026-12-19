@@ -1,0 +1,137 @@
+// Your own player's match plan, focus instead of an energy timer, and growth that follows what you
+// actually did. The plan steers your dot in the round sim (round.ts); your stats decide how well.
+import { clamp } from './rng';
+import type { Role, StatKey, Player } from './types';
+import type { World } from './world';
+
+export type Job = 'entry' | 'trade' | 'anchor' | 'lurker' | 'support';
+export type Risk = 'safe' | 'normal' | 'aggressive';
+export type Priority = 'kills' | 'round' | 'team';
+export type MoneyHabit = 'follow' | 'force' | 'save';
+export type ClutchMode = 'time' | 'fight';
+export interface MatchPlan { job: Job; risk: Risk; priority: Priority; money: MoneyHabit; siteAtk: 'A' | 'B' | null; siteDef: 'A' | 'B' | null }
+
+export const JOB_NAME: Record<Job, string> = { entry: 'Entry', trade: 'Trade partner', anchor: 'Anchor', lurker: 'Lurker', support: 'Support' };
+export const JOB_HOW: Record<Job, string> = {
+  entry: 'First through the door. Trains aim.',
+  trade: 'Right behind the entry, there to trade. Trains comms.',
+  anchor: 'Holds a site alone on defence, last in on attack. Trains consistency.',
+  lurker: 'Works the other side of the map, waits for rotations. Trains game sense.',
+  support: 'Utility first: smokes, flashes and info for the others. Trains utility.',
+};
+export const RISK_NAME: Record<Risk, string> = { safe: 'Safe', normal: 'Normal', aggressive: 'Aggressive' };
+export const PRIORITY_NAME: Record<Priority, string> = { kills: 'Kills', round: 'The round', team: 'Teammates' };
+export const MONEY_NAME: Record<MoneyHabit, string> = { follow: 'Follow the team', force: 'Force more', save: 'Save more' };
+/** Which jobs suit which agent role. */
+export const JOBS_FOR_ROLE: Record<Role, Job[]> = {
+  duelist: ['entry', 'trade', 'lurker'],
+  initiator: ['trade', 'support', 'entry', 'lurker'],
+  controller: ['support', 'anchor', 'trade'],
+  sentinel: ['anchor', 'lurker', 'support'],
+};
+export function defaultPlan(role: Role): MatchPlan {
+  return { job: JOBS_FOR_ROLE[role][0], risk: 'normal', priority: 'round', money: 'follow', siteAtk: null, siteDef: null };
+}
+export function planLabel(p: MatchPlan): string { return `${JOB_NAME[p.job]} · ${RISK_NAME[p.risk].toLowerCase()} · ${PRIORITY_NAME[p.priority].toLowerCase()}`; }
+
+/** What the plan did over a match (your own player), counted by the sim. */
+export interface PlanTally {
+  rounds: number; kills: number; deaths: number; firstKills: number; firstDeaths: number;
+  lurkPicks: number; lateLosses: number; trades: number; utilThrown: number; utilUseful: number;
+  clutchWon: number; clutchLost: number; plants: number; saves: number; anchorHolds: number;
+}
+export function newTally(): PlanTally { return { rounds: 0, kills: 0, deaths: 0, firstKills: 0, firstDeaths: 0, lurkPicks: 0, lateLosses: 0, trades: 0, utilThrown: 0, utilUseful: 0, clutchWon: 0, clutchLost: 0, plants: 0, saves: 0, anchorHolds: 0 }; }
+export function addTally(a: PlanTally, b: PlanTally) { for (const k of Object.keys(a) as (keyof PlanTally)[]) a[k] += b[k]; }
+
+/** "Lurk: 4 picks, 2 rounds lost arriving late". One line per thing the plan did. */
+export function planLines(plan: MatchPlan, t: PlanTally): string[] {
+  const out: string[] = [];
+  const risk = plan.risk === 'aggressive' ? 'Aggressive ' : plan.risk === 'safe' ? 'Safe ' : '';
+  if (plan.job === 'entry') out.push(`${risk}entry: ${t.firstKills} first kill${t.firstKills === 1 ? '' : 's'}, ${t.firstDeaths} first death${t.firstDeaths === 1 ? '' : 's'}`);
+  if (plan.job === 'lurker') out.push(`Lurk: ${t.lurkPicks} pick${t.lurkPicks === 1 ? '' : 's'}, ${t.lateLosses} round${t.lateLosses === 1 ? '' : 's'} lost arriving late`);
+  if (plan.job === 'trade') out.push(`Trading: ${t.trades} trade kill${t.trades === 1 ? '' : 's'}, ${t.deaths} deaths`);
+  if (plan.job === 'support') out.push(`Support: ${t.utilUseful} of ${t.utilThrown} utility landed`);
+  if (plan.job === 'anchor') out.push(`Anchor: ${t.anchorHolds} site hold${t.anchorHolds === 1 ? '' : 's'} won, ${t.deaths} deaths`);
+  if (plan.priority === 'round') out.push(`For the round: ${t.plants} plant${t.plants === 1 ? '' : 's'}, ${t.saves} weapon${t.saves === 1 ? '' : 's'} saved`);
+  if (plan.priority === 'kills') out.push(`For kills: ${t.kills} kills in ${t.rounds} rounds`);
+  if (plan.priority === 'team') out.push(`For the team: ${t.trades} trades`);
+  if (t.clutchWon + t.clutchLost) out.push(`Clutches: ${t.clutchWon} won, ${t.clutchLost} lost`);
+  return out;
+}
+
+// ------------------------------------------------------------------------------- growth
+export interface Gain { stat: StatKey; gain: number; why: string }
+/** What you did is what you trained. Autopilot grows at the base rate; playing it is worth 1.5x. */
+export function planGrowth(me: Player, plan: MatchPlan, t: PlanTally, played: boolean, growthTrait = 1): Gain[] {
+  const room = (k: StatKey) => clamp((me.potential - me.stats[k]) / 30, 0.15, 1.2);
+  // 0.6: an Autopilot game grows about as much as a ranked game did before plans (about one stat point in all)
+  const mult = 0.6 * (played ? 1.5 : 1) * growthTrait;
+  const raw: Gain[] = [
+    { stat: 'aim', gain: 0.1 + t.firstKills * 0.035 + t.kills * 0.008 + (plan.job === 'entry' ? 0.12 : 0), why: plan.job === 'entry' ? 'Taking first duels' : 'Duels taken' },
+    { stat: 'sense', gain: 0.08 + t.lurkPicks * 0.05 + t.saves * 0.02 + (plan.job === 'lurker' ? 0.12 : 0), why: plan.job === 'lurker' ? 'Reading rotations' : 'Positions and timings' },
+    { stat: 'util', gain: 0.06 + t.utilUseful * 0.02 + (plan.job === 'support' ? 0.15 : 0), why: plan.job === 'support' ? 'Playing for the team\u2019s utility' : 'Utility thrown' },
+    { stat: 'clutch', gain: 0.04 + t.clutchWon * 0.18 + t.clutchLost * 0.06, why: t.clutchWon ? 'Clutches won' : 'Late rounds' },
+    { stat: 'comms', gain: 0.06 + t.trades * 0.025 + (plan.priority === 'team' ? 0.1 : 0) + (plan.job === 'trade' ? 0.08 : 0), why: plan.priority === 'team' || plan.job === 'trade' ? 'Calling and trading for others' : 'Talking' },
+    { stat: 'cons', gain: 0.06 + (plan.risk === 'safe' ? 0.06 : 0) + (plan.job === 'anchor' ? 0.1 : 0), why: plan.job === 'anchor' ? 'Holding the same angle all match' : 'A full match' },
+  ];
+  return raw.map((g) => ({ ...g, gain: +(g.gain * mult * room(g.stat)).toFixed(2) })).filter((g) => g.gain >= 0.01);
+}
+export function applyGains(me: Player, gains: Gain[]) { for (const g of gains) me.stats[g.stat] = clamp(me.stats[g.stat] + g.gain, 1, 99); }
+
+// ------------------------------------------------------------------------------- focus
+/** Focus replaces energy: long sessions wear it down, low focus plays worse and can tilt.
+ *  It comes back with time away. Nothing waits on it. */
+export const FOCUS = { max: 100, recoverPerMin: 0.7, ranked: 8, played: 10, pug: 5, drill: 4, warmup: 2, sessionGapMin: 45, sharpAbove: 70 };
+export function focusOf(w: World, now: number): number {
+  const s = w.solo;
+  s.focus ??= FOCUS.max; s.focusAt ??= now;
+  const mins = (now - s.focusAt) / 60_000;
+  if (mins > 0) { s.focus = Math.min(FOCUS.max, s.focus + mins * FOCUS.recoverPerMin); s.focusAt = now; }
+  if (mins > FOCUS.sessionGapMin) { s.breaks = 0; s.drills = 0; if (s.lastWin) s.endedOnWin = true; }
+  return s.focus;
+}
+export function spendFocus(w: World, now: number, n: number) { focusOf(w, now); w.solo.focus = Math.max(0, (w.solo.focus ?? 100) - n); w.solo.focusAt = now; }
+/** A break: some focus back, less each time in one session. */
+export function takeBreak(w: World, now: number): number {
+  focusOf(w, now);
+  const n = [14, 9, 6, 4, 2][Math.min(4, w.solo.breaks ?? 0)];
+  w.solo.breaks = (w.solo.breaks ?? 0) + 1;
+  w.solo.focus = Math.min(FOCUS.max, (w.solo.focus ?? 0) + n);
+  return n;
+}
+export function focusWord(f: number): string { return f >= 85 ? 'fresh' : f >= FOCUS.sharpAbove ? 'sharp' : f >= 50 ? 'fading' : f >= 30 ? 'tired' : 'running on fumes'; }
+/** Stat penalty from low focus (applied to your own player in a match). */
+export function focusPenalty(f: number): Partial<Record<StatKey, number>> {
+  const d = Math.max(0, FOCUS.sharpAbove - f);
+  return { aim: -d * 0.14, sense: -d * 0.1, cons: -d * 0.2, clutch: -d * 0.08 };
+}
+/** Chance to start a game tilted at this focus. */
+export function tiltChance(f: number): number { return clamp((55 - f) / 70, 0, 0.6); }
+
+// ------------------------------------------------------------------------------- the fast path
+/** Measured in the full sim (scripts/plan-impact.ts, PACING.md): win-rate logit shift of each plan choice
+ *  against "normal" play, by whether the job suits the player's role. The fast model adds this; the full sim
+ *  does not need it. */
+export const PLAN_EDGE = {
+  // 1000 paired games per option (PACING.md). Shifts under 0.05 are within noise and set to 0.
+  jobFits: 0, jobOff: 0,
+  risk: { safe: 0.15, normal: 0, aggressive: 0 } as Record<Risk, number>,
+  priority: { kills: 0, round: 0, team: 0 } as Record<Priority, number>,
+  money: { follow: 0, force: 0, save: 0 } as Record<MoneyHabit, number>,
+  // your own rating (which moves RR): safe +0.10, force -0.04; the rest within noise
+  rating: { safe: 0.10, force: -0.04 } as Partial<Record<Risk | MoneyHabit, number>>,
+  // focus under 70 (measured at 50 and 30, tilted starts included): per point below 70
+  focusLogit: -0.0045, focusRating: -0.004,
+  // a warm-up or reaction-drill bonus: no measured win-rate change, +0.015 rating per level
+  warmRating: 0.015,
+};
+export function planEdge(me: Player, plan: MatchPlan): number {
+  const fits = JOBS_FOR_ROLE[me.role].includes(plan.job);
+  return (fits ? PLAN_EDGE.jobFits : PLAN_EDGE.jobOff) + PLAN_EDGE.risk[plan.risk] + PLAN_EDGE.priority[plan.priority] + PLAN_EDGE.money[plan.money];
+}
+/** The fast path's rating shift for your own player (measured as above). */
+export function planRatingEdge(plan: MatchPlan, focus: number, warm: number): number {
+  const d = Math.max(0, FOCUS.sharpAbove - focus);
+  return (PLAN_EDGE.rating[plan.risk] ?? 0) + (PLAN_EDGE.rating[plan.money] ?? 0) + d * PLAN_EDGE.focusRating + warm * PLAN_EDGE.warmRating;
+}
+export function focusEdge(focus: number): number { return Math.max(0, FOCUS.sharpAbove - focus) * PLAN_EDGE.focusLogit; }

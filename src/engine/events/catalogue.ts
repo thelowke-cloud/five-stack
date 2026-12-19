@@ -18,15 +18,15 @@ export const CORE_EVENTS: DramaDef[] = [
       return cand ? { data: { player: cand.id }, p: cand } : null;
     },
     build: (w, c) => ({ who: c.p!.handle, color: '#C8F250', text: `${c.p!.handle} wants to duo after that one.`, choices: [
-      { label: 'Add them', effects: [chip('energy', -1)], action: 'addContact', arg: c.p!.id },
+      { label: 'Add them', effects: [chip('focus', -8)], action: 'addContact', arg: c.p!.id },
       { label: 'Ignore', effects: [], action: 'none' },
     ] }),
   },
   {
     key: 'soloMum', stages: ['solo'], cooldown: 10,
-    trigger: (w) => (w.solo.rankedGames >= 8 && w.solo.energy <= 1 ? { data: {} } : null),
+    trigger: (w) => (w.solo.rankedGames >= 8 && (w.solo.focus ?? 100) < 40 ? { data: {} } : null),
     build: () => ({ who: C.mum.name, color: C.mum.color, text: 'Mum asks if this is a job yet.', choices: [
-      { label: 'Log off early', effects: [chip('energy', 2), chip('rr', -10)], action: 'none' },
+      { label: 'Log off early', effects: [chip('focus', 16), chip('rr', -10)], action: 'none' },
       { label: 'One more game', effects: [chip('fatigue', 6)], action: 'none' },
     ] }),
   },

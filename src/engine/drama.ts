@@ -31,7 +31,7 @@ export function applyEffects(w: World, card: DramaCard, ch: CardChoice) {
       case 'money': if (org) { org.money += e.v; } break;
       case 'fans': if (org) org.fans = Math.max(0, org.fans + e.v); break;
       case 'rep': if (org) org.rep = clamp(org.rep + e.v, 0, 100); break;
-      case 'energy': w.solo.energy = clamp(w.solo.energy + e.v, 0, 12); break;
+      case 'focus': w.solo.focus = clamp((w.solo.focus ?? 100) + e.v, 0, 100); break;
       case 'rr': { const me = w.players[w.userPlayerId]; me.rr = Math.max(0, me.rr + e.v); me.peakRr = Math.max(me.peakRr, me.rr); break; }
       case 'stat': if (target && card.data?.stat) { const k = String(card.data.stat) as keyof Player['stats']; target.stats[k] = clamp(target.stats[k] + e.v, 1, 99); } break;
       default: break;

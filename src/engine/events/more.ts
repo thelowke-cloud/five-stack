@@ -95,7 +95,7 @@ const SOLO: DramaDef[] = [
       return { data: { player: w.userPlayerId, stat: 'sense', map: cap(g.map), k: g.k, d: g.d } };
     },
     build: (w, c) => ({ who: 'Lobby chat', color: '#A3ACB8', text: `You won on ${c.data.map} going ${c.data.k}/${c.data.d}, and the lobby has thanked your teammates by name.`, choices: [
-      opt('Watch the demo', [statChip('sense', 1), chip('energy', -1)]),
+      opt('Watch the demo', [statChip('sense', 1), chip('focus', -8)]),
       opt("Type 'gg'", [chip('morale', -1)]),
     ] }),
   },
@@ -107,7 +107,7 @@ const SOLO: DramaDef[] = [
       return { data: { player: w.userPlayerId, stat: 'aim', map: cap(g.map), k: g.k } };
     },
     build: (w, c) => ({ who: 'Scoreboard', color: '#A3ACB8', text: `${c.data.k} kills on ${c.data.map} and still a loss, which is the main problem with team games.`, choices: [
-      opt('Aim trainer', [statChip('aim', 1), chip('energy', -1)]),
+      opt('Aim trainer', [statChip('aim', 1), chip('focus', -8)]),
       opt('Queue again', [chip('fatigue', 4), chip('morale', -2)]),
     ] }),
   },
@@ -121,7 +121,7 @@ const SOLO: DramaDef[] = [
     },
     build: (w, c) => ({ who: c.p!.handle, color: '#FF9EC2', text: `${c.p!.handle} is streaming your lobby and their chat has decided you are a bot.`, choices: [
       opt('Play to camera', [chip('fame', 2), chip('fatigue', 3)]),
-      opt('Add them after', [chip('energy', -1)], 'addContact', c.p!.id),
+      opt('Add them after', [chip('focus', -8)], 'addContact', c.p!.id),
       opt('Ignore chat', []),
     ] }),
   },
@@ -156,7 +156,7 @@ const SOLO: DramaDef[] = [
     trigger: (w) => (w.solo.placementsLeft === 0 && w.solo.rankedGames >= 3 && w.solo.rankedGames <= 6 ? { data: { player: w.userPlayerId } } : null),
     build: (w) => ({ who: 'Old school friends', color: '#A3ACB8', text: `Placements put you in ${rankName(me(w).rr)}, which your old school friends find very funny.`, choices: [
       opt('Laugh along', [chip('morale', 2)]),
-      opt('Grind tonight', [chip('rr', 15), chip('fatigue', 10), chip('energy', -2)]),
+      opt('Grind tonight', [chip('rr', 15), chip('fatigue', 10), chip('focus', -16)]),
     ] }),
   },
   {
@@ -170,7 +170,7 @@ const SOLO: DramaDef[] = [
     build: (w, c) => {
       const n = Number(c.data.net);
       return { who: 'Match history', color: '#A3ACB8', text: `Eight games for a net ${n >= 0 ? '+' : '\u2212'}${Math.abs(n)} RR, so ${rankName(me(w).rr)} is home now, apparently.`, choices: [
-        opt('Review demos', [statChip('sense', 1), chip('energy', -1)]),
+        opt('Review demos', [statChip('sense', 1), chip('focus', -8)]),
         opt('Try a new agent', [chip('form', -1), chip('morale', 3)]),
       ] };
     },
@@ -182,7 +182,7 @@ const SOLO: DramaDef[] = [
       return o ? { data: { player: w.userPlayerId }, org: o } : null;
     },
     build: (w, c) => ({ who: c.org!.name, color: c.org!.color, text: `${c.org!.name} want you at a tryout and your hands have gone cold already.`, choices: [
-      opt('Warm up properly', [chip('energy', -1), chip('form', 1)]),
+      opt('Warm up properly', [chip('focus', -8), chip('form', 1)]),
       opt('Wing it', [chip('morale', 2), chip('form', -1)]),
     ] }),
   },
@@ -190,7 +190,7 @@ const SOLO: DramaDef[] = [
     key: 'soloLateNight', stages: ['solo'], cooldown: 5,
     trigger: (w) => (me(w).fatigue > 55 && w.solo.rankedGames >= 5 ? { data: { player: w.userPlayerId } } : null),
     build: () => ({ who: 'The clock', color: '#A3ACB8', text: 'It is 3am, you have queued again, and your crosshair has noticed before you have.', choices: [
-      opt('Sleep', [chip('fatigue', -15), chip('energy', -2)]),
+      opt('Sleep', [chip('fatigue', -15), chip('focus', -16)]),
       opt('One more', [chip('fatigue', 5), chip('form', -1)]),
     ] }),
   },
@@ -204,7 +204,7 @@ const SOLO: DramaDef[] = [
       return id ? { data: { player: w.userPlayerId, other: id }, p: w.players[id] } : null;
     },
     build: (w, c) => ({ who: c.p!.handle, color: '#C8F250', text: `${c.p!.handle} is putting a five-stack together for Friday and has saved you a slot.`, choices: [
-      opt('Join', [chip('energy', -1), chip('morale', 3)], 'friend', `${w.userPlayerId}:${c.p!.id}`),
+      opt('Join', [chip('focus', -8), chip('morale', 3)], 'friend', `${w.userPlayerId}:${c.p!.id}`),
       opt('Busy', []),
     ] }),
   },
@@ -220,7 +220,7 @@ const SOLO: DramaDef[] = [
     key: 'soloMumRank', stages: ['solo'], cooldown: 14,
     trigger: (w) => (w.solo.rankedGames >= 12 && me(w).rr < 1500 ? { data: { player: w.userPlayerId } } : null),
     build: (w) => ({ ...by(C.mum), text: `Mum asks if ${rankName(me(w).rr)} is good, because the neighbour's boy is Diamond.`, choices: [
-      opt('Explain RR', [chip('energy', -1), chip('morale', -1)]),
+      opt('Explain RR', [chip('focus', -8), chip('morale', -1)]),
       opt("Say 'yes'", [chip('morale', 2)]),
     ] }),
   },
@@ -229,7 +229,7 @@ const SOLO: DramaDef[] = [
     trigger: (w) => { const rr = me(w).rr; return rr >= IMMORTAL3_RR - 100 && rr < IMMORTAL3_RR ? { data: { player: w.userPlayerId, gap: IMMORTAL3_RR - rr } } : null; },
     build: (w, c) => ({ who: 'Ranked', color: '#C8F250', text: `You are ${c.data.gap} RR from Immortal 3 and every lobby seems to know it.`, choices: [
       opt('Queue now', [chip('fatigue', 5), chip('form', 1)]),
-      opt('Sleep on it', [chip('fatigue', -8), chip('energy', -1)]),
+      opt('Sleep on it', [chip('fatigue', -8), chip('focus', -8)]),
     ] }),
   },
   {
@@ -248,7 +248,7 @@ const SOLO: DramaDef[] = [
     key: 'soloWrist', stages: ['solo'], cooldown: 12,
     trigger: (w) => { const u = me(w); return u.fatigue > 70 || (has(u, 'glass') && w.solo.rankedGames > 10) ? { data: { player: w.userPlayerId } } : null; },
     build: () => ({ ...by(C.physio), text: `${C.physio.name} says you have a teenage wrist on a forty-year-old schedule.`, choices: [
-      opt('Rest it', [chip('fatigue', -20), chip('energy', -3)]),
+      opt('Rest it', [chip('fatigue', -20), chip('focus', -24)]),
       opt('Tape it', [chip('form', -1)]),
     ] }),
   },
@@ -259,7 +259,7 @@ const SOLO: DramaDef[] = [
       return id ? { data: { player: w.userPlayerId, other: id }, p: w.players[id] } : null;
     },
     build: (w, c) => ({ who: c.p!.handle, color: '#FFB86B', text: `${c.p!.handle} missed the pick-up game for a family thing that is all over their story.`, choices: [
-      opt('Find a sub', [chip('energy', -1), chip('form', 1)]),
+      opt('Find a sub', [chip('focus', -8), chip('form', 1)]),
       opt('Let it go', [chip('morale', -1)]),
     ] }),
   },

@@ -10,6 +10,7 @@ import { setLineup, setIgl, offerContract, releaseFromUser, askingWage, bidForPl
 import { statBars, traitChips, cap, playerRow } from '../helpers';
 import { AGENT_BY_ID } from '../../engine/agents';
 import type { Player } from '../../engine/types';
+import { coloursOpen } from '../../engine/unlocks';
 
 export function render(app: App): string {
   const w = app.w!;
@@ -50,14 +51,16 @@ const playerView: Screen = {
     const org = p.contract ? w.orgs[p.contract.orgId] : null;
     const ask = askingWage(w, p.id);
     return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>${esc(p.handle)}</h1></div>
-      <div class="panel"><div class="row between"><div class="row">${mono(p.handle, p.isUser ? '#C8F250' : '#A3ACB8', true)}<div><div style="font-weight:600">${esc(p.handle)}</div><div class="dim" style="font-size:12px">${cap(p.role)} · ${Math.floor(ageOf(p, w.week))} · ${esc(rankName(p.peakRr))} peak</div><div class="dim" style="font-size:12px">${org ? esc(org.name) : 'Free agent'} · ${Math.round(overall(p.stats))} overall</div></div></div><div class="center">${sparkline(p.formHistory.slice(-12), 90, 30, '#C8F250', 1)}<div class="dim" style="font-size:11px">form</div></div></div>
+      <div class="panel"><div class="row between"><div class="row">${mono(p.handle, p.isUser ? (w.solo.cardColour ?? '#C8F250') : '#A3ACB8', true)}<div><div style="font-weight:600">${esc(p.handle)}</div><div class="dim" style="font-size:12px">${cap(p.role)} · ${Math.floor(ageOf(p, w.week))} · ${esc(rankName(p.peakRr))} peak</div><div class="dim" style="font-size:12px">${org ? esc(org.name) : 'Free agent'} · ${Math.round(overall(p.stats))} overall</div></div></div><div class="center">${sparkline(p.formHistory.slice(-12), 90, 30, '#C8F250', 1)}<div class="dim" style="font-size:11px">form</div></div></div>
       <div class="mt">${statBars(p)}</div><div class="mt">${traitChips(p, known)}</div></div>
+      ${p.isUser && w.stage === 'solo' && coloursOpen(w).length > 1 ? `<div class="panel"><h2><span>Card colour</span><span class="dim">${coloursOpen(w).length} open</span></h2><div class="swatches">${coloursOpen(w).map((c) => `<button class="swatch ${c === (w.solo.cardColour ?? '#C8F250') ? 'on' : ''}" style="background:${c}" data-act="cardColour" data-arg="${c}" aria-label="colour ${c}"></button>`).join('')}</div></div>` : ''}
       <div class="panel"><h2><span>Agents</span>${mine ? `<span class="dim">${(w as typeof w & { agentPicks?: Record<string, string> }).agentPicks?.[p.id] ? 'chosen' : 'auto'}</span>` : ''}</h2>${p.agents.map((a) => { const chosen = (w as typeof w & { agentPicks?: Record<string, string> }).agentPicks?.[p.id] === a.agent; return `<div class="kv"><span>${esc(AGENT_BY_ID[a.agent]?.name ?? a.agent)} <span class="dim">${esc(AGENT_BY_ID[a.agent]?.role ?? '')}</span></span><span class="row"><span class="n">${Math.round(a.prof * 100)}%</span>${mine ? `<button class="btn small ${chosen ? 'primary' : ''}" data-act="pickAgent" data-arg="${p.id}|${a.agent}">${chosen ? 'Playing' : 'Play'}</button>` : ''}</span></div>`; }).join('')}</div>
       <div class="panel"><div class="kv"><span>Matches</span><span class="n">${p.matches}</span></div><div class="kv"><span>K / D</span><span class="n">${p.kills} / ${p.deaths}</span></div><div class="kv"><span>Morale</span><span class="n">${Math.round(p.morale)}</span></div><div class="kv"><span>Fatigue</span><span class="n">${Math.round(p.fatigue)}</span></div>${p.contract ? `<div class="kv"><span>Wage</span><span class="n">${money(p.contract.wage)}/wk</span></div><div class="kv"><span>Contract</span><span class="n">${Math.max(0, p.contract.untilWeek - w.week)} wks</span></div><div class="kv"><span>Buyout</span><span class="n">${money(p.contract.buyout)}</span></div>` : ''}</div>
       ${mine && !p.isUser ? `<div class="btns"><button class="btn" data-act="makeIgl" data-arg="${p.id}">Make IGL</button><button class="btn" data-act="release" data-arg="${p.id}">Release</button></div>` : ''}
       ${!mine && !p.isUser && o ? (p.contract ? `<button class="btn primary wide" data-act="bid" data-arg="${p.id}">Bid ${money(p.contract.buyout)} + ${money(ask)}/wk</button>` : `<button class="btn primary wide" data-act="offer" data-arg="${p.id}">Offer ${money(ask)}/wk</button>`) : ''}`;
   },
   actions: {
+    cardColour: (app, c) => { app.w!.solo.cardColour = c; app.render(); },
     makeIgl: (app, id) => { setIgl(app.w!, id); toast('New shot-caller.'); app.render(); },
     pickAgent: (app, arg) => { const [pid, ag] = arg.split('|'); const w = app.w! as typeof app.w & { agentPicks?: Record<string, string> }; w.agentPicks ??= {}; if (w.agentPicks[pid] === ag) delete w.agentPicks[pid]; else w.agentPicks[pid] = ag; app.render(); },
     release: (app, id) => { if (releaseFromUser(app.w!, id)) { toast('Released.'); app.pop(); } },

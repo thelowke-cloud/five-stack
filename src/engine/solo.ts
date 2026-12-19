@@ -8,18 +8,12 @@ import { playMatch, DEFAULT_ORDERS, type MatchSide, type MatchResult, type Match
 import { MAP_IDS } from './maps/maps';
 import { feed, moment, nid, rngOf, saveRng, pickIgl, weekStart, quickWeights } from './game';
 import { traitNum } from './traits';
+import { addTrack, TRACK_POINTS } from './unlocks';
+import { defaultPlan, focusOf, spendFocus, tiltChance, planGrowth, focusEdge, planRatingEdge, applyGains, planLines, newTally, planEdge, FOCUS, type MatchPlan, type Gain, type PlanTally } from './plan';
 import { makeOrgName } from './names';
 import type { Org } from './types';
 
-export function regenEnergy(w: World, now: number) {
-  const s = w.solo;
-  if (s.energy >= PACING.energyMax) { s.energyAt = now; return; }
-  const n = Math.floor((now - s.energyAt) / PACING.energyRegenMs);
-  if (n > 0) { s.energy = Math.min(PACING.energyMax, s.energy + n); s.energyAt += n * PACING.energyRegenMs; }
-  if (s.energy >= PACING.energyMax) s.energyAt = now;
-}
-
-export function nextEnergyAt(w: World): number { return w.solo.energyAt + PACING.energyRegenMs; }
+// There is no energy timer: you can always play. Focus (plan.ts) wears down over a session instead.
 
 function rankedPool(w: World, rr: number, exclude: Set<string>, rng: Rng, n: number): Player[] {
   const pool = Object.values(w.players).filter((p) => !p.contract && !p.retired && !p.isUser && !exclude.has(p.id));
@@ -27,42 +21,79 @@ function rankedPool(w: World, rr: number, exclude: Set<string>, rng: Rng, n: num
   return rng.shuffle(near).slice(0, n);
 }
 
-function soloSide(name: string, players: Player[]): MatchSide {
+function soloSide(name: string, players: Player[], chemistry = -2): MatchSide {
   const igl = [...players].sort((a, b) => b.stats.comms - a.stats.comms)[0];
-  return { orgId: name, name, tag: name.slice(0, 3).toUpperCase(), players, bench: [], iglId: igl.id, mapSkill: Object.fromEntries(MAP_IDS.map((m) => [m, 0.3])), tendency: {}, prep: 0, orders: DEFAULT_ORDERS, skinBonus: 0, chemistry: -2, analyst: 0, coach: 0 };
+  return { chemistry, orgId: name, name, tag: name.slice(0, 3).toUpperCase(), players, bench: [], iglId: igl.id, mapSkill: Object.fromEntries(MAP_IDS.map((m) => [m, 0.3])), tendency: {}, prep: 0, orders: DEFAULT_ORDERS, skinBonus: 0, analyst: 0, coach: 0 };
 }
 
-export interface RankedOutcome { matchId: string; win: boolean; rrDelta: number; rating: number; rankBefore: string; rankAfter: string; rankUp: boolean; rankDown: boolean; contact?: string; detail: MatchResult }
+export interface RankedOutcome {
+  matchId: string; win: boolean; rrDelta: number; rating: number; rankBefore: string; rankAfter: string; rankUp: boolean; rankDown: boolean; contact?: string; detail: MatchResult;
+  plan: MatchPlan; played: boolean; gains: Gain[]; planLines: string[]; focusBefore: number; focusAfter: number; tilted: boolean; warmup: number;
+}
 
-export function playRanked(w: World, now: number): RankedOutcome | null {
-  const prep = prepareRanked(w, now);
+/** What you choose before a ranked game. Everything is optional: the last plan and a random map otherwise. */
+export interface RankedOpts { plan?: MatchPlan; played?: boolean; map?: string; agent?: string; duo?: string }
+
+export function playRanked(w: World, now: number, opts: RankedOpts = {}): RankedOutcome | null {
+  const prep = prepareRanked(w, now, opts);
   if (!prep) return null;
   return prep.finish(w.flags.quickSim ? prep.quick() : playMatch(prep.A, prep.B, prep.ctx));
 }
 
-/** A ranked game in two halves, so the match itself can be simulated elsewhere (a worker) in between. */
-export interface RankedPrep { A: MatchSide; B: MatchSide; ctx: MatchCtx; quick: () => MatchResult; finish: (res: MatchResult) => RankedOutcome }
-export function prepareRanked(w: World, now: number): RankedPrep | null {
-  regenEnergy(w, now);
-  if (w.solo.energy < PACING.rankedEnergy) return null;
-  w.solo.energy -= PACING.rankedEnergy;
-  const rng = rngOf(w);
+/** The plan you would play now: the saved one, else the default for your role. */
+export function currentPlan(w: World): MatchPlan {
   const me = w.players[w.userPlayerId];
-  // ranked lobbies pull from the whole player base, including players on ladder teams
-  const used = new Set<string>([me.id]);
-  const mates = rankedPool(w, me.rr, used, rng, 4); mates.forEach((p) => used.add(p.id));
-  const foes = rankedPool(w, me.rr + rng.gauss(0, 40), used, rng, 5);
-  if (mates.length < 4 || foes.length < 5) return null;
-  // a lobby's level follows the rank: top up stats of pool players drawn far from their own level
-  const A = soloSide('Your team', [me, ...mates]), B = soloSide('Enemy team', foes);
-  const map = rng.pick(MAP_IDS);
-  const id = nid(w, 'rk');
-  const ctx: MatchCtx = { bo: 1, stage: 0, lan: false, fixedMap: map, patch: w.patch, seed: `${w.seed}:${id}`, log: true, week: w.week };
-  return { A, B, ctx, quick: () => quickRankedResult(w, [me, ...mates], foes, rng), finish: (res) => finishRanked(w, now, res, { rng, me, mates, map, id }) };
+  return w.solo.plan ?? defaultPlan(me.role);
 }
 
-function finishRanked(w: World, now: number, res: MatchResult, s: { rng: Rng; me: Player; mates: Player[]; map: string; id: string }): RankedOutcome {
-  const { rng, me, mates, map, id } = s;
+/** A warm-up before queueing: a little focus for a better start. */
+export function warmUp(w: World, now: number): boolean {
+  if ((w.solo.warmup ?? 0) >= 1) return false;
+  spendFocus(w, now, FOCUS.warmup);
+  w.solo.warmup = 1;
+  w.solo.playTimeSec += 30;
+  return true;
+}
+/** The quick reaction drill: a fast average gives a start bonus for the next game. */
+export function reactionResult(w: World, avgMs: number): number {
+  const b = avgMs < 290 ? 2 : avgMs < 400 ? 1 : 0;
+  w.solo.warmup = Math.max(w.solo.warmup ?? 0, b);
+  return b;
+}
+
+/** A ranked game in two halves, so the match itself can be simulated elsewhere (a worker) in between. */
+export interface RankedPrep { A: MatchSide; B: MatchSide; ctx: MatchCtx; quick: () => MatchResult; finish: (res: MatchResult) => RankedOutcome }
+export function prepareRanked(w: World, now: number, opts: RankedOpts = {}): RankedPrep | null {
+  const rng = rngOf(w);
+  const me = w.players[w.userPlayerId];
+  const focus = focusOf(w, now);
+  const plan = opts.plan ?? currentPlan(w);
+  w.solo.plan = plan;
+  const played = !!opts.played;
+  // ranked lobbies pull from the whole player base, including players on ladder teams
+  const used = new Set<string>([me.id]);
+  const duo = opts.duo && w.solo.contacts.includes(opts.duo) && w.players[opts.duo] && !w.players[opts.duo].retired ? w.players[opts.duo] : null;
+  if (duo) used.add(duo.id);
+  const mates = [...(duo ? [duo] : []), ...rankedPool(w, me.rr, used, rng, duo ? 3 : 4)]; mates.forEach((p) => used.add(p.id));
+  const foes = rankedPool(w, me.rr + rng.gauss(0, 40), used, rng, 5);
+  if (mates.length < 4 || foes.length < 5) return null;
+  // how you behave in lobbies changes how a random five plays together; a duo partner helps a little
+  const lobby = w.solo.lobby ?? 'quiet';
+  const chem = -2 + (duo ? 1 : 0) + (lobby === 'call' ? 1 : lobby === 'flame' ? -1 : 0);
+  const A = soloSide('Your team', [me, ...mates], chem), B = soloSide('Enemy team', foes);
+  // a warm-up, the reaction drill, or ending the last session on a win: a better start; low focus can start tilted
+  const warm = Math.min(2, (w.solo.warmup ?? 0) + (w.solo.endedOnWin ? 1 : 0));
+  const tilted = rng.chance(tiltChance(focus));
+  A.plan = { playerId: me.id, plan, focus, warmup: warm, tiltStart: tilted };
+  const map = opts.map && MAP_IDS.includes(opts.map) ? opts.map : rng.pick(MAP_IDS);
+  const id = nid(w, 'rk');
+  const ctx: MatchCtx = { bo: 1, stage: 0, lan: false, fixedMap: map, patch: w.patch, seed: `${w.seed}:${id}`, log: true, week: w.week, ...(opts.agent ? { forcedAgents: { [me.id]: opts.agent } } : {}) };
+  return { A, B, ctx, quick: () => quickRankedResult(w, [me, ...mates], foes, rng, A.plan!), finish: (res) => finishRanked(w, now, res, { rng, me, mates, map, id, plan, played, focus, tilted, warm }) };
+}
+
+interface FinishCtx { rng: Rng; me: Player; mates: Player[]; map: string; id: string; plan: MatchPlan; played: boolean; focus: number; tilted: boolean; warm: number }
+export function finishRanked(w: World, now: number, res: MatchResult, s: FinishCtx): RankedOutcome {
+  const { rng, me, mates, map, id, plan, played } = s;
   const win = res.winner === 0;
   const line = res.lines.find((l) => l.id === me.id)!;
   // RR: win or lose, performance moves it, placements swing harder
@@ -83,17 +114,27 @@ function finishRanked(w: World, now: number, res: MatchResult, s: { rng: Rng; me
   me.formHistory.push(+line.rating.toFixed(2)); if (me.formHistory.length > 12) me.formHistory.shift();
   me.form = clamp(me.form * 0.75 + (line.rating - 1) * 8, -10, 10);
   me.fatigue = clamp(me.fatigue + 4, 0, 100);
-  // light growth from playing
-  for (const k of ['aim', 'sense', 'util', 'clutch', 'comms', 'cons'] as StatKey[]) me.stats[k] = clamp(me.stats[k] + rng.range(0, 0.35) * traitNum(me.traits, 'growth') * (me.potential > overall(me.stats) ? 1 : 0.2), 1, 99);
+  void rng;
+  // growth follows what the plan had you do; playing it yourself is worth 1.5x
+  const tally = res.maps[0]?.planTally ?? quickTally(line, plan, rng);
+  const gains = planGrowth(me, plan, tally, played, traitNum(me.traits, 'growth') * (me.potential > overall(me.stats) ? 1 : 0.2));
+  applyGains(me, gains);
+  const lines = planLines(plan, tally);
+  spendFocus(w, now, played ? FOCUS.played : FOCUS.ranked);
+  w.solo.lastWin = win; w.solo.endedOnWin = false; w.solo.warmup = 0; w.solo.autoplay = !played;
+  if (played) w.solo.reviewFor = id;
+  const lobby = w.solo.lobby ?? 'quiet';
+  w.solo.lobbyRep ??= { quiet: 0, call: 0, flame: 0 };
+  w.solo.lobbyRep[lobby]++;
   const rankBefore = rankName(before), rankAfter = rankName(me.rr);
   const rankUp = rankTier(me.rr) > rankTier(before) || (me.rr >= IMMORTAL3_RR && before < IMMORTAL3_RR);
   const rankDown = rankTier(me.rr) < rankTier(before);
   w.solo.history.push({ at: now, win, rrDelta: delta, rating: line.rating, k: line.k, d: line.d, a: line.a, map });
   if (w.solo.history.length > 60) w.solo.history.shift();
-  if (!w.flags.quickSim) w.details[id] = { ...res, at: now, vs: 'ranked', compName: 'Ranked' };
+  if (!w.flags.quickSim) w.details[id] = { ...res, at: now, vs: 'ranked', compName: 'Ranked', growth: { gains, lines, plan, played, focus: [Math.round(s.focus), Math.round(w.solo.focus ?? 0)], tilted: s.tilted, warm: s.warm } };
   const keys = Object.keys(w.details); if (keys.length > 30) for (const k of keys.slice(0, keys.length - 30)) delete w.details[k];
   w.solo.lastMatchId = id;
-  w.solo.playTimeSec += 95;
+  w.solo.playTimeSec += played ? 420 : 95;
   feed(w, win ? 'rankedWin' : 'rankedLoss', { rr: Math.abs(delta), rank: rankAfter, k: line.k, d: line.d, a: line.a, map: map[0].toUpperCase() + map.slice(1) }, { at: now });
   if (w.solo.placementsLeft === 0 && w.solo.rankedGames === PACING.placementGames) { feed(w, 'placementDone', { rank: rankAfter }, { important: true, at: now }); moment(w, 'rankup', rankAfter, 'Placed.'); }
   else if (rankUp) { feed(w, 'rankUp', { rank: rankAfter }, { important: true, at: now }); moment(w, 'rankup', rankAfter, me.rr >= IMMORTAL3_RR && before < IMMORTAL3_RR ? 'Top divisions unlocked.' : 'Ranked up.'); }
@@ -102,24 +143,46 @@ function finishRanked(w: World, now: number, res: MatchResult, s: { rng: Rng; me
   // meeting people: a good teammate after a win adds you
   let contact: string | undefined;
   if (win && w.stage === 'solo') {
-    const best = res.lines.filter((l) => mates.some((m) => m.id === l.id) && !w.solo.contacts.includes(l.id)).sort((a, b) => b.rating - a.rating)[0];
-    if (best && best.rating > 0.95 && rng.chance(0.4 + (line.rating - 1) * 0.6)) { w.solo.contacts.push(best.id); contact = best.id; feed(w, 'contactAdded', { player: w.players[best.id].handle }, { at: now }); }
+    // who notices you depends on how you behave in lobbies: callers get added by talkers, flamers only by fraggers
+    const pool = res.lines.filter((l) => mates.some((m) => m.id === l.id) && !w.solo.contacts.includes(l.id));
+    const best = lobby === 'call' ? pool.sort((a, b) => w.players[b.id].stats.comms - w.players[a.id].stats.comms)[0] : pool.sort((a, b) => b.rating - a.rating)[0];
+    const chance = 0.4 + (line.rating - 1) * 0.6 + (lobby === 'call' ? 0.15 : lobby === 'flame' ? -0.25 : 0);
+    if (best && (lobby !== 'flame' || best.rating > 1.15) && best.rating > 0.95 && rng.chance(chance)) { w.solo.contacts.push(best.id); contact = best.id; feed(w, 'contactAdded', { player: w.players[best.id].handle }, { at: now }); }
   }
   saveRng(w, rng);
-  return { matchId: id, win, rrDelta: delta, rating: line.rating, rankBefore, rankAfter, rankUp, rankDown, contact, detail: res };
+  addTrack(w, (played ? TRACK_POINTS.rankedPlayed : TRACK_POINTS.ranked) + (win ? TRACK_POINTS.rankedWin : 0) + (rankUp ? TRACK_POINTS.rankUp : 0) + (w.solo.placementsLeft === 0 && w.solo.rankedGames === PACING.placementGames ? TRACK_POINTS.placed : 0), played ? 420 : 95, now);
+  return { matchId: id, win, rrDelta: delta, rating: line.rating, rankBefore, rankAfter, rankUp, rankDown, contact, detail: res, plan, played, gains, planLines: lines, focusBefore: Math.round(s.focus), focusAfter: Math.round(w.solo.focus ?? 0), tilted: s.tilted, warmup: s.warm };
+}
+
+/** The fast path has no rounds to count: an estimate of the plan tally from the line. */
+function quickTally(line: { k: number; d: number; rounds: number; rating: number }, plan: MatchPlan, rng: Rng): PlanTally {
+  const t = newTally();
+  t.rounds = line.rounds; t.kills = line.k; t.deaths = line.d;
+  t.firstKills = Math.round(line.rounds * (plan.job === 'entry' ? 0.16 : 0.08) * line.rating);
+  t.firstDeaths = Math.round(line.rounds * (plan.job === 'entry' ? 0.15 : 0.07) / line.rating);
+  t.lurkPicks = plan.job === 'lurker' ? Math.round(line.k * 0.3) : 0;
+  t.lateLosses = plan.job === 'lurker' ? rng.int(0, 3) : 0;
+  t.trades = Math.round(line.k * (plan.job === 'trade' ? 0.3 : 0.15));
+  t.utilThrown = line.rounds * 2; t.utilUseful = Math.round(line.rounds * (plan.job === 'support' ? 0.8 : 0.5));
+  t.clutchWon = rng.chance(0.3 * line.rating) ? 1 : 0; t.clutchLost = rng.chance(0.4) ? 1 : 0;
+  t.plants = plan.priority === 'round' ? rng.int(1, 4) : rng.int(0, 2); t.saves = plan.priority === 'round' ? rng.int(0, 3) : 0;
+  t.anchorHolds = plan.job === 'anchor' ? rng.int(1, 5) : 0;
+  return t;
 }
 
 /** Balance-bot fast path: the fitted round model instead of the spatial sim. Same RR rules afterwards. */
-function quickRankedResult(w: World, mine: Player[], foes: Player[], rng: Rng): MatchResult {
+function quickRankedResult(w: World, mine: Player[], foes: Player[], rng: Rng, pl: NonNullable<MatchSide['plan']>): MatchResult {
+  // focus and the plan: the shifts measured in the full sim (plan.ts PLAN_EDGE), on the logit and on your rating
   const f = (ps: Player[]) => ['aim', 'sense', 'util', 'clutch', 'cons', 'comms'].map((k) => ps.reduce((s, p) => s + (p.stats as unknown as Record<string, number>)[k], 0) / ps.length);
   const fa = [...f(mine), Math.max(...mine.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0], fb = [...f(foes), Math.max(...foes.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0];
   const wt = quickWeights((fa[0] + fb[0]) / 2);
-  let z = rng.gauss(0, 0.2); for (let i = 0; i < wt.length; i++) z += wt[i] * (fa[i] - fb[i]);
+  let z = rng.gauss(0, 0.2) + planEdge(mine[0], pl.plan) + focusEdge(pl.focus);
+  for (let i = 0; i < wt.length; i++) z += wt[i] * (fa[i] - fb[i]);
   const p = 1 / (1 + Math.exp(-z));
   let a = 0, b = 0; while (a < 13 && b < 13) { if (rng.chance(p)) a++; else b++; }
   const me = mine[0];
   const lobby = [...mine, ...foes].reduce((s, x) => s + overall(x.stats), 0) / 10;
-  const rating = clamp(1 + rng.gauss(0, 0.25) + (overall(me.stats) - lobby) / 35 + (a > b ? 0.06 : -0.06), 0.3, 2.2);
+  const rating = clamp(1 + rng.gauss(0, 0.25) + (overall(me.stats) - lobby) / 35 + (a > b ? 0.06 : -0.06) + planRatingEdge(pl.plan, pl.focus, pl.warmup), 0.3, 2.2);
   const rounds = a + b;
   const k = Math.round(rounds * 0.72 * rating), d = Math.round(rounds * 0.72 / Math.max(0.6, rating));
   const line = { id: me.id, k, d, a: Math.round(rounds * 0.25), fk: 0, fd: 0, clutches: 0, plants: 0, rating, rounds, utilThrown: 0, utilUseful: 0, multi: 0, tiltPeak: 0, agent: '' };
@@ -135,34 +198,34 @@ export const DRILLS: Record<StatKey, { name: string; note: string }> = {
   cons: { name: 'Routine', note: 'Sleep, warm-up, same time daily' },
 };
 
-export function startTraining(w: World, stat: StatKey, now: number): boolean {
-  if (w.solo.trainingUntil > now) return false;
-  w.solo.trainingUntil = now + PACING.trainingMs;
-  w.solo.trainingStat = stat;
-  w.solo.playTimeSec += 20;
-  return true;
-}
-
-/** Finish a drill if its time is up. Returns the gain for the stat-card animation. */
-export function finishTraining(w: World, now: number): { stat: StatKey; gain: number } | null {
+/** A drill, done now. No timer. It is a change of pace: the first few in a session give a little focus back.
+ *  Each drill in one session is worth less than the last; the week's focus stat drills 30% better. */
+export function drill(w: World, stat: StatKey, now: number): { stat: StatKey; gain: number; focus: number; why: string } {
   const s = w.solo;
-  if (!s.trainingStat || s.trainingUntil > now) return null;
+  focusOf(w, now);
+  const n = s.drills ?? 0;
   const me = w.players[w.userPlayerId];
   const rng = rngOf(w);
-  const k = s.trainingStat;
-  const room = clamp((me.potential - me.stats[k]) / 30, 0.15, 1.2);
-  const gain = +(rng.range(0.8, 1.7) * room * traitNum(me.traits, 'growth')).toFixed(1);
-  me.stats[k] = clamp(me.stats[k] + gain, 1, 99);
-  feed(w, 'trainDone', { stat: DRILLS[k].name, gain }, { at: s.trainingUntil });
-  s.trainingStat = null;
+  const room = clamp((me.potential - me.stats[stat]) / 30, 0.15, 1.2);
+  const weekly = s.weekFocus === stat ? 1.3 : 1;
+  const gain = +(rng.range(0.45, 0.85) * room * weekly * traitNum(me.traits, 'growth') / (1 + n * 0.45)).toFixed(2);
+  me.stats[stat] = clamp(me.stats[stat] + gain, 1, 99);
+  const back = n < 3 ? 3 : 0;
+  s.focus = Math.min(FOCUS.max, (s.focus ?? 0) + back);
+  s.drills = n + 1;
+  s.trainingStat = stat; s.trainingUntil = now + 30 * 60_000;   // "still at the range" for drama cards
+  s.playTimeSec += 60;
+  feed(w, 'trainDone', { stat: DRILLS[stat].name, gain: +gain.toFixed(1) }, { at: now });
   saveRng(w, rng);
-  return { stat: k, gain };
+  addTrack(w, TRACK_POINTS.drill, 60, now);
+  const why = [weekly > 1 ? 'weekly focus' : '', n ? `drill ${n + 1} this session` : '', room < 0.5 ? 'near your ceiling' : ''].filter(Boolean).join(', ');
+  return { stat, gain, focus: back, why };
 }
+/** Compatibility for the balance scripts: a drill is instant now. */
+export function startTraining(w: World, stat: StatKey, now: number): boolean { drill(w, stat, now); return true; }
 
 export function playPug(w: World, now: number): { contact?: string; win: boolean } | null {
-  regenEnergy(w, now);
-  if (w.solo.energy < PACING.pugEnergy) return null;
-  w.solo.energy -= PACING.pugEnergy;
+  spendFocus(w, now, FOCUS.pug);
   const rng = rngOf(w);
   const me = w.players[w.userPlayerId];
   const used = new Set<string>([me.id, ...w.solo.contacts]);
@@ -176,6 +239,7 @@ export function playPug(w: World, now: number): { contact?: string; win: boolean
   feed(w, 'pugPlayed', { player: talker?.handle ?? 'someone', result: win ? 'won' : 'lost' }, { at: now });
   me.stats.comms = clamp(me.stats.comms + rng.range(0.1, 0.5), 1, 99);
   w.solo.playTimeSec += 40;
+  addTrack(w, TRACK_POINTS.pug, 40, now);
   saveRng(w, rng);
   return { contact, win };
 }
@@ -183,7 +247,10 @@ export function playPug(w: World, now: number): { contact?: string; win: boolean
 /** Tryouts: from Gold up, low ladder teams invite you. Going gets you a contact from their bench. */
 export function maybeTryoutOffer(w: World, rng: Rng) {
   const me = w.players[w.userPlayerId];
-  if (w.stage !== 'solo' || me.rr < 900 || w.solo.tryoutOffers.length >= 1 || !rng.chance(0.35)) return;
+  const rep = w.solo.lobbyRep; const callers = rep ? rep.call / Math.max(1, rep.call + rep.quiet + rep.flame) : 0;
+  const flamers = rep ? rep.flame / Math.max(1, rep.call + rep.quiet + rep.flame) : 0;
+  // teams notice shot-callers and steer clear of flamers
+  if (w.stage !== 'solo' || me.rr < 900 || w.solo.tryoutOffers.length >= 1 || !rng.chance(0.35 * (1 + callers * 0.5 - flamers * 0.6))) return;
   const orgs = Object.values(w.orgs).filter((o) => ['open', 'intermediate', 'advanced', 'amateur'].includes(o.tier) && !o.isRival);
   const o = rng.pick(orgs);
   if (o) w.solo.tryoutOffers.push(o.id);
@@ -207,6 +274,7 @@ export function attendTryout(w: World, orgId: string, now: number): string | nul
   feed(w, 'tryoutDone', { org: o.name, player: pid ? w.players[pid].handle : 'nobody' }, { at: now, important: true });
   w.solo.playTimeSec += 60;
   saveRng(w, rng);
+  addTrack(w, TRACK_POINTS.tryout, 60, now);
   return pid;
 }
 
@@ -257,7 +325,36 @@ export function formTeam(w: World, name: string, tag: string, picks: string[], n
   }
   feed(w, 'teamFormed', { org: org.name }, { important: true, at: now });
   moment(w, 'stage', org.name, 'Player-captain. The ladder starts at Open.');
+  addTrack(w, TRACK_POINTS.teamFormed, 0, now);
   saveRng(w, rng);
   void weekStart; void levelForRR;
   return org;
+}
+
+// ------------------------------------------------------------------------------- post-game review
+export interface ReviewPick { kind: 'death' | 'clutch' | 'call'; ri: number; label: string; stat: StatKey; why: string }
+/** What you can review after a game you played: a death, a lost clutch, or a round your side's call worked. */
+export function reviewOptions(w: World, id: string): ReviewPick[] {
+  const d = w.details[id]; const me = w.userPlayerId;
+  const mp = d?.maps[0]; if (!mp) return [];
+  const out: ReviewPick[] = [];
+  const name = (pid: string) => w.players[pid]?.handle ?? 'someone';
+  mp.rounds.forEach((r, ri) => {
+    const death = r.kills.find((k) => k.victim === me);
+    if (death && out.filter((x) => x.kind === 'death').length < 3) out.push({ kind: 'death', ri, label: `R${r.n}: ${death.first ? 'first death' : 'died'} to ${name(death.killer)}`, stat: 'sense', why: `Where ${name(death.killer)} was holding` });
+    if (r.clutch?.id === me && !r.clutch.won) out.push({ kind: 'clutch', ri, label: `R${r.n}: lost a 1v${r.clutch.vs}`, stat: 'clutch', why: `The 1v${r.clutch.vs} in round ${r.n}` });
+    if (r.atkTeam === 0 && r.winner === 0 && r.site && out.filter((x) => x.kind === 'call').length < 2) out.push({ kind: 'call', ri, label: `R${r.n}: the ${r.site} hit worked`, stat: 'comms', why: `Why the ${r.site} call worked` });
+  });
+  return out.slice(0, 7);
+}
+export function applyReview(w: World, id: string, pick: ReviewPick, now: number): Gain | null {
+  if (w.solo.reviewFor !== id) return null;
+  const me = w.players[w.userPlayerId];
+  const room = clamp((me.potential - me.stats[pick.stat]) / 30, 0.15, 1.2);
+  const gain = +((pick.kind === 'clutch' ? 0.4 : pick.kind === 'death' ? 0.3 : 0.25) * room * traitNum(me.traits, 'growth')).toFixed(2);
+  me.stats[pick.stat] = clamp(me.stats[pick.stat] + gain, 1, 99);
+  w.solo.reviewFor = undefined;
+  w.solo.playTimeSec += 90;
+  addTrack(w, TRACK_POINTS.review, 90, now);
+  return { stat: pick.stat, gain, why: pick.why };
 }

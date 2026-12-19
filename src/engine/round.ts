@@ -24,6 +24,8 @@ export interface SimPlayerIn {
   util: Partial<Record<AbilityKind, number>>;
   potency: number;          // patch multiplier for this agent
   behaviour?: 'aggressive' | 'passive' | 'lurker' | 'flashy';
+  plan?: import('./plan').MatchPlan;   // your own player's match plan
+  clutch?: import('./plan').ClutchMode; // what you do when you are the last one alive
 }
 
 export interface TeamMemory {
@@ -100,6 +102,10 @@ export interface RoundResult {
   utilThrown: number[];   // per player
   utilUseful: number[];   // per player (smoke blocked a sight, flash blinded an enemy, recon revealed)
   styles: [StyleId | null, StyleId | null];  // [atk, def] style played this round
+  lurkers: number[];       // players who lurked this round (sim index)
+  planSave: number;        // your player saved a lost round (index, -1 none)
+  clutchT: number; clutchP: number;   // when your own player became the last alive with 2+ enemies left
+  clutchMode: import('./plan').ClutchMode | null;
   sc: StyleCounters;
 }
 
@@ -210,6 +216,7 @@ export class RoundSim {
   as: StyleId | null = null; ds: StyleId | null = null; qa = 0; qd = 0;
   sc: StyleCounters = { stallThrown: 0, stallHits: 0, baited: 0, stackHit: false, stackDodged: false, peekKills: 0, peekDeaths: 0, lurkKills: 0, readSwitch: false, antiExec: 0, knownSpot: 0, burntAtGo: 0, utilPre: [0, 0] };
   stallBy = { A: 0, B: 0 };
+  planSave = -1; clutchT = -1; clutchP = -1; clutchMode: import('./plan').ClutchMode | null = null;
   stallLive = { A: -1, B: -1 };
   setupCount = { A: 0, B: 0, mid: 0 };
 
@@ -447,6 +454,10 @@ export class RoundSim {
     if (p.side === 'atk' && (p.task === 'exec' || p.task === 'lurk')) turn *= 1 - sense / 150;
     // peeker's advantage: whoever just stepped into the angle sees first
     if (this.t - p.t1 < 0.35 && p.t1 > 0) reaction -= 0.04;
+    // risk: an aggressive player takes the initiative, and is easier to find; a safe one waits on angles
+    if (p.inp.plan?.risk === 'aggressive') reaction -= 0.03;
+    if (q.inp.plan?.risk === 'aggressive') reaction -= 0.025;
+    if (p.inp.plan?.risk === 'safe' && !p.moving) reaction -= T.holdBonus * 0.6;
     if (this.t < q.revealedUntil) { turn *= 0.2; reaction -= T.revealReact; }
     // reads: an enemy standing where this team has met them before is pre-aimed
     const myStyle = p.side === 'atk' ? this.as : this.ds;
@@ -517,7 +528,7 @@ export class RoundSim {
         p.face = Math.atan2(b.y - a.y, b.x - a.x);
         this.emit({ t: this.t, k: 'aim', p: p.i, target: best });
         // spotting: a good communicator calls the position, teammates pre-aim it
-        q.revealedUntil = Math.max(q.revealedUntil, this.t + T.spotReveal * Math.max(0, this.stat(p, 'comms') - 30) / 40);
+        q.revealedUntil = Math.max(q.revealedUntil, this.t + T.spotReveal * Math.max(0, this.stat(p, 'comms') - 30) / 40 * (p.inp.plan?.priority === 'team' ? 1.6 : 1));
         p.path = p.path.length ? p.path : [];
         this.onContact(p, q);
         const mem = p.team.memory; (mem.spots ??= {})[q.node] = (mem.spots[q.node] ?? 0) + 1;
@@ -809,13 +820,18 @@ export class RoundSim {
     const atk = this.ps.filter((p) => p.side === 'atk');
     // order by role for entry: duelist first, then initiator, then controller, then sentinel
     const order: Record<Role, number> = { duelist: 0, initiator: 1, controller: 3, sentinel: 2 };
-    const sorted = [...atk].sort((a, b) => order[a.inp.role] - order[b.inp.role] + (a.inp.behaviour === 'aggressive' ? -0.5 : 0) - (b.inp.behaviour === 'aggressive' ? -0.5 : 0));
+    // your own plan moves you in the order: entry first, then the trade partner; support and anchor go in last
+    const pw = (p: P) => p.inp.plan ? ({ entry: -3, trade: -1.5, support: 2, anchor: 4, lurker: 0 } as const)[p.inp.plan.job] : 0;
+    const sorted = [...atk].sort((a, b) => order[a.inp.role] - order[b.inp.role] + pw(a) - pw(b) + (a.inp.behaviour === 'aggressive' ? -0.5 : 0) - (b.inp.behaviour === 'aggressive' ? -0.5 : 0));
+    const planLurker = atk.find((p) => p.inp.plan?.job === 'lurker');
     const lurkP = this.as === 'reads' ? 0.35 + ST.rLurk * this.qa : this.as ? 0.35 * (1 - this.qa) : 0.35;
-    const lurkerCandidate = (this.as && this.as !== 'reads' && this.qa > 0.5 ? undefined : atk.find((p) => p.inp.behaviour === 'lurker')) ?? (this.stratType !== 'rush' && this.rng.chance(lurkP) ? sorted[3] : undefined);
+    const lurkerCandidate = planLurker ?? (this.as && this.as !== 'reads' && this.qa > 0.5 ? undefined : atk.find((p) => p.inp.behaviour === 'lurker')) ?? (this.stratType !== 'rush' && this.rng.chance(lurkP) ? sorted[3] : undefined);
     const spaceK = this.as === 'tempo' ? 1 - ST.tSpacing * this.qa : this.as === 'structure' ? 1 - 0.25 * this.qa : 1;
     const comms = atk.reduce((s, p) => s + this.stat(p, 'comms'), 0) / 5;
     let k = 0;
-    const carrier = sorted.find((p) => p.inp.role !== 'duelist' && p !== lurkerCandidate) ?? sorted[sorted.length - 1];
+    // playing for the round: you carry the spike (unless you are the entry or the lurker)
+    const planCarrier = atk.find((p) => p.inp.plan?.priority === 'round' && p.inp.plan.job !== 'entry' && p !== lurkerCandidate);
+    const carrier = planCarrier ?? sorted.find((p) => p.inp.role !== 'duelist' && p !== lurkerCandidate) ?? sorted[sorted.length - 1];
     carrier.spikeCarrier = true;
     this.emit({ t: 0, k: 'pickup', p: carrier.i });
     for (const p of sorted) {
@@ -1016,9 +1032,20 @@ export class RoundSim {
       for (let i = 0; i < order.length; i++) if (!order[i]) order[i] = left.shift()!;
       pool.length = 0; pool.push(...order.filter(Boolean));
     }
+    // your own plan picks your slot: the lurker plays mid, the anchor (or a chosen site) holds a site
+    const planDef = pool.find((q) => q.inp.plan);
+    let planSlot = -1;
+    if (planDef?.inp.plan) {
+      const pl = planDef.inp.plan;
+      const want = pl.job === 'lurker' ? 'mid' : pl.siteDef ?? (pl.job === 'anchor' ? (slots.includes('A') ? 'A' : 'B') : null);
+      if (want) planSlot = slots.indexOf(want);
+      if (planSlot >= 0) pool.splice(pool.indexOf(planDef), 1);
+    }
+    let slotIdx = -1;
     for (const slot of slots) {
+      slotIdx++;
       let p: P;
-      const got = ds === 'structure' ? pool.shift() : slot === 'mid' ? take((q) => q.inp.role === 'duelist' || q.inp.behaviour === 'aggressive') : take((q) => q.inp.role === 'sentinel' || q.inp.behaviour === 'passive');
+      const got = slotIdx === planSlot ? planDef : ds === 'structure' ? pool.shift() : slot === 'mid' ? take((q) => q.inp.role === 'duelist' || q.inp.behaviour === 'aggressive') : take((q) => q.inp.role === 'sentinel' || q.inp.behaviour === 'passive');
       if (!got) break;
       p = got;
       (p as P & { slot?: string }).slot = slot;
@@ -1035,7 +1062,8 @@ export class RoundSim {
       // aggressive players take an early peek outside the site first
       // tempo: everyone but the anchors pushes forward for an early pick
       const peekP = p.inp.behaviour === 'aggressive' ? 0.6 : p.inp.role === 'duelist' ? 0.15 : 0;
-      const wantPeek = ds === 'tempo' ? this.rng.chance(Math.max(peekP, p.inp.role === 'sentinel' ? 0.1 * qd : ST.tPeek * qd)) : ds === 'structure' ? this.rng.chance(peekP * (1 - 0.8 * qd)) : this.rng.chance(peekP);
+      const pr = p.inp.plan?.risk;
+      const wantPeek = p.inp.plan ? (pr === 'aggressive' || (p.inp.plan.job === 'entry' && pr !== 'safe')) && p.inp.plan.job !== 'anchor' : ds === 'tempo' ? this.rng.chance(Math.max(peekP, p.inp.role === 'sentinel' ? 0.1 * qd : ST.tPeek * qd)) : ds === 'structure' ? this.rng.chance(peekP * (1 - 0.8 * qd)) : this.rng.chance(peekP);
       if (slot !== 'mid' && wantPeek && this.tac.peeks[slot].length) {
         const pk = this.rng.pick(this.tac.peeks[slot]);
         this.setPath(p, pk.node, 'peek', { speed: RUN_SPEED });
@@ -1116,6 +1144,13 @@ export class RoundSim {
   }
 
   afterKill(killer: P, victim: P, t: number) {
+    const kp = killer.inp.plan;
+    if (kp && killer.alive && this.plantedAt < 0 && killer.target < 0) {
+      if (kp.priority === 'kills' && kp.risk !== 'safe') {
+        const near = this.ps.filter((q) => q.alive && q.side !== killer.side).sort((a, b) => this.dist(killer.node, a.node) - this.dist(killer.node, b.node))[0];
+        if (near && this.dist(killer.node, near.node) < 22) { this.setPath(killer, near.node, 'hunt', { speed: RUN_SPEED }); killer.waitUntil = t + 0.3; }
+      }
+    }
     // a defender who gets a pick and has good sense falls back a node to avoid the trade
     if (killer.side === 'def' && killer.alive && !killer.moving && killer.task !== 'retake' && this.plantedAt < 0) {
       if (this.rng.chance(this.stat(killer, 'sense') / 150)) {
@@ -1393,6 +1428,26 @@ export class RoundSim {
         this.throwUtil(p, 'molly', nd.x, nd.y);
       }
     }
+    // your own player: save a lost round, and the clutch
+    for (const p of this.ps) {
+      if (!p.alive || !p.inp.plan) continue;
+      const mine = this.aliveOf(p.side), theirs = this.aliveOf(p.side === 'atk' ? 'def' : 'atk');
+      const pp = p as P & { saved?: boolean; clutchOn?: boolean };
+      if (p.inp.plan.priority === 'round' && p.side === 'atk' && this.plantedAt < 0 && this.t > 72 && mine === 1 && theirs >= 3 && !pp.saved) {
+        pp.saved = true; p.path = []; p.task = 'hold'; this.planSave = p.i;
+      }
+      if (mine === 1 && theirs >= 2 && !pp.clutchOn && !pp.saved) {
+        pp.clutchOn = true;
+        this.clutchT = this.t; this.clutchP = p.i;
+        const mode = p.inp.clutch ?? (p.inp.plan.risk === 'aggressive' ? 'fight' : p.inp.plan.risk === 'safe' ? 'time' : theirs <= 2 ? 'fight' : 'time');
+        this.clutchMode = mode;
+        if (mode === 'fight') {
+          const near = this.ps.filter((q) => q.alive && q.side !== p.side).sort((a, b) => this.dist(p.node, a.node) - this.dist(p.node, b.node))[0];
+          if (near && p.target < 0 && !p.spikeCarrier && p.defusing < 0) this.setPath(p, near.moving ? near.to : near.node, 'hunt', { speed: WALK_SPEED });
+        } else if (p.side === 'atk' && this.plantedAt >= 0 && p.target < 0) { p.path = []; p.task = 'hold'; }
+        else if (p.side === 'def' && this.plantedAt < 0 && p.target < 0) { p.path = []; p.task = 'hold'; }
+      }
+    }
     // hunt: when the round is decided by numbers, survivors seek the last enemies
     const aA = this.aliveOf('atk'), dA = this.aliveOf('def');
     if (this.plantedAt < 0 && aA > 0 && dA > 0 && this.t > 30 && dA >= aA + 2 && !(this as { hunt?: boolean }).hunt && this.rng.chance(0.02)) {
@@ -1525,6 +1580,7 @@ export class RoundSim {
     }
     this.result = {
       styles: [this.as, this.ds], sc: this.sc,
+      lurkers: this.ps.filter((p) => p.group === 2).map((p) => p.i), planSave: this.planSave, clutchT: this.clutchT, clutchP: this.clutchP, clutchMode: this.clutchMode,
       winner, reason, duration: this.t, opening: this.opening, site: hit, setup: this.setup,
       kills: this.kills, planted: this.plantedAt >= 0, planter: this.planter, defuser: this.defuser, survivors, clutch,
       events: this.ev, calls: this.calls, firstContactT: this.firstContactT,

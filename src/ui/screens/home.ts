@@ -3,14 +3,16 @@ import type { App, Screen } from '../app';
 import { esc, icon, money, num, dur, ago, mono, sparkline, toast, off } from '../dom';
 import { userOrg, userPlayer, nextUserMatch, tierLabel, involvesUser } from '../../engine/game';
 import { rankName, IMMORTAL3_RR, overall } from '../../engine/player';
-import { playRanked, playPug, startTraining, DRILLS, canFormTeam, FORM_RR, attendTryout, nextEnergyAt, regenEnergy, formTeam } from '../../engine/solo';
+import { playPug, drill, DRILLS, attendTryout, formTeam, currentPlan } from '../../engine/solo';
+import { takeBreak } from '../../engine/plan';
+import { queueRanked, resetDraft } from './plan';
+import { STAT_LABEL } from '../../engine/types';
 import { PACING } from '../../engine/pacing';
 import { sortTable } from '../../engine/comps';
 import { statBars, winChance, weekLabel, orgTier, oppOf, cap } from '../helpers';
 import type { StatKey } from '../../engine/types';
 import { runMatch } from '../simClient';
 import { preloadMatch } from './live';
-import { prepareRanked } from '../../engine/solo';
 import { userMatchArgs, playMatchRec } from '../../engine/game';
 import type { World } from '../../engine/world';
 import { prepPanel, prepActions } from './tactics';
@@ -30,15 +32,14 @@ export function feedHtml(app: App, n = 3): string {
 }
 
 export const actions: Screen['actions'] = {
-  ranked: async (app) => {
-    // set up the lobby here, simulate the match in the worker, apply the result here
-    const prep = prepareRanked(app.w!, app.now());
-    if (!prep) { toast('Out of energy.'); return; }
-    const res = await runMatch(prep.A, prep.B, prep.ctx);
-    const r = prep.finish(res);
-    app.save();
-    app.push('live', `detail:${r.matchId}`);
+  ranked: (app) => { resetDraft(); app.push('plan'); },
+  /** One tap: the same plan, map and mode as last time. */
+  rankedAgain: async (app) => {
+    const s = app.w!.solo;
+    await queueRanked(app, { plan: { ...currentPlan(app.w!) }, played: s.autoplay === false, agent: s.agentPick });
   },
+  takeBreak: (app) => { const n = takeBreak(app.w!, app.now()); toast(n >= 4 ? `A break. Focus +${n}.` : `Another break. Only +${n} this time: time away is what really helps.`); app.render(); },
+  weekFocus: (app, k) => { app.w!.solo.weekFocus = k as StatKey; toast(`${STAT_LABEL[k as StatKey]} is this week\u2019s focus.`); app.render(); },
   instantMatch: async (app, id) => {
     const w = app.w!; const m = w.matches[id];
     if (!m || m.played) return;
@@ -48,8 +49,15 @@ export const actions: Screen['actions'] = {
     app.save(true);
     if (m.detail) app.push('result', m.detail); else app.render();
   },
-  pug: (app) => { const r = playPug(app.w!, app.now()); if (!r) { toast('Out of energy.'); return; } toast(`PUG ${r.win ? 'won' : 'lost'}${r.contact ? `. ${app.w!.players[r.contact].handle} added you.` : '.'}`); app.render(); },
-  train: (app, k) => { if (startTraining(app.w!, k as StatKey, app.now())) toast(`${DRILLS[k as StatKey].name}: back in ${dur(PACING.trainingMs)}.`); app.render(); },
+  pug: (app) => { const r = playPug(app.w!, app.now()); if (!r) return; toast(`PUG ${r.win ? 'won' : 'lost'}${r.contact ? `. ${app.w!.players[r.contact].handle} added you.` : '.'}`); app.render(); },
+  train: (app, k) => {
+    const r = drill(app.w!, k as StatKey, app.now());
+    const a = app as App & { gains?: Partial<Record<StatKey, number>> };
+    a.gains = { [r.stat]: r.gain };
+    feedback(r.gain >= 0.3 ? 'reward' : 'confirm');
+    toast(`${DRILLS[r.stat].name}: ${STAT_LABEL[r.stat]} +${r.gain.toFixed(2)}${r.why ? ` (${r.why})` : ''}${r.focus ? `. Focus +${r.focus}` : ''}.`);
+    app.save(); app.render();
+  },
   tryout: (app, id) => { const pid = attendTryout(app.w!, id, app.now()); toast(pid ? `${app.w!.players[pid].handle} has your number now.` : 'Nobody to meet.'); app.render(); },
   ...prepActions,
   ...climbActions,

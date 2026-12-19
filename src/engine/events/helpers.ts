@@ -18,7 +18,7 @@ export interface DramaDef {
 const MINUS = '\u2212';
 /** Effect chip: chip('morale', -4) -> "morale −4"; money/wage get a $ sign. */
 export function chip(k: string, v: number, label?: string): { k: string; v: number; label: string } {
-  const name = label ?? ({ morale: 'morale', teamMorale: 'team morale', chem: 'chemistry', money: 'money', wage: 'wage', fans: 'fans', rep: 'rep', fame: 'fame', form: 'form', fatigue: 'fatigue', energy: 'energy', rr: 'RR', stat: 'stat' } as Record<string, string>)[k] ?? k;
+  const name = label ?? ({ morale: 'morale', teamMorale: 'team morale', chem: 'chemistry', money: 'money', wage: 'wage', fans: 'fans', rep: 'rep', fame: 'fame', form: 'form', fatigue: 'fatigue', focus: 'focus', rr: 'RR', stat: 'stat' } as Record<string, string>)[k] ?? k;
   const sign = v >= 0 ? '+' : MINUS;
   const abs = Math.abs(Math.round(v));
   const val = k === 'money' || k === 'wage' ? `$${abs}` : `${abs}`;

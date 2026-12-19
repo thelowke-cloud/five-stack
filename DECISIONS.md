@@ -206,3 +206,44 @@ Decisions made without being able to ask. Newest at the bottom of each section.
   - The toast jump was smoothed (above).
 - **A pressed-state race:** a release scheduled by the previous tap could release the next pressed element. Releases now only affect the element they were scheduled for.
 - **Tests:** `npm test` runs the fast suite (about 8 s here). `npm run test:slow` runs the full-sim style loop, map sides and the 2,000-round viewer invariants. `.github/workflows/ci.yml` runs both.
+
+### Part 1b: focus, the match plan, unlocks
+- **Focus replaces energy.** There is no recharge timer and nothing ever waits on it: ranked works at zero
+  focus. Focus starts at 100, costs 8 per Autopilot game, 10 per game played live, 5 per pick-up game and 2
+  per warm-up, and comes back at 0.7 a minute away (a full tank in about 2.5 hours). Below 70 it costs stats
+  (aim, sense, consistency and clutch, up to 10 points at zero) and below 55 it can start a game tilted.
+  Tools: a break (+14, then less each time in one session), drills (the first three in a session give +3
+  each), a warm-up or the reaction drill (a better start), ending the session on a win (a better start next
+  session). The only timers left are world events (matches, scout trips).
+- **Drills are instant.** The 40-minute drill timer is gone. Each drill in one session is worth less than the
+  last (1 / (1 + 0.45 n)), so drilling is not a stat faucet; a weekly focus stat drills 30% better.
+- **The plan drives your dot, the sim decides.** Job, risk, priority, money and where all go into the round
+  sim as behaviour (entry order, lurk group, anchor slot, peeking, spike carrier, saves, the clutch), not as a
+  stat bonus. Measured in the full sim over 1000 paired games per option (`scripts/plan-impact.ts`): only safe
+  risk shifts the win rate beyond noise (+3.7 points). It also grows aim less (no first duels), so it is a
+  trade, not a free win. The fast model adds exactly those measured shifts (`PLAN_EDGE`); shifts under 0.05
+  logit are treated as noise and set to zero.
+- **Autopilot and Play it simulate the same match.** The plan, the seed and the lobby are the same, so the win
+  chance is the same; tested. Play it costs more focus, takes about seven minutes, offers half-time plan
+  changes and clutch cards, and grows the player 1.5x. Growth follows the plan's tally (first kills train aim,
+  lurk picks train sense, landed utility trains utility and so on), scaled so an Autopilot game grows about as
+  much as a ranked game did before plans.
+- **Clutch cards** only appear when your own player is the last alive against two or more, at most two a map,
+  for five seconds. The round is re-simulated with the choice; it is identical up to the clutch (same round
+  seed) and different after it. With the setting off, the plan's risk decides (safe holds, aggressive fights).
+- **Plan changes** only at half-time (from round 13) or between maps. The half-time sheet is the same rows as
+  the plan page.
+- **Lobby manner** changes who notices you: calling shots raises the contact chance and lets talkers add
+  you, and teams invite callers more often; flaming lowers the chance, only strong fraggers add you, and
+  teams invite you less. It also nudges the random five's chemistry (+1 calling, -1 flaming).
+- **The continuous unlock track** replaces "everything at once". Every game, win, rank-up, drill, tryout,
+  review, team match, promotion and trophy adds track points. Fifteen solo items open in the first 100
+  points, the team stage opens Compete and Squad at once and the rest over time, the division unlocks stay
+  at their promotions (one big reveal each), and a tail of card colours (solo), team colours and replay pin
+  slots keeps something coming every 30 to 40 minutes of play. Each unlock gets a reveal with a "Show me"
+  button; locked menu items and plan rows say what opens them. Saves from before the track keep everything
+  they could already use.
+- **The plan carries into the team stage**: your plan and clutch cards apply in team matches you are in, from
+  the "Your plan in team play" unlock. Focus does not: team matches use fatigue.
+- **Bot policies** for these choices live in `scripts/bot-solo.ts` (random, sensible, expert, each with
+  Autopilot or Play it). Results are in PACING.md.

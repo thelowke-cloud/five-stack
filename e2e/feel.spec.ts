@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { freshStart, devTeam, openFromMenu, toMenu, clearOverlays, shots } from './helpers';
+import { freshStart, devTeam, openFromMenu, toMenu, clearOverlays, shots, tap } from './helpers';
 
 const TAPPABLE = '[data-act], button, label.btn, select, input[type="checkbox"], .tri';
 
@@ -16,6 +16,7 @@ async function pressAll(page: Page): Promise<{ kinds: string[]; failed: string[]
     }
     const failed: string[] = [];
     for (const [kind, el] of seen) {
+      if (!el.isConnected) continue;   // the page re-rendered under the sweep (the 20 s tick): sample gone
       const t0 = performance.now();
       el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
       const has = el.classList.contains('pressed');
@@ -36,6 +37,7 @@ test('every tappable kind answers on pointer down; push and pop slide; back work
   const sweep = async () => { const r = await pressAll(page); r.kinds.forEach((k) => kinds.add(k)); failed.push(...r.failed); };
   await sweep();                                   // solo menu
   await openFromMenu(page, 'm-ranked'); await sweep();
+  await tap(page, '[data-testid="ranked-setup"]'); await sweep();
   await openFromMenu(page, 'm-train'); await sweep();
   await devTeam(page); await sweep();              // team menu
   for (const id of ['m-next', 'm-squad', 'm-tactics', 'm-scout', 'm-compete', 'm-org', 'm-news']) { await openFromMenu(page, id); await sweep(); }

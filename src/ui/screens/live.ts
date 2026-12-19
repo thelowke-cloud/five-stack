@@ -23,6 +23,14 @@ import type { MatchPay, Lesson } from '../../engine/ladder';
 import { userOrg } from '../../engine/game';
 import { playOf } from '../../engine/playbook';
 import { STYLE_IDS, STYLE_NAME, BEATEN_BY, mainStyle, pure, type StyleId } from '../../engine/style';
+import type { RankedPrep, RankedOpts } from '../../engine/solo';
+import { planLabel, type MatchPlan, type ClutchMode } from '../../engine/plan';
+import { settings } from '../feel';
+import { isOpen } from '../../engine/unlocks';
+import { planRows, setPlanField } from './plan';
+import { unlockStrip } from './menu';
+import { STAT_LABEL } from '../../engine/types';
+import type { MatchGrowth } from '../../engine/world';
 
 interface LiveState {
   mode: 'live' | 'replay' | 'round';
@@ -41,6 +49,12 @@ interface LiveState {
   ending: number;
   only?: number;            // single round replay
   styleCall?: StyleId;      // half-time adjustment chosen
+  ranked?: RankedPrep;      // a ranked game being played (finished when the match ends)
+  plan?: MatchPlan;         // your plan as it stands (a half-time change shows here)
+  planDraft?: MatchPlan;    // the half-time sheet, open
+  clutchUsed: number[];     // clutch cards shown per map
+  clutchDone: Set<string>;  // rounds already decided
+  clutchCard?: { key: string; t: number; timer: number; until: number; def: ClutchMode };
 }
 let L: LiveState | null = null;
 
@@ -58,6 +72,12 @@ function start(app: App, arg: string) {
   const w = app.w!;
   const [kind, id, mi, ri] = arg.split(':');
   const facts = { firstKills: {}, pistolLosses: {}, streak: [0, 0] as [number, number] };
+  if (kind === 'ranked' && !pendingRanked) return;
+  if (kind === 'ranked' && pendingRanked) {
+    const { prep, res } = pendingRanked; pendingRanked = null;
+    L = { mode: 'live', res, mapIdx: 0, roundIdx: 0, player: null, speed: 1, calls: new Map(), caps: [], facts, pace: 0, timeoutsLeft: 0, oppTag: 'ENEMY', myTag: 'YOU', myName: 'Your team', oppName: 'Enemy team', ending: 0, ranked: prep, plan: prep.A.plan?.plan, clutchUsed: [0], clutchDone: new Set() };
+    return;
+  }
   if (kind === 'match') {
     const m = w.matches[id];
     // computed in the worker before the page opened; in place only as a fallback
@@ -65,18 +85,23 @@ function start(app: App, arg: string) {
     preloaded.delete(id);
     const oppId = m.a === w.userOrgId ? m.b! : m.a!;
     const me = w.orgs[w.userOrgId!], opp = w.orgs[oppId];
-    L = { mode: 'live', matchId: id, res, mapIdx: 0, roundIdx: 0, player: null, speed: 1, calls: new Map(), caps: [], facts, pace: w.orders.pace, timeoutsLeft: 2, oppTag: opp.tag, myTag: me.tag, myName: me.name, oppName: opp.name, ending: 0 };
+    const args = userMatchArgs(w, m);
+    L = { mode: 'live', matchId: id, res, mapIdx: 0, roundIdx: 0, player: null, speed: 1, calls: new Map(), caps: [], facts, pace: w.orders.pace, timeoutsLeft: 2, oppTag: opp.tag, myTag: me.tag, myName: me.name, oppName: opp.name, ending: 0, plan: isOpen(w, 'teamPlan') ? args.sa.plan?.plan : undefined, clutchUsed: [0, 0, 0, 0, 0], clutchDone: new Set() };
   } else {
     const d = w.details[id];
     const vs = w.orgs[d.vs];
     const ranked = d.vs === 'ranked';
-    L = { mode: kind === 'round' ? 'round' : 'replay', detailId: id, res: d, mapIdx: Number(mi ?? 0), roundIdx: Number(ri ?? 0), player: null, speed: 1, calls: new Map(), caps: [], facts, pace: 0, timeoutsLeft: 0, oppTag: ranked ? 'ENEMY' : vs?.tag ?? '?', myTag: ranked ? 'YOU' : w.orgs[w.userOrgId!]?.tag ?? 'YOU', myName: ranked ? 'Your team' : w.orgs[w.userOrgId!]?.name ?? '', oppName: ranked ? 'Enemy team' : vs?.name ?? '', ending: 0, only: kind === 'round' ? Number(ri) : undefined };
+    L = { mode: kind === 'round' ? 'round' : 'replay', detailId: id, res: d, mapIdx: Number(mi ?? 0), roundIdx: Number(ri ?? 0), player: null, speed: 1, calls: new Map(), caps: [], facts, pace: 0, timeoutsLeft: 0, oppTag: ranked ? 'ENEMY' : vs?.tag ?? '?', myTag: ranked ? 'YOU' : w.orgs[w.userOrgId!]?.tag ?? 'YOU', myName: ranked ? 'Your team' : w.orgs[w.userOrgId!]?.name ?? '', oppName: ranked ? 'Enemy team' : vs?.name ?? '', ending: 0, only: kind === 'round' ? Number(ri) : undefined, clutchUsed: [], clutchDone: new Set() };
     if (kind !== 'round') { // replay from the first round that has a log
       const mp = d.maps[0]; const first = mp?.rounds.findIndex((r) => r.events);
       L.roundIdx = Math.max(0, first ?? 0);
     }
   }
 }
+
+let pendingRanked: { prep: RankedPrep; res: MatchResult; opts: RankedOpts } | null = null;
+/** "Play it": the ranked game was simulated in the worker; the live page shows it and finishes it. */
+export function startRankedLive(prep: RankedPrep, res: MatchResult, opts: RankedOpts) { pendingRanked = { prep, res, opts }; L = null; }
 
 /** Test hook: the live state (read-only use in Playwright). */
 export function liveState() { return L; }
@@ -116,7 +141,8 @@ function formWordLive(k: number, d: number): string {
 }
 
 export function render(app: App, arg?: string): string {
-  if (!L || (arg && !arg.startsWith(L.mode === 'live' ? `match:${L.matchId}` : `${L.mode === 'round' ? 'round' : 'detail'}:${L.detailId}`))) start(app, arg!);
+  if (!L || (arg && !arg.startsWith(L.ranked ? 'ranked:' : L.mode === 'live' ? `match:${L.matchId}` : `${L.mode === 'round' ? 'round' : 'detail'}:${L.detailId}`))) start(app, arg!);
+  if (!L) return `${'<div class="ohead"><button class="back" data-act="back">'}${icon('back')}</button><h1>Match</h1></div>`;
   const r = curRound();
   const mp = L!.res.maps[L!.mapIdx];
   const sb = r ? scoreBefore(r) : [0, 0];
@@ -132,8 +158,72 @@ export function render(app: App, arg?: string): string {
     <div class="caption" id="cap"><span class="alive" id="alive">5v5</span><span id="capline"></span></div>
     <div class="speed"><button class="btn small" data-act="lpause" id="bp">${icon('pause', 'ic s')}</button><button class="btn small ${L!.speed === 1 ? 'on' : ''}" data-act="lspeed" data-arg="1">1x</button><button class="btn small ${L!.speed === 2 ? 'on' : ''}" data-act="lspeed" data-arg="2">2x</button><button class="btn small" data-act="lkill" aria-label="skip to next kill">${icon('skip', 'ic s')}</button><input type="range" id="scrub" min="0" max="1000" value="0" aria-label="scrub"/></div>
     <div class="five" id="five"></div>
-    ${live ? `<div class="calls"><div class="inner"><button class="btn" data-act="lcall" data-arg="timeout" ${L!.timeoutsLeft <= 0 ? 'disabled data-why="No timeouts left"' : ''}>${icon('timeout', 'ic s')}Timeout · ${L!.timeoutsLeft}</button><button class="btn" data-act="lcall" data-arg="pace">${icon('gauge', 'ic s')}${L!.pace < 0 ? 'Slow' : L!.pace > 0 ? 'Fast' : 'Normal'}</button><button class="btn" data-act="lcall" data-arg="sub">${icon('swap', 'ic s')}Sub</button>${unlocked(app.w!, 'halftime') ? `<button class="btn" data-act="lcall" data-arg="style" data-testid="call-style">${icon('gauge', 'ic s')}${esc(L!.styleCall ? STYLE_NAME[L!.styleCall] : 'Style')}</button>` : ''}</div></div>` : ''}
+    ${live && L!.ranked ? `<div class="calls"><div class="inner">${planBtn()}</div></div>` : ''}
+    ${live && !L!.ranked ? `<div class="calls"><div class="inner">${L!.plan ? planBtn() : ''}<button class="btn" data-act="lcall" data-arg="timeout" ${L!.timeoutsLeft <= 0 ? 'disabled data-why="No timeouts left"' : ''}>${icon('timeout', 'ic s')}Timeout · ${L!.timeoutsLeft}</button><button class="btn" data-act="lcall" data-arg="pace">${icon('gauge', 'ic s')}${L!.pace < 0 ? 'Slow' : L!.pace > 0 ? 'Fast' : 'Normal'}</button><button class="btn" data-act="lcall" data-arg="sub">${icon('swap', 'ic s')}Sub</button>${unlocked(app.w!, 'halftime') ? `<button class="btn" data-act="lcall" data-arg="style" data-testid="call-style">${icon('gauge', 'ic s')}${esc(L!.styleCall ? STYLE_NAME[L!.styleCall] : 'Style')}</button>` : ''}</div></div>` : ''}
+    ${L!.planDraft ? halfSheet(app) : ''}
+    ${L!.clutchCard ? clutchHtml() : ''}
   </div>`;
+}
+
+function planBtn(): string {
+  const r = curRound(); const n = r?.n ?? 0; const bo = L!.res.maps.length > 1 || !L!.ranked;
+  const closed = n >= 12 && !bo;
+  return `<button class="btn" data-act="lplan" data-testid="call-plan" ${closed ? 'disabled data-why="The plan changes at half-time or between maps"' : ''}>${icon('swap', 'ic s')}Plan</button>`;
+}
+function halfSheet(app: App): string {
+  const r = curRound(); const n = r?.n ?? 0;
+  const when = n < 12 ? 'From the second half' : 'From the next map';
+  return `<div class="sheet" data-testid="half-plan"><div class="card drama"><div class="row between"><b>Your plan</b><span class="dim">${esc(when)}</span></div>${planRows(app, L!.planDraft!, 'half')}<div class="btns mt"><button class="btn" data-act="lplanCancel">Keep it</button><button class="btn primary" data-act="lplanApply">Change it</button></div></div></div>`;
+}
+function clutchHtml(): string {
+  const c = L!.clutchCard!;
+  const left = Math.max(0, c.until - performance.now());
+  return `<div class="clutch-card" data-testid="clutch"><div class="kicker">Clutch</div><div class="title">You are the last one alive.</div>
+    <div class="bar wide"><i class="clutch-timer" style="animation-duration:${Math.round(left)}ms"></i></div>
+    <div class="btns"><button class="btn big ${c.def === 'time' ? 'on' : ''}" data-act="lclutch" data-arg="time" data-testid="clutch-time">Play for time<span class="bsub">Hold, make them come</span></button><button class="btn big ${c.def === 'fight' ? 'on' : ''}" data-act="lclutch" data-arg="fight" data-testid="clutch-fight">Take the fight<span class="bsub">Hunt the nearest</span></button></div></div>`;
+}
+/** Your player just became the last alive against two or more: offer the card (one or two a map). */
+function maybeClutch(app: App, r: RoundSummary, t: number): boolean {
+  if (!L || L.mode !== 'live' || !L.plan || r.clutchT === undefined || t < r.clutchT || L.clutchCard) return false;
+  const key = `${L.mapIdx}:${r.n}`;
+  if (L.clutchDone.has(key) || !settings().clutchCards || (L.clutchUsed[L.mapIdx] ?? 0) >= 2) return false;
+  L.clutchDone.add(key);
+  L.clutchUsed[L.mapIdx] = (L.clutchUsed[L.mapIdx] ?? 0) + 1;
+  L.player?.pause();
+  const def: ClutchMode = r.clutchMode ?? 'time';
+  const ms = 5000;
+  L.clutchCard = { key, t: r.clutchT, def, until: performance.now() + ms, timer: window.setTimeout(() => { void chooseClutch(app, def); }, ms) };
+  feedback('confirm');
+  overlay(app, '.clutch-card', clutchHtml());
+  return true;
+}
+/** Add, swap or remove an overlay in the live page without restarting the round. */
+function overlay(app: App, sel: string, html: string) {
+  const host = app.root.querySelector('.live'); if (!host) return;
+  const cur = host.querySelector(sel);
+  if (cur) { if (html) cur.outerHTML = html; else cur.remove(); }
+  else if (html) host.insertAdjacentHTML('beforeend', html);
+}
+async function chooseClutch(app: App, mode: ClutchMode) {
+  if (!L?.clutchCard) return;
+  const c = L.clutchCard; clearTimeout(c.timer); L.clutchCard = undefined;
+  overlay(app, '.clutch-card', '');
+  const r = curRound();
+  if (r && mode !== (r.clutchMode ?? 'time')) {
+    // replay the same round with the choice: identical up to the clutch, different after it
+    const calls = new Map(L.calls); calls.set(c.key, { ...(calls.get(c.key) ?? {}), clutch: mode });
+    L.calls = calls;
+    const res = await simWith(app, calls);
+    if (!L) return;
+    L.res = res;
+    setupRound(app);   // the round's new events, from the moment of the clutch
+  }
+  if (L?.player) { L.player.seekSim(c.t); if (L.speed > 0) L.player.play(L.speed); }
+}
+async function simWith(app: App, calls: Map<string, LiveCalls>): Promise<MatchResult> {
+  if (L!.ranked) { const p = L!.ranked; return runMatch(p.A, p.B, p.ctx, new Map(calls)); }
+  const { sa, sb, ctx } = userMatchArgs(app.w!, app.w!.matches[L!.matchId!]);
+  return runMatch(sa, sb, ctx, new Map(calls));
 }
 
 function setupRound(app: App) {
@@ -159,6 +249,7 @@ function setupRound(app: App) {
   const capEl = app.root.querySelector('#capline')!, aliveEl = app.root.querySelector('#alive')!, clockEl = app.root.querySelector('#clock')!, scrub = app.root.querySelector('#scrub') as HTMLInputElement;
   const meAtk = r.atkTeam === 0;
   p.onFrame = (t, d) => {
+    if (maybeClutch(app, r, t)) return;
     capEl.textContent = captionAt(L!.caps, t);
     const a = aliveCount(p.tl, meAtk ? 'atk' : 'def', t), b = aliveCount(p.tl, meAtk ? 'def' : 'atk', t);
     aliveEl.textContent = `${a}v${b}`;
@@ -193,6 +284,7 @@ function finish(app: App) {
   if (!L) return;
   const w = app.w!;
   L.player?.stop(); clearTimeout(L.ending);
+  if (L.ranked) { finishRankedLive(app); return; }
   if (L.mode === 'live' && L.matchId) {
     const m = w.matches[L.matchId];
     playMatchRec(w, m, { result: L.res });
@@ -210,16 +302,23 @@ function finish(app: App) {
   if (mode === 'replay') app.push('result', did); else app.render();
 }
 
+function finishRankedLive(app: App) {
+  if (!L?.ranked) return;
+  L.player?.stop(); clearTimeout(L.ending); if (L.clutchCard) clearTimeout(L.clutchCard.timer);
+  const r = L.ranked.finish(L.res);
+  L = null;
+  app.stack.pop();
+  app.push('result', r.matchId);
+  app.save(true);
+}
+
 export function mount(app: App) { setupRound(app); }
 export function unmount() { if (L?.player) L.player.stop(); if (L) clearTimeout(L.ending); }
 
 function reSim(app: App) {
   // a call changes the match from the next round on: re-run with the calls so far, in the worker
-  const w = app.w!;
-  const id = L!.matchId!;
-  const m = w.matches[id];
-  const { sa, sb, ctx } = userMatchArgs(w, m);
-  void runMatch(sa, sb, ctx, new Map(L!.calls)).then((res) => { if (L && L.matchId === id) L.res = res; });
+  const me = L!;
+  void simWith(app, me.calls).then((res) => { if (L === me) L.res = res; });
 }
 
 /** Results computed off the main thread before the live page opens. */
@@ -233,6 +332,7 @@ export async function preloadMatch(app: App, id: string) {
 
 export const actions: Screen['actions'] = {
   leaveLive: (app) => {
+    if (L?.ranked) { finishRankedLive(app); return; }
     if (L?.mode === 'live') { // leaving a live match plays it out
       const m = app.w!.matches[L.matchId!];
       L.player?.stop(); clearTimeout(L.ending);
@@ -244,6 +344,22 @@ export const actions: Screen['actions'] = {
   lpause: (app) => { if (!L?.player) return; if (L.speed > 0) { L.speed = 0; L.player.pause(); } else { L.speed = 1; L.player.play(1); } },
   lspeed: (app, v) => { if (!L?.player) return; L.speed = Number(v); L.player.play(L.speed); app.root.querySelectorAll('.speed .btn').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.arg === v)); },
   lkill: () => { L?.player?.skipToNextKill(); },
+  lplan: (app) => { if (!L?.plan) return; L.planDraft = { ...L.plan }; L.player?.pause(); overlay(app, '.sheet', halfSheet(app)); },
+  lplanCancel: (app) => { if (!L) return; L.planDraft = undefined; overlay(app, '.sheet', ''); if (L.speed > 0) L.player?.play(L.speed); },
+  planSet: (app, arg) => { if (!L?.planDraft) return; const [k, v] = arg.split('|'); setPlanField(L.planDraft, k.replace(/^half\./, ''), v); overlay(app, '.sheet', halfSheet(app)); },
+  lplanApply: (app) => {
+    if (!L?.planDraft) return;
+    const r = curRound(); const n = r?.n ?? 0;
+    const key = n < 12 ? `${L.mapIdx}:13` : `${L.mapIdx + 1}:1`;
+    L.calls.set(key, { ...(L.calls.get(key) ?? {}), plan: L.planDraft });
+    L.plan = L.planDraft; L.planDraft = undefined;
+    app.w!.solo.plan = { ...L.plan };
+    toast(`${planLabel(L.plan)}, ${n < 12 ? 'from the second half' : 'from the next map'}.`);
+    reSim(app);
+    overlay(app, '.sheet', '');
+    if (L.speed > 0) L.player?.play(L.speed);
+  },
+  lclutch: (app, mode) => { void chooseClutch(app, mode as ClutchMode); },
   linstant: (app) => finish(app),
   lcall: (app, what) => {
     if (!L || L.mode !== 'live') return;
@@ -287,6 +403,20 @@ export const actions: Screen['actions'] = {
 };
 
 // ---------------------------------------------------------------- result screen
+/** What the plan did, and the bars it moved, each with its reason. */
+function growthHtml(app: App, id: string, g: MatchGrowth): string {
+  const w = app.w!;
+  const max = Math.max(0.3, ...g.gains.map((x) => x.gain));
+  const notes = [g.played ? 'Played it: 1.5x growth' : 'Autopilot: normal growth', `focus ${g.focus[0]} to ${g.focus[1]}`, g.tilted ? 'started tilted' : '', g.warm ? 'warmed up' : ''].filter(Boolean).join(' · ');
+  const review = w.solo.reviewFor === id && isOpen(w, 'review');
+  return `<div class="panel" data-testid="plan-result"><h2><span>The plan</span><span class="dim">${esc(planLabel(g.plan))}</span></h2>
+    ${g.lines.map((l) => `<div class="plan-line">${esc(l)}</div>`).join('')}
+    <div class="dim" style="font-size:12px;margin-top:6px">${esc(notes)}</div></div>
+    <div class="panel" data-testid="growth"><h2><span>What you trained</span></h2>${g.gains.map((x) => `<div class="growth-row"><span>${esc(STAT_LABEL[x.stat])}</span><div class="bar"><i style="width:${Math.round((x.gain / max) * 100)}%"></i></div><span class="num lime">+<span data-count="g:${id}:${x.stat}" data-from="0" data-v="${x.gain.toFixed(2)}" data-fmt="r2">${x.gain.toFixed(2)}</span></span><span class="gr-why">${esc(x.why)}</span></div>`).join('')}
+    ${review ? `<button class="btn wide mt" data-act="open" data-arg="review|${id}" data-testid="review-open">Review a moment<span class="bsub">A small, specific gain</span></button>` : ''}</div>
+    ${unlockStrip(app)}`;
+}
+
 const rewarded = new Set<string>();
 const resultView: Screen = {
   mount(app, _el, id) {
@@ -310,6 +440,7 @@ const resultView: Screen = {
     return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>${esc(d.compName)}</h1></div>
       <div class="panel"><div class="row between"><div><div class="${won ? 'lime' : 'coral'}" style="font:600 13px var(--num);letter-spacing:.1em">${won ? 'WIN' : 'LOSS'}</div><div class="headline">${esc(hl)}</div></div>${opp ? mono(opp.name, opp.color, true) : ''}</div>
       ${d.maps.map((mp) => { const why = whyLine(mp, 0); return `<div class="mt"><div class="row between" style="font-size:12px"><span class="dim">${esc(cap(mp.map))}</span><span class="num">${mp.score[0]}-${mp.score[1]}</span></div><div class="strip">${Array.from({ length: Math.max(24, mp.rounds.length) }, (_, i) => { const r = mp.rounds[i]; return `<i class="${r ? (r.winner === 0 ? 'w' : 'l') : ''}"></i>`; }).join('')}</div>${why ? `<div class="why" data-testid="why">${esc(why)}</div>` : ''}</div>`; }).join('')}</div>
+      ${d.growth ? growthHtml(app, id!, d.growth) : ''}
       ${payHtml(w, (d as typeof d & { pay?: MatchPay }).pay, (d as typeof d & { lessons?: Lesson[] }).lessons)}
       <div class="panel"><h2><span>Ratings</span></h2>${lines.map((l: PlayerLine) => `<div class="rating"><span>${esc(w.players[l.id]?.handle ?? '?')}</span><div class="bar"><i class="${l.rating < 1 ? 'coral' : ''}" style="width:${(l.rating / maxR) * 100}%"></i></div><span class="num" style="text-align:right"><span data-count="rating:${id}:${l.id}" data-from="0" data-v="${l.rating.toFixed(2)}" data-fmt="r2">${l.rating.toFixed(2)}</span></span></div>`).join('')}</div>
       ${keys.length ? `<div class="panel"><h2><span>Key rounds</span></h2><div class="btns">${keys.map((k) => `<button class="btn small" data-act="open" data-arg="live|round:${id}:${k.mi}:${k.ri}">${icon('play', 'ic s')}R${k.r.n}</button>`).join('')}</div></div>` : ''}

@@ -18,12 +18,13 @@ import { econWeek } from './economy';
 import { renderFeed } from './text/feed';
 import QUICKFIT from './quickfit.json';
 import { retirementCheck, dropSkin } from './career';
-import { maybeTryoutOffer, finishTraining } from './solo';
+import { maybeTryoutOffer } from './solo';
 import { scoutingTick } from './scouting';
 import { playOf, sideStyle, readOf, recordMatch, weeklyPlaybook, patchDrift, prepLevel } from './playbook';
 import { matchupEdge, styleQ, teamFit } from './style';
 import { payForResult, lessonFromLoss, checkMilestones, peakTier, timeline, rivalsIn, UNLOCKS } from './ladder';
 import { trialsWeek } from './trials';
+import { addTrack, TRACK_POINTS, newTrack, isOpen } from './unlocks';
 
 export const LADDER: TierKey[] = ['open', 'intermediate', 'advanced', 'elite', 'contender', 'invite'];
 /** Divisions from this index up promote both finalists (Contender, Invite). */
@@ -44,8 +45,11 @@ export function feed(w: World, key: string, slots: Record<string, string | numbe
   if (w.feed.length > 400) w.feed.splice(0, w.feed.length - 400);
   return it;
 }
-export function moment(w: World, kind: Moment['kind'], title: string, sub: string, extra: Partial<Pick<Moment, 'prize' | 'fans' | 'rivals' | 'unlock'>> = {}) {
+export function moment(w: World, kind: Moment['kind'], title: string, sub: string, extra: Partial<Pick<Moment, 'prize' | 'fans' | 'rivals' | 'unlock' | 'go'>> = {}) {
   w.moments.push({ id: nid(w, 'mo'), kind, title, sub, at: w.now, seen: false, ...extra });
+  // promotions and trophies are big steps on the unlock track
+  if (kind === 'promotion' || kind === 'partner') addTrack(w, TRACK_POINTS.promotion);
+  else if (kind === 'trophy') addTrack(w, TRACK_POINTS.trophy);
 }
 
 // ------------------------------------------------------------------------------- creation
@@ -105,7 +109,8 @@ export function createWorld(seed: string, now: number, handle: string): World {
   const w: World = {
     version: 4, seed, epoch: now, now, week: 0, season: 1, patch: makePatch(1, rng.nextU32()),
     players: {}, orgs: {}, comps: {}, matches: {}, details: {}, userPlayerId: '', userOrgId: null, rivalOrgId: '', stage: 'solo',
-    solo: { energy: PACING.energyMax, energyAt: now, trainingUntil: 0, trainingStat: null, rankedGames: 0, wins: 0, placementsLeft: PACING.placementGames, contacts: [], history: [], tryoutOffers: [], playTimeSec: 0 },
+    solo: { focus: 100, focusAt: now, trainingUntil: 0, trainingStat: null, rankedGames: 0, wins: 0, placementsLeft: PACING.placementGames, contacts: [], history: [], tryoutOffers: [], playTimeSec: 0 },
+    track: newTrack(),
     feed: [], feedSeq: 1, cards: [], cardLog: [], scouts: [], prospects: [], staff: [], sponsors: [], skins: [], facilities: { bootcamp: 0, gaming: 0, analysis: 0 },
     orders: { ...DEFAULT_ORDERS }, studied: {}, moments: [], ledger: emptyLedger(), ledgerSeason: emptyLedger(), trophies: [], ladderMap: MAP_IDS[0],
     takenHandles: [], takenOrgNames: [], rngState: rng.state(), idSeq: 1, flags: {}, fanHistory: [], moneyHistory: [], stats: { incomeBySource: emptyLedger(), gamesPlayed: 0 },
@@ -763,6 +768,9 @@ export function userMatchArgs(w: World, m: MatchRec): { sa: MatchSide; sb: Match
   ensureFive(w, A); ensureFive(w, B);
   const sa = orgSide(w, A, B.id, m.id), sb = orgSide(w, B, A.id, m.id);
   const stage = clamp((c?.stage ?? 0) + (m.label === 'Grand final' ? 0.15 : m.key ? 0.05 : 0), 0, 1);
+  // your own plan carries on in the team stage while you are in the five (focus is a solo-queue thing: team matches use fatigue)
+  const meP = w.players[w.userPlayerId];
+  if (w.solo.plan && meP && !meP.retired && isOpen(w, 'teamPlan') && sa.players.some((p) => p.id === meP.id)) sa.plan = { playerId: meP.id, plan: w.solo.plan, focus: 100, warmup: 0, tiltStart: false };
   return { sa, sb, ctx: { bo: m.bo, stage, lan: !!c?.lan, fixedMap: m.map, patch: w.patch, seed: `${w.seed}:${m.id}`, log: true, week: w.week } };
 }
 
@@ -819,6 +827,7 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
   saveRng(w, rng);
   m.played = true;
   m.winner = winner === 0 ? m.a : m.b;
+  if (user) addTrack(w, TRACK_POINTS.teamMatch + (m.winner === w.userOrgId ? TRACK_POINTS.teamWin : 0));
   m.mapScores = maps;
   m.score = [maps.filter((s) => s[0] > s[1]).length, maps.filter((s) => s[1] > s[0]).length];
   const wo = w.orgs[m.winner!], lo = w.orgs[m.winner === m.a ? m.b : m.a];
@@ -1042,7 +1051,6 @@ export function advance(w: World, now: number, opts: AdvanceOpts = {}): { played
   }
   w.now = Math.max(w.now, now);
   scoutingTick(w, now);
-  finishTraining(w, now);
   return { played, held, more: guard > max };
 }
 

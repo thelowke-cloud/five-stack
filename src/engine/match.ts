@@ -7,6 +7,7 @@ import type { Player, Stats, StatDelta, Side } from './types';
 import { STAT_KEYS } from './types';
 import { traitMods, TRAIT_BY_ID, traitNum, traitBehaviour } from './traits';
 import type { RoundEvent } from './events';
+import { focusPenalty, newTally as newPlanTally, type MatchPlan, type ClutchMode, type PlanTally } from './plan';
 
 export type BuyType = 'pistol' | 'eco' | 'force' | 'full' | 'bonus';
 export const BUY_LABEL: Record<BuyType, string> = { pistol: 'Pistol', eco: 'Eco', force: 'Force', full: 'Full buy', bonus: 'Bonus' };
@@ -44,6 +45,8 @@ export interface MatchSide {
   /** What this side's preparation says about the opponent (from reviewed records, never the truth). */
   read?: { siteA: Record<string, number>; pistolA: number; pistolConf: number; fav: Record<string, 'A' | 'B'>; conf: number };
   fav?: Record<string, 'A' | 'B'>;   // own favourite execute site per map (tendency profile)
+  /** Your own player's match plan, and what you bring into this match (focus, warm-up, tilt). */
+  plan?: { playerId: string; plan: MatchPlan; focus: number; warmup: number; tiltStart: boolean };
 }
 
 export interface MatchCtx {
@@ -83,6 +86,8 @@ export interface RoundSummary {
   st?: [StyleId | null, StyleId | null]; // style each team played this round [team0, team1]
   site?: 'A' | 'B' | null;               // where the attack went
   fc?: number;                           // time of first contact
+  clutchT?: number;                      // your own player became the last alive here (a clutch card moment)
+  clutchMode?: ClutchMode;
 }
 
 /** Per-team style counters over a map (what the result screen's "why" line is built from). */
@@ -106,6 +111,7 @@ export interface MapResult {
   comps: [string[], string[]];
   firstAtk: 0 | 1;
   tally?: [StyleTally, StyleTally];
+  planTally?: PlanTally;        // what your own plan did on this map
   blends?: [StyleBlend | null, StyleBlend | null]; // style each team set out with on this map
 }
 
@@ -123,6 +129,8 @@ export interface LiveCalls {
   timeout?: boolean;
   pace?: number;
   style?: StyleBlend;   // a half-time adjustment: takes effect from the next half, at a familiarity cost
+  plan?: MatchPlan;     // your own plan, changed at half-time: from the next half
+  clutch?: ClutchMode;  // a clutch card: what your player does if they end up alone this round
   sub?: { out: string; in: string };
 }
 export type LiveHook = (state: { map: number; round: number; score: [number, number] }) => LiveCalls | undefined;
@@ -279,6 +287,13 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
   const comps: [string[], string[]] = [pickComp(starters[0], ctx.patch, A.forcedAgents, compPref(A)), pickComp(starters[1], ctx.patch, B.forcedAgents, compPref(B))];
   const live = new Map<string, Live>();
   for (const t of starters) for (const p of t) live.set(p.id, { tilt: 0, conf: 0, credits: 800, loadout: 0, armor: 0, kept: false });
+  // your own player: a warm-up or a session that ended on a win starts confident; low focus can start tilted
+  const planSide = A.plan ? 0 : B.plan ? 1 : -1;
+  const pl = planSide >= 0 ? sides[planSide].plan! : null;
+  let planNow: MatchPlan | null = pl?.plan ?? null;
+  let pendingPlan: MatchPlan | null = null;
+  const planTally = newPlanTally();
+  if (pl) { const L = live.get(pl.playerId); if (L) { L.conf = Math.min(3, pl.warmup); if (pl.tiltStart) L.tilt = 25; } }
   // today's form: consistency sets the spread
   const matchForm = new Map<string, number>();
   for (const t of [...starters, A.bench, B.bench]) for (const p of t) {
@@ -331,6 +346,8 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     let timeoutBy: 0 | 1 | null = null;
     if (calls?.pace !== undefined) pace[0] = calls.pace;
     if (calls?.style) pendingStyle = calls.style;
+    if (calls?.plan) pendingPlan = calls.plan;
+    if (pendingPlan && (rnd === 1 || rnd === 13 || (rnd > 24 && (rnd - 25) % 2 === 0))) { planNow = pendingPlan; pendingPlan = null; }
     if (pendingStyle && (rnd === 13 || (rnd > 24 && (rnd - 25) % 2 === 0))) {
       // new calls nobody has run in this match yet: executed a little worse than the old ones
       const cur = styleNow[0];
@@ -389,6 +406,11 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
       for (const p of ps) {
         const L = live.get(p.id)!;
         if (L.kept && L.loadout >= 2 && buy !== 'full') { L.armor = Math.max(L.armor, 25); continue; } // saved rifle
+        // your own money habit: force when the team saves, or save when the team forces
+        if (planNow && pl && p.id === pl.playerId && planNow.money !== 'follow' && !pistol) {
+          if (planNow.money === 'force' && buy === 'eco' && L.credits >= 1600) { const cost = Math.min(L.credits, 2300); L.credits -= cost; L.loadout = cost >= 1600 ? 2 : 1; L.armor = cost >= 2000 ? 25 : 0; continue; }
+          if (planNow.money === 'save' && buy === 'force' && L.credits < 3900) { const cost = Math.min(L.credits, 300); L.credits -= cost; L.loadout = 0; L.armor = 0; continue; }
+        }
         if (buy === 'full' || (buy === 'force' && L.credits >= 3900)) { const cost = Math.min(L.credits, 3900); L.credits -= cost; L.loadout = cost >= 3900 ? 3 : 2; L.armor = 50; }
         else if (buy === 'force' || buy === 'bonus') { const cost = Math.min(L.credits, 2300); L.credits -= cost; L.loadout = cost >= 1600 ? 2 : 1; L.armor = cost >= 2000 ? 25 : 0; }
         else { const cost = Math.min(L.credits, L.credits >= 3000 ? 600 : 300); L.credits -= cost; L.loadout = cost >= 500 ? 1 : 0; L.armor = 0; if (L.kept) L.loadout = Math.max(L.loadout, 1) as 0 | 1; }
@@ -405,6 +427,8 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
         const agent = comps[ti][i];
         const situ = { pistol, buy: buys[ti], behind: score[ti] + 4 <= score[1 - ti], ahead: score[ti] >= score[1 - ti] + 4, overtime: ot, matchpoint: score[1 - ti] === 12 || (ot && score[1 - ti] > score[ti]), agent };
         const eff = effStats(p, me, ctx, L, map, sideOf(ti), situ, rng, matchForm.get(p.id) ?? 0);
+        const isPlan = !!pl && ti === planSide && p.id === pl.playerId;
+        if (isPlan) for (const [k, d] of Object.entries(focusPenalty(pl!.focus))) (eff as Record<string, number>)[k] = clamp((eff as Record<string, number>)[k] + (d ?? 0), 1, 100);
         const kit = AGENT_BY_ID[agent].kit;
         const util: Partial<Record<AbilityKind, number>> = {};
         const kinds = Object.keys(kit) as AbilityKind[];
@@ -418,6 +442,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
           id: p.id, name: p.handle, role: AGENT_BY_ID[agent].role, agent, traits: p.traits, eff,
           ctx: { clutch: traitMods(p.traits, 'clutch'), postplant: traitMods(p.traits, 'postplant'), retake: traitMods(p.traits, 'retake'), firstDuel: traitMods(p.traits, 'firstDuel') },
           loadout: L.loadout, armor: L.armor, util, potency: ctx.patch.potency[agent] ?? 1, behaviour: traitBehaviour(p.traits) ?? (me.lurker === p.id ? 'lurker' : undefined),
+          ...(isPlan && planNow ? { plan: planNow, clutch: calls?.clutch } : {}),
         };
       });
       const tin: TeamIn = { players, igl: shotCaller(me, ps, tiltOf), memory: mem[ti], pace: pace[ti], style: styleNow[ti] };
@@ -435,6 +460,25 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     const rrng = new Rng(seed);
     const res = simulateRound({ map: m, atk: atkIn, def: defIn, rng: rrng, log: ctx.log, leanA: lean });
     roundTap.fn?.(res, atkTeam);
+    if (pl && planNow) {
+      const ids0 = [...atkIn.players.map((p) => p.id), ...defIn.players.map((p) => p.id)];
+      const ui = ids0.indexOf(pl.playerId);
+      if (ui >= 0) {
+        const t = planTally; const won = (res.winner === 'atk') === (ui < 5);
+        t.rounds++;
+        for (const k of res.kills) {
+          if (k.killer === ui) { t.kills++; if (k.first) t.firstKills++; if (k.trade) t.trades++; if (res.lurkers.includes(ui)) t.lurkPicks++; }
+          if (k.victim === ui) { t.deaths++; if (k.first) t.firstDeaths++; }
+        }
+        t.utilThrown += res.utilThrown[ui]; t.utilUseful += res.utilUseful[ui];
+        if (res.clutch && res.clutch.p === ui) { if (res.clutch.won) t.clutchWon++; else t.clutchLost++; }
+        if (res.planter === ui) t.plants++;
+        const alive = res.survivors.includes(ui);
+        if (res.planSave === ui && alive) t.saves++;
+        if (res.lurkers.includes(ui) && !won && alive && !res.kills.some((k) => k.killer === ui)) t.lateLosses++;
+        if (planNow.job === 'anchor' && ui >= 5 && won && alive) t.anchorHolds++;
+      }
+    }
     const winTeam: 0 | 1 = res.winner === 'atk' ? atkTeam : ((1 - atkTeam) as 0 | 1);
     // style tallies for the "why" line
     {
@@ -510,6 +554,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
       kills: res.kills.map((k) => ({ t: k.t, killer: allIds[k.killer], victim: allIds[k.victim], trade: k.trade, first: k.first })),
       planted: res.planted, buy: buys, clutch, timeout: timeoutBy, score: [...score] as [number, number], calls: res.calls,
       st: (atkTeam === 0 ? [res.styles[0], res.styles[1]] : [res.styles[1], res.styles[0]]) as [StyleId | null, StyleId | null], site: res.site, fc: Math.round(res.firstContactT * 10) / 10,
+      ...(res.clutchP >= 0 ? { clutchT: Math.round(res.clutchT * 10) / 10, clutchMode: res.clutchMode ?? undefined } : {}),
       ...(ctx.log ? { events: res.events, names, ids: allIds, seed } : {}),
     });
     // end conditions
@@ -537,7 +582,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     if (swing <= 1 && r.n > 20) s += 1.5;
     return { i, s };
   }).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.i).sort((a, b) => a - b);
-  return { map, pickedBy, score, winner: score[0] > score[1] ? 0 : 1, rounds, lines: [...lines.values()], keyRounds: keyScore, comps, firstAtk, tally, blends: [A.style?.blend ?? null, B.style?.blend ?? null] };
+  return { map, pickedBy, score, winner: score[0] > score[1] ? 0 : 1, rounds, lines: [...lines.values()], keyRounds: keyScore, comps, firstAtk, tally, ...(pl ? { planTally } : {}), blends: [A.style?.blend ?? null, B.style?.blend ?? null] };
 }
 
 export function playMatch(A: MatchSide, B: MatchSide, ctx: MatchCtx, hook?: LiveHook): MatchResult {

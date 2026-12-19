@@ -3,10 +3,10 @@
 // Motion uses transform and opacity only.
 
 // ------------------------------------------------------------------------------- settings
-export interface Settings { haptics: boolean; sound: boolean; reduceMotion: boolean }
+export interface Settings { haptics: boolean; sound: boolean; reduceMotion: boolean; clutchCards: boolean }
 const KEY = 'fs.settings';
 export function settings(): Settings {
-  try { return { haptics: true, sound: true, reduceMotion: false, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return { haptics: true, sound: true, reduceMotion: false }; }
+  try { return { haptics: true, sound: true, reduceMotion: false, clutchCards: true, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return { haptics: true, sound: true, reduceMotion: false, clutchCards: true }; }
 }
 export function setSetting<K extends keyof Settings>(k: K, v: Settings[K]) {
   const s = { ...settings(), [k]: v };

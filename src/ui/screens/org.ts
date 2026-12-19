@@ -1,4 +1,5 @@
 // Org: money, fans, sponsors, staff, facilities, skins, standing orders, saves.
+import { coloursOpen } from '../../engine/unlocks';
 import type { App, Screen } from '../app';
 import { esc, icon, money, num, mono, sparkline, toast } from '../dom';
 import { userOrg, tierLabel } from '../../engine/game';
@@ -21,6 +22,7 @@ export function render(app: App): string {
   <div class="screen">
     ${shelfHtml(app)}
     ${o ? `<div class="panel"><h2><span>Money</span>${sparkline(w.moneyHistory.slice(-30), 100, 26, '#C8F250')}</h2>${entries.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span class="n ${v < 0 ? 'coral' : 'lime'}">${money(v)}</span></div>`).join('') || '<div class="dim">No money moved this season.</div>'}</div>
+    ${o && coloursOpen(w).length > 1 ? `<div class="panel"><h2><span>Team colour</span><span class="dim">${coloursOpen(w).length} open</span></h2><div class="swatches">${coloursOpen(w).map((c) => `<button class="swatch ${c === o.color ? 'on' : ''}" style="background:${c}" data-act="teamColour" data-arg="${c}" aria-label="colour ${c}"></button>`).join('')}</div></div>` : ''}
     <div class="panel"><h2><span>Fans</span>${sparkline(w.fanHistory.slice(-30), 100, 26, '#F2C14E')}</h2><div class="dim" style="font-size:12px">Fans grow with wins, stage, trophies and streamers. Merch pays per fan.</div></div>
     <div class="panel"><h2><span>Sponsors</span></h2>${w.sponsors.filter((s) => !s.failed).map((s) => `<div class="kv"><span>${esc(s.name)}<div class="dim" style="font-size:12px">${esc(s.target.label)} by week ${s.target.byWeek % 56 + 1}${s.met ? ' · met' : ''}</div></span><span class="n">${money(s.perWeek)}/wk</span></div>`).join('') || '<div class="dim">None yet. Offers come with fans and results.</div>'}</div>
     <div class="panel"><h2><span>Staff</span><button class="btn small ghost" data-act="open" data-arg="staffMarket">Hire</button></h2>${w.staff.map((s) => `<div class="kv"><span class="row">${mono(s.name, s.color)}<span>${esc(s.name)}<div class="dim" style="font-size:12px">${esc(s.role)}${s.formerPlayer ? ' · your old self' : ''}</div></span></span><span class="n">${s.skill}</span></div>`).join('') || '<div class="dim">No coach, analyst or psychologist.</div>'}</div>
@@ -41,6 +43,7 @@ export function render(app: App): string {
 }
 
 export const actions: Screen['actions'] = {
+  teamColour: (app, c) => { const o = userOrg(app.w!); if (o) o.color = c; app.render(); },
   pace: (app, v) => { app.w!.orders.pace = Number(v); app.render(); },
   vetoAuto: (app) => { const o = app.w!.orders; o.vetoAuto = !o.vetoAuto; o.mapBans ??= []; o.mapPicks ??= []; app.render(); },
   mapPref: (app, arg) => {

@@ -21,10 +21,10 @@ export function layer(app: App): string {
   const m = w.moments.find((x) => !x.seen);
   if (m) {
     if (!cheered.has(m.id)) { cheered.add(m.id); if (m.kind !== 'relegation' && m.kind !== 'retire') feedback('reward'); }
-    const kicker = { rankup: 'Rank up', promotion: 'Promoted', trophy: 'Trophy', relegation: 'Down', stage: 'New stage', partner: 'Partner org', retire: 'Retired' }[m.kind];
+    const kicker = { rankup: 'Rank up', promotion: 'Promoted', trophy: 'Trophy', relegation: 'Down', stage: 'New stage', partner: 'Partner org', retire: 'Retired', unlock: 'Unlocked' }[m.kind];
     const tone = m.kind === 'relegation' ? ' coral' : m.kind === 'trophy' ? ' gold' : '';
     const extra = (m.prize ? `<div class="mstat"><span class="dim">Prize</span><b class="countup" data-to="${m.prize}">$0</b></div>` : '') + (m.fans ? `<div class="mstat"><span class="dim">New fans</span><b class="countup" data-fmt="num" data-to="${m.fans}">0</b></div>` : '');
-    const more = `${extra ? `<div class="mstats">${extra}</div>` : ''}${m.rivals?.length ? `<div class="mrivals"><span class="dim">Waiting for you there</span><div>${m.rivals.map((r) => esc(r)).join(' · ')}</div></div>` : ''}${m.unlock ? `<div class="munlock">Unlocked: ${esc(m.unlock)}</div>` : ''}`;
+    const more = `${extra ? `<div class="mstats">${extra}</div>` : ''}${m.rivals?.length ? `<div class="mrivals"><span class="dim">Waiting for you there</span><div>${m.rivals.map((r) => esc(r)).join(' · ')}</div></div>` : ''}${m.unlock ? `<div class="munlock">${m.kind === 'unlock' ? '' : 'Unlocked: '}${esc(m.unlock)}</div>` : ''}${m.kind === 'unlock' && m.go ? `<div class="btns mt"><button class="btn" data-act="seeMoment" data-arg="${m.id}">Later</button><button class="btn primary" data-act="goUnlock" data-arg="${m.id}" data-testid="unlock-go">Show me</button></div>` : ''}`;
     return `<div class="moment${tone}" data-act="seeMoment" data-arg="${m.id}" data-testid="moment">${badge(m.kind)}<div class="kicker">${esc(kicker)}</div><div class="title">${esc(m.title)}</div><div class="msub">${esc(m.sub)}</div>${more}<div class="tap">Tap to continue</div></div>`;
   }
   const c = w.cards[0];
@@ -41,6 +41,12 @@ export function layer(app: App): string {
 
 export const actions: Record<string, (app: App, arg: string, el: HTMLElement) => void | Promise<void>> = {
   seeMoment: (app: App, id: string) => { const m = app.w!.moments.find((x) => x.id === id); if (m) m.seen = true; app.render(); },
+  goUnlock: (app: App, id: string) => {
+    const m = app.w!.moments.find((x) => x.id === id); if (!m) return;
+    m.seen = true;
+    const [kind, arg] = (m.go ?? '').split('|');
+    if (kind && kind in app.views) app.push(kind, arg); else app.render();
+  },
   choose: (app: App, arg: string) => { const [id, i] = arg.split(':'); resolveCard(app.w!, id, Number(i)); app.render(); },
   importSave: async (app: App, _: string, el: HTMLElement) => {
     const f = (el as HTMLInputElement).files?.[0]; if (!f) return;

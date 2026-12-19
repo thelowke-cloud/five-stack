@@ -4,7 +4,11 @@ import type { App, Screen } from '../app';
 import { esc, icon, money, dur, ago, mono, toast } from '../dom';
 import { userOrg, userPlayer, nextUserMatch, tierLabel, involvesUser } from '../../engine/game';
 import { rankName, IMMORTAL3_RR, overall } from '../../engine/player';
-import { DRILLS, canFormTeam, FORM_RR, nextEnergyAt, regenEnergy } from '../../engine/solo';
+import { DRILLS, canFormTeam, FORM_RR } from '../../engine/solo';
+import { focusOf, focusWord, FOCUS, planLabel } from '../../engine/plan';
+import { isOpen, lockReason, nextUnlocks } from '../../engine/unlocks';
+import { currentPlan } from '../../engine/solo';
+import { STAT_LABEL } from '../../engine/types';
 import { PACING } from '../../engine/pacing';
 import { winChance, oppOf, cap, statBars } from '../helpers';
 import { prepPanel } from './tactics';
@@ -61,7 +65,7 @@ const settingsView: Screen = {
   render() {
     const s = settings();
     const row = (k: keyof typeof s, name: string, sub: string) => `<div class="kv toggle-row"><span>${esc(name)}<div class="dim" style="font-size:12px">${esc(sub)}</div></span><button class="btn small ${s[k] ? 'on' : ''}" data-act="toggleSetting" data-arg="${k}" data-testid="set-${k}" role="switch" aria-checked="${s[k]}">${s[k] ? 'On' : 'Off'}</button></div>`;
-    return `${pageHead('Settings')}<div class="panel">${row('haptics', 'Haptics', 'A short tick on taps, a stronger one on rewards')}${row('sound', 'Sounds', 'Quiet interface sounds')}${row('reduceMotion', 'Reduce motion', 'No slides, counts or bursts')}</div>`;
+    return `${pageHead('Settings')}<div class="panel">${row('haptics', 'Haptics', 'A short tick on taps, a stronger one on rewards')}${row('sound', 'Sounds', 'Quiet interface sounds')}${row('reduceMotion', 'Reduce motion', 'No slides, counts or bursts')}${row('clutchCards', 'Clutch cards', 'Off: your plan\u2019s risk decides clutches for you')}</div>`;
   },
 };
 
@@ -76,14 +80,14 @@ export function unreadNews(app: App): number {
 }
 function soloItems(app: App): Item[] {
   const w = app.w!, s = w.solo, me = userPlayer(w), now = app.now();
-  regenEnergy(w, now);
-  const training = s.trainingStat && s.trainingUntil > now;
+  const f = Math.round(focusOf(w, now));
   const contacts = s.contacts.filter((id) => w.players[id] && !w.players[id].contract).length;
+  const lock = (id: string) => (isOpen(w, id) ? undefined : lockReason(w, id));
   const items: Item[] = [
-    { kind: 'ranked', icon: 'play', name: 'Play ranked', testid: 'm-ranked', dot: s.energy >= PACING.energyMax, status: `Energy ${s.energy} of ${PACING.energyMax} · ${s.placementsLeft > 0 ? `${s.placementsLeft} placements left` : rankName(me.rr)}` },
-    { kind: 'train', icon: 'dumbbell', name: 'Train', testid: 'm-train', dot: !training, status: training ? `${DRILLS[s.trainingStat!].name}: ${dur(s.trainingUntil - now)} left` : 'Ready for a drill' },
-    { kind: 'pugs', icon: 'users', name: 'Pick-up games', testid: 'm-pugs', status: `${contacts} of ${PACING.contactsToForm} contacts` },
-    { kind: 'tryouts', icon: 'eye', name: 'Tryouts', testid: 'm-tryouts', dot: s.tryoutOffers.length > 0, status: s.tryoutOffers.length ? `${s.tryoutOffers.length} offer${s.tryoutOffers.length > 1 ? 's' : ''} waiting` : 'No offers yet' },
+    { kind: 'ranked', icon: 'play', name: 'Play ranked', testid: 'm-ranked', dot: f >= 85, status: `Focus ${f} · ${focusWord(f)} · ${s.placementsLeft > 0 ? `${s.placementsLeft} placements left` : rankName(me.rr)}` },
+    { kind: 'train', icon: 'dumbbell', name: 'Train', testid: 'm-train', dot: (s.drills ?? 0) === 0, status: s.weekFocus ? `Week\u2019s focus: ${STAT_LABEL[s.weekFocus]}` : (s.drills ?? 0) ? `${s.drills} drill${s.drills === 1 ? '' : 's'} this session` : 'Drills are instant' },
+    { kind: 'pugs', icon: 'users', name: 'Pick-up games', testid: 'm-pugs', status: `${contacts} of ${PACING.contactsToForm} contacts`, locked: lock('pugs') },
+    { kind: 'tryouts', icon: 'eye', name: 'Tryouts', testid: 'm-tryouts', dot: s.tryoutOffers.length > 0, status: s.tryoutOffers.length ? `${s.tryoutOffers.length} offer${s.tryoutOffers.length > 1 ? 's' : ''} waiting` : 'No offers yet', locked: lock('tryouts') },
     { kind: 'player', arg: me.id, icon: 'person', name: 'My player', testid: 'm-player', status: `${Math.round(overall(me.stats))} overall · peak ${rankName(me.peakRr)}` },
   ];
   if (canFormTeam(w)) items.unshift({ kind: 'formTeam', icon: 'star', name: 'Form your team', testid: 'm-form', dot: true, status: 'Four contacts and the rank: register in Open' });
@@ -112,18 +116,18 @@ function teamItems(app: App): Item[] {
     { kind: 'next', icon: 'play', name: 'Next match', testid: 'm-next', dot: held || (!!m && m.at <= now), status: next },
     { kind: 'squad', icon: 'squad', name: 'Squad', testid: 'm-squad', dot: tired > 0, status: `${st.length} players${tired ? ` · ${tired} tired` : ''}` },
     { kind: 'tactics', icon: 'triangle', name: 'Tactics', testid: 'm-tactics', status: `${blendName(ps.blend)} · playbook ${Math.round(ps.fam[mainStyle(ps.blend)] * 100)}` },
-    { kind: 'scout', icon: 'scout', name: 'Scout', testid: 'm-scout', dot: unseen.length > 0, status: scout },
+    { kind: 'scout', icon: 'scout', name: 'Scout', testid: 'm-scout', dot: unseen.length > 0, status: scout, locked: isOpen(w, 'scout') ? undefined : lockReason(w, 'scout') },
     { kind: 'compete', icon: 'compete', name: 'Compete', testid: 'm-compete', status: compete },
-    { kind: 'org', icon: 'org', name: 'Org', testid: 'm-org', dot: o.money < 0, status: `<span data-count="money" data-v="${Math.round(o.money)}" data-fmt="money">${money(o.money)}</span> · ${sponsors} sponsor${sponsors === 1 ? '' : 's'}` },
+    { kind: 'org', icon: 'org', name: 'Org', testid: 'm-org', dot: o.money < 0, locked: isOpen(w, 'org') ? undefined : lockReason(w, 'org'), status: `<span data-count="money" data-v="${Math.round(o.money)}" data-fmt="money">${money(o.money)}</span> · ${sponsors} sponsor${sponsors === 1 ? '' : 's'}` },
   ];
-  if (w.stage === 'captain') items.splice(1, 0, { kind: 'ranked', icon: 'bolt', name: 'Your ranked', testid: 'm-ranked', status: `${rankName(userPlayer(w).rr)} · energy ${w.solo.energy} of ${PACING.energyMax}${userPlayer(w).peakRr < IMMORTAL3_RR ? ' · Immortal 3 opens Contender' : ''}` });
+  if (w.stage === 'captain') items.splice(1, 0, { kind: 'ranked', icon: 'bolt', name: 'Your ranked', testid: 'm-ranked', status: `${rankName(userPlayer(w).rr)} · focus ${Math.round(focusOf(w, now))}${userPlayer(w).peakRr < IMMORTAL3_RR ? ' · Immortal 3 opens Contender' : ''}` });
   if (w.stage === 'owner') items.push({ kind: 'staff', icon: 'users', name: 'Staff and scouts', testid: 'm-staff', status: `${w.staff.length} staff · ${w.scouts.length} scouts` });
   return items;
 }
 function itemHtml(it: Item): string {
   const lock = it.locked ? ` aria-disabled="true" data-why="${esc(it.locked)}"` : '';
   return `<button class="menu-item${it.locked ? ' locked' : ''}" data-act="open" data-arg="${esc(it.kind)}${it.arg ? `|${esc(it.arg)}` : ''}" data-testid="${it.testid}"${lock}>
-    <span class="mi-icon">${icon(it.locked ? 'lock' : it.icon)}</span><span class="mi-text"><span class="mi-name">${esc(it.name)}${it.dot ? '<i class="dot" aria-label="needs attention"></i>' : ''}</span><span class="mi-status">${it.status}</span></span>${icon('chevron', 'ic s mi-chev')}</button>`;
+    <span class="mi-icon">${icon(it.locked ? 'lock' : it.icon)}</span><span class="mi-text"><span class="mi-name">${esc(it.name)}${it.dot ? '<i class="dot" aria-label="needs attention"></i>' : ''}</span><span class="mi-status">${it.locked ? esc(it.locked) : it.status}</span></span>${icon('chevron', 'ic s mi-chev')}</button>`;
 }
 function trackStrip(app: App): string {
   const w = app.w!; const t = promotionTrack(w); const o = userOrg(w);
@@ -131,6 +135,12 @@ function trackStrip(app: App): string {
   const steps = ['open', 'intermediate', 'advanced', 'elite', 'contender', 'invite', 'challengers'];
   const cur = steps.indexOf(o.tier === 'amateur' ? 'open' : o.tier);
   return `<button class="track-strip" data-act="open" data-arg="compete" data-testid="track-strip"><div class="ts-steps">${steps.map((s, i) => `<i class="${i < cur ? 'done' : i === cur ? 'cur' : ''}" title="${esc(tierLabel(s))}"></i>`).join('')}</div><div class="ts-line"><b>${esc(SHORT[o.tier] ?? tierLabel(o.tier))}</b> ${esc(t.need)}</div></button>`;
+}
+/** The next two unlocks with progress (menu and result screen). */
+export function unlockStrip(app: App): string {
+  const nx = nextUnlocks(app.w!, 2);
+  if (!nx.length) return '';
+  return `<div class="unlock-strip" data-testid="unlock-strip">${nx.map((u) => `<div class="us-item"><div class="us-head">${icon('lock', 'ic s')}<b>${esc(u.item.name)}</b></div><div class="bar thin"><i style="width:${Math.round(u.progress * 100)}%"></i></div><div class="us-why">${esc(u.reason)}</div></div>`).join('')}</div>`;
 }
 const menuView: Screen = {
   render(app) {
@@ -142,6 +152,7 @@ const menuView: Screen = {
       : `<div class="mh-name">${esc(userPlayer(w).handle)}</div><div class="mh-sub">Solo queue · ${esc(rankName(userPlayer(w).rr))}</div>`;
     return `<div class="menu-head"><div>${head}</div><button class="back" data-act="open" data-arg="settings" aria-label="Settings" data-testid="m-settings">${icon('gear')}</button></div>
       ${w.stage !== 'solo' ? trackStrip(app) : ''}
+      ${unlockStrip(app)}
       <div class="menu" data-testid="menu">${items.map(itemHtml).join('')}</div>`;
   },
 };
@@ -150,15 +161,18 @@ const menuView: Screen = {
 const rankedView: Screen = {
   render(app) {
     const w = app.w!; const me = userPlayer(w); const s = w.solo; const now = app.now();
-    regenEnergy(w, now);
+    const f = Math.round(focusOf(w, now));
     const last = s.lastMatchId ? w.details[s.lastMatchId] : null; const lastH = s.history[s.history.length - 1];
+    const review = s.reviewFor && w.details[s.reviewFor] && isOpen(w, 'review');
     return `${pageHead('Ranked')}
       <div class="panel"><div class="row between"><div class="rank">${esc(s.placementsLeft > 0 ? 'Unranked' : rankName(me.rr))}</div><div class="dim">${s.placementsLeft > 0 ? `${s.placementsLeft} placement${s.placementsLeft > 1 ? 's' : ''} left` : `<span data-count="rr" data-v="${me.rr % 100}">${me.rr % 100}</span> RR`}</div></div><div class="bar" style="margin-top:8px"><i data-bar="rr" style="width:${me.rr >= 2400 ? 100 : me.rr % 100}%"></i></div></div>
-      <div class="panel"><h2><span>Energy</span><span class="dim">${s.energy >= PACING.energyMax ? 'full' : `+1 in ${dur(nextEnergyAt(w) - now)}`}</span></h2>
-        <div class="energy">${Array.from({ length: PACING.energyMax }, (_, i) => `<i class="${i < s.energy ? 'on' : ''}"></i>`).join('')}</div>
-        <button class="btn primary wide mt" data-act="ranked" ${s.energy < 1 ? `disabled data-why="Out of energy: +1 in ${dur(nextEnergyAt(w) - now)}"` : ''}>${icon('play', 'ic s')}Play ranked</button>
-        ${s.energy < 1 ? `<div class="why-off">Out of energy. One game back in ${dur(nextEnergyAt(w) - now)}.</div>` : ''}
-        ${lastH ? `<div class="row between mt"><span class="dim" style="font-size:13px">Last: <span class="${lastH.win ? 'lime' : 'coral'}">${lastH.win ? 'Win' : 'Loss'}</span> on ${esc(cap(lastH.map))}, ${lastH.k}/${lastH.d}/${lastH.a}, ${lastH.rrDelta >= 0 ? '+' : '\u2212'}${Math.abs(lastH.rrDelta)} RR</span>${last ? `<button class="btn small" data-act="watchDetail" data-arg="${s.lastMatchId}">${icon('film', 'ic s')}Watch</button>` : ''}</div>` : ''}
+      <div class="panel"><h2><span>Focus</span><span class="dim"><b class="num">${f}</b> ${esc(focusWord(f))}</span></h2>
+        <div class="bar"><i class="${f < 50 ? 'coral' : ''}" style="width:${f}%"></i></div>
+        <div class="dim" style="font-size:12px;margin-top:6px">${f >= FOCUS.sharpAbove ? 'Sharp. Long sessions wear it down.' : f >= 40 ? 'Fading: a little worse aim and consistency. A break, a drill, or time away.' : 'Tired: you play worse and may start a game tilted. Time away brings it back.'}</div>
+        <button class="btn primary wide mt" data-act="ranked" data-testid="ranked-setup">${icon('play', 'ic s')}Set up a game</button>
+        <div class="btns mt"><button class="btn" data-act="rankedAgain" data-testid="ranked-again">Same as last time<span class="bsub">${esc(planLabel(currentPlan(w)))} · ${s.autoplay === false ? 'Play it' : 'Autopilot'}</span></button><button class="btn" data-act="takeBreak" data-testid="break">Take a break</button></div>
+        ${lastH ? `<div class="row between mt"><span class="dim" style="font-size:13px">Last: <span class="${lastH.win ? 'lime' : 'coral'}">${lastH.win ? 'Win' : 'Loss'}</span> on ${esc(cap(lastH.map))}, ${lastH.k}/${lastH.d}/${lastH.a}, ${lastH.rrDelta >= 0 ? '+' : '\u2212'}${Math.abs(lastH.rrDelta)} RR</span>${last ? `<button class="btn small" data-act="open" data-arg="result|${s.lastMatchId}">${icon('film', 'ic s')}Result</button>` : ''}</div>` : ''}
+        ${review ? `<button class="btn wide mt" data-act="open" data-arg="review|${s.reviewFor}" data-testid="review-open">Review the last game</button>` : ''}
       </div>
       <div class="panel"><div class="prog">${icon('star', 'ic s')} ${esc(rankName(FORM_RR))} lets you register a team${me.peakRr >= FORM_RR ? ' <span class="lime">· done</span>' : ''}.</div><div class="prog mt">${icon('bolt', 'ic s')} Immortal 3 unlocks Contender and Invite${me.peakRr >= IMMORTAL3_RR ? ' <span class="lime">· done</span>' : ''}.</div></div>`;
   },
@@ -166,11 +180,15 @@ const rankedView: Screen = {
 const trainView: Screen = {
   render(app) {
     const w = app.w!; const s = w.solo; const now = app.now(); const me = userPlayer(w);
-    const training = s.trainingStat && s.trainingUntil > now;
+    const f = Math.round(focusOf(w, now));
+    const n = s.drills ?? 0;
     return `${pageHead('Train')}
-      <div class="panel"><h2><span>Drill</span>${training ? `<span class="dim">${dur(s.trainingUntil - now)} left</span>` : ''}</h2>
-      ${training ? `<div class="row">${icon('dumbbell')}<div><div>${esc(DRILLS[s.trainingStat!].name)}</div><div class="dim" style="font-size:12px">${esc(DRILLS[s.trainingStat!].note)}</div></div></div>` :
-        `<div class="grid2">${(Object.keys(DRILLS) as StatKey[]).map((k) => `<button class="btn small" data-act="train" data-arg="${k}">${esc(DRILLS[k].name)}</button>`).join('')}</div>`}</div>
+      <div class="panel"><h2><span>Drills</span><span class="dim">${n ? `${n} this session` : 'instant'}</span></h2>
+        <div class="dim" style="font-size:12px;margin-bottom:8px">Each drill in a session is worth less than the last. The first three are a change of pace: focus +3 each (yours: ${f}).</div>
+        <div class="grid2">${(Object.keys(DRILLS) as StatKey[]).map((k) => `<button class="btn small ${s.weekFocus === k ? 'on' : ''}" data-act="train" data-arg="${k}" data-testid="drill-${k}">${esc(DRILLS[k].name)}<span class="bsub">${esc(STAT_LABEL[k])}${s.weekFocus === k ? ' · focus' : ''}</span></button>`).join('')}</div></div>
+      <div class="panel"><h2><span>Weekly focus</span>${isOpen(w, 'weekly') ? '' : `<span class="dim">${icon('lock', 'ic s')}</span>`}</h2>
+        ${isOpen(w, 'weekly') ? `<div class="seg wrap">${(Object.keys(DRILLS) as StatKey[]).map((k) => `<button class="${s.weekFocus === k ? 'on' : ''}" data-act="weekFocus" data-arg="${k}">${esc(STAT_LABEL[k])}</button>`).join('')}</div><div class="dim" style="font-size:12px;margin-top:6px">Drills on this stat count 30% more.</div>` : `<div class="why-off">${esc(lockReason(w, 'weekly'))}</div>`}</div>
+      <div class="panel"><div class="btns">${isOpen(w, 'warmup') ? '<button class="btn" data-act="open" data-arg="reaction">Reaction drill<span class="bsub">A better start next game</span></button>' : ''}<button class="btn" data-act="takeBreak">Take a break</button></div></div>
       <div class="panel"><h2><span>${esc(me.handle)}</span><span class="dim">${Math.round(overall(me.stats))} overall</span></h2>${statBars(me, { gains: (app as App & { gains?: Partial<Record<StatKey, number>> }).gains })}</div>`;
   },
 };
@@ -180,8 +198,7 @@ const pugsView: Screen = {
     const contacts = s.contacts.map((id) => w.players[id]).filter((p) => p && !p.contract);
     return `${pageHead('Pick-up games')}
       <div class="panel"><div class="dim" style="font-size:13px">Five strangers, one map. You meet people; some of them keep your number.</div>
-        <button class="btn primary wide mt" data-act="pug" ${s.energy < 1 ? 'disabled data-why="Out of energy."' : ''}>Play a pick-up game · 1 energy</button>
-        ${s.energy < 1 ? '<div class="why-off">Out of energy.</div>' : ''}</div>
+        <button class="btn primary wide mt" data-act="pug" data-testid="pug-play">Play a pick-up game<span class="bsub">focus \u2212${FOCUS.pug}</span></button></div>
       <div class="panel"><h2><span>Contacts</span><span class="dim">${contacts.length}/${PACING.contactsToForm}</span></h2><div class="list">${contacts.map((p) => `<div class="li" data-act="open" data-arg="player|${p.id}">${mono(p.handle, '#A3ACB8')}<div class="main"><div class="t">${esc(p.handle)}</div><div class="s">${cap(p.role)} · ${esc(rankName(p.rr))}</div></div><span class="num">${Math.round(overall(p.stats))}</span></div>`).join('') || '<div class="dim">Nobody yet.</div>'}</div>
         <button class="btn wide mt ${canFormTeam(w) ? 'primary' : ''}" data-act="open" data-arg="formTeam" ${canFormTeam(w) ? '' : `disabled data-why="Needs ${PACING.contactsToForm} contacts and ${rankName(FORM_RR)}"`}>Form your team</button>
         ${canFormTeam(w) ? '' : `<div class="why-off">Needs ${PACING.contactsToForm} free contacts and a peak of ${esc(rankName(FORM_RR))} (yours: ${esc(rankName(me.peakRr))}).</div>`}</div>`;

@@ -14,27 +14,38 @@ test('new save: title, solo stage, form a team, first team match, 8 hours away',
   await freshStart(page);
   await page.screenshot({ path: `screenshots/${dir}/01-solo-menu.png` });
 
-  // the solo stage: ranked, drills, tryouts, until a team can be formed
+  // the solo stage: ranked (the first one set up and played, then "same as last time"), drills, tryouts
   let games = 0, watched = false;
   for (let i = 0; i < 260 && games < 150; i++) {
     await toMenu(page);
     if (await page.locator('[data-testid="m-form"]:not([aria-disabled="true"])').count()) break;
-    const offer = await page.locator('[data-testid="m-tryouts"] .dot').count();
+    const offer = await page.locator('[data-testid="m-tryouts"]:not([aria-disabled="true"]) .dot').count();
     if (offer) { await openFromMenu(page, 'm-tryouts'); const go = page.locator('button[data-act="tryout"]'); if (await go.count()) await go.first().click(); continue; }
     if (await page.locator('[data-testid="m-train"] .dot').count()) { await openFromMenu(page, 'm-train'); await page.locator('button[data-act="train"]').nth(i % 2).click(); continue; }
     await openFromMenu(page, 'm-ranked');
-    const play = page.locator('button[data-act="ranked"]:not([disabled])');
-    if (await play.count()) {
-      await play.first().click();
+    const focus = await page.evaluate(() => (window as any).__fs.app.w.solo.focus as number);
+    if (focus < 45) { await away(page, 2); continue; }
+    if (!watched) {
+      await tap(page, '[data-testid="ranked-setup"]');
+      await expect(page.locator('[data-testid="q-play"]')).toBeVisible();
+      await page.screenshot({ path: `screenshots/${dir}/02-plan.png`, fullPage: true });
+      await page.click('[data-testid="q-play"]');
       await expect(page.locator('#cv')).toBeVisible();
-      if (!watched) { await page.waitForTimeout(2500); await page.screenshot({ path: `screenshots/${dir}/02-ranked-live.png` }); watched = true; }
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: `screenshots/${dir}/02-ranked-live.png` });
+      watched = true;
       await page.click('button[data-act="linstant"]');
-      await clearOverlays(page);
-      await expect(page.locator('.headline')).toBeVisible();
-      if (games === 0) await page.screenshot({ path: `screenshots/${dir}/03-ranked-result.png`, fullPage: true });
-      await tap(page, 'text=Done');
-      games++;
-    } else await away(page, 2);
+    } else {
+      // "same as last time" repeats the last mode: after a played game that is Play it, so finish it at once
+      await tap(page, '[data-testid="ranked-again"]');
+      await page.waitForSelector('.headline, #cv', { timeout: 8000 });
+      if (await page.locator('#cv').count()) await page.click('button[data-act="linstant"]');
+    }
+    await clearOverlays(page);
+    await expect(page.locator('.headline')).toBeVisible();
+    if (games === 0) { await expect(page.locator('[data-testid="growth"]')).toBeVisible(); await page.screenshot({ path: `screenshots/${dir}/03-ranked-result.png`, fullPage: true }); }
+    await tap(page, 'text=Done');
+    games++;
   }
   await toMenu(page);
   await page.screenshot({ path: `screenshots/${dir}/04-solo-ready.png`, fullPage: true });
@@ -90,6 +101,12 @@ test('new save: title, solo stage, form a team, first team match, 8 hours away',
   }
   expect(played).toBe(true);
 
+  // the org opens a little later on the track: shown locked with its condition, then open after a few matches
+  await toMenu(page);
+  if (await page.locator('[data-testid="m-org"][aria-disabled="true"]').count()) {
+    await expect(page.locator('[data-testid="m-org"] .mi-status')).toContainText('track point');
+    for (let k = 0; k < 6 && await page.locator('[data-testid="m-org"][aria-disabled="true"]').count(); k++) { await away(page, 3); await toMenu(page); }
+  }
   // every page from the menu
   for (const [i, id] of ['m-squad', 'm-scout', 'm-compete', 'm-org', 'm-tactics', 'm-news'].entries()) {
     await openFromMenu(page, id);
