@@ -2,7 +2,7 @@
 // Everything is driven by an injected clock value passed in as `now`.
 import { Rng, clamp } from './rng';
 import { PACING, TIER_LEVEL, type TierKey } from './pacing';
-import { genPlayer, overall, developWeek, weeklyRecovery, ageOf, wageAsk, IMMORTAL3_RR, rankTier, rankName, absenceChance } from './player';
+import { genPlayer, overall, developWeek, weeklyRecovery, ageOf, wageAsk, IMMORTAL3_RR, rankTier, rankName, absenceChance, marketValue } from './player';
 import { makeOrgName, makePersonName, REGIONS } from './names';
 import { makePatch, AGENT_BY_ID } from './agents';
 import { MAP_IDS } from './maps/maps';
@@ -519,6 +519,20 @@ function progressComps(w: World, rng: Rng) {
 
 // ------------------------------------------------------------------------------- match sides
 
+/** Shared language, friendships, egos and time together. */
+export function teamChemistry(w: World, org: Org, starters: Player[]): number {
+  const langs = new Map<string, number>();
+  for (const p of starters) langs.set(p.lang, (langs.get(p.lang) ?? 0) + 1);
+  const shared = Math.max(...langs.values(), 0);
+  let chem = (shared - 2.5) * 1.6;
+  const egos = starters.filter((p) => p.traits.includes('ego')).length;
+  if (egos >= 2) chem -= 4 * (egos - 1);
+  for (const p of starters) for (const q of starters) if (p !== q && p.friends.includes(q.id)) chem += 0.35;
+  chem += Math.min(3, starters.reduce((s, p) => s + Math.min(1, (w.week - p.joinedWeek) / 40), 0) * 0.6);
+  if (org.isUser) chem += w.flags.chemBonus ?? 0;
+  return clamp(chem, -10, 10);
+}
+
 export function orgSide(w: World, org: Org, oppId: string | null, matchId?: string): MatchSide {
   const all = org.roster.map((id) => w.players[id]).filter((p) => p && !p.retired);
   // illness and burnout: tired players can miss a match; the bench covers
@@ -537,14 +551,7 @@ export function orgSide(w: World, org: Org, oppId: string | null, matchId?: stri
   }
   const starters = st0;
   const bench = bn0;
-  const langs = new Map<string, number>();
-  for (const p of starters) langs.set(p.lang, (langs.get(p.lang) ?? 0) + 1);
-  const shared = Math.max(...langs.values(), 0);
-  let chem = (shared - 2.5) * 1.6;
-  const egos = starters.filter((p) => p.traits.includes('ego')).length;
-  if (egos >= 2) chem -= 4 * (egos - 1);
-  for (const p of starters) for (const q of starters) if (p !== q && p.friends.includes(q.id)) chem += 0.35;
-  chem += Math.min(3, starters.reduce((s, p) => s + Math.min(1, (w.week - p.joinedWeek) / 40), 0) * 0.6);
+  const chem = teamChemistry(w, org, starters);
   const analyst = org.isUser ? (w.staff.find((s) => s.role === 'analyst')?.skill ?? 0) / 100 : clamp((org.rep - 30) / 80, 0, 0.8);
   const coach = org.isUser ? (w.staff.find((s) => s.role === 'coach')?.skill ?? 0) / 100 : clamp((org.rep - 30) / 90, 0, 0.7);
   const prep = org.isUser ? (matchId ? w.studied[matchId] ?? 0 : 0) : clamp(analyst * 0.8 + (oppId ? 0.1 : 0), 0, 0.85);
@@ -553,8 +560,7 @@ export function orgSide(w: World, org: Org, oppId: string | null, matchId?: stri
   for (const m of MAP_IDS) tendency[m] = { siteA: clamp(0.5 + r.gauss(0, 0.22), 0.1, 0.9), stackA: clamp(0.5 + r.gauss(0, 0.2), 0.1, 0.9) };
   const skinBonus = org.isUser ? Math.min(0.05, w.skins.filter((s) => s.equipped).reduce((s, k) => s + k.bonus, 0) + skinSetBonus(w)) : 0;
   const mapSkill = { ...org.mapPrefs };
-  if (org.isUser) chem += w.flags.chemBonus ?? 0;
-  return { orgId: org.id, name: org.name, tag: org.tag, players: starters, bench, iglId: org.igl, mapSkill, tendency, prep, orders: org.isUser ? w.orders : DEFAULT_ORDERS, skinBonus, chemistry: clamp(chem, -10, 10), analyst, coach, forcedAgents: org.isUser ? (w as World & { agentPicks?: Record<string, string> }).agentPicks ?? {} : undefined };
+  return { orgId: org.id, name: org.name, tag: org.tag, players: starters, bench, iglId: org.igl, mapSkill, tendency, prep, orders: org.isUser ? w.orders : DEFAULT_ORDERS, skinBonus, chemistry: chem, analyst, coach, forcedAgents: org.isUser ? (w as World & { agentPicks?: Record<string, string> }).agentPicks ?? {} : undefined };
 }
 
 export function skinSetBonus(w: World): number {
@@ -570,7 +576,7 @@ export function skinSetBonus(w: World): number {
 export function teamFeatures(w: World, orgId: string, map?: string): number[] {
   const o = w.orgs[orgId];
   const st = o ? o.roster.slice(0, 5).map((id) => w.players[id]).filter(Boolean) : [];
-  if (!st.length) return [30, 30, 30, 30, 30, 30, 30];
+  if (!st.length) return [30, 30, 30, 30, 30, 30, 30, 0];
   const adj = (p: Player, k: keyof Player['stats']) => {
     let v = p.stats[k] + p.form * 0.6 + (p.morale - 50) / 10 * (k === 'aim' ? 0.6 : k === 'cons' ? 0.8 : 0.3);
     v -= p.fatigue * ({ aim: 0.12, cons: 0.15, sense: 0.08, comms: 0.06, util: 0.06, clutch: 0 } as Record<string, number>)[k];
@@ -579,15 +585,20 @@ export function teamFeatures(w: World, orgId: string, map?: string): number[] {
   };
   const keys = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms'] as const;
   const f: number[] = keys.map((k) => st.reduce((s, p) => s + adj(p, k), 0) / st.length);
+  // chemistry, as the full sim applies it (comms +0.8, sense +0.25 per point)
+  const chem = teamChemistry(w, o!, st);
+  f[1] += chem * 0.25; f[5] += chem * 0.8;
   const igl = st.find((p) => p.id === o!.igl);
   f.push(igl ? (igl.stats.comms + igl.stats.sense) / 2 : 30);
+  const mv = st.map((p) => marketValue(p.stats)).sort((a, b) => b - a);
+  f.push(mv.length >= 2 ? (mv[0] + mv[1]) / 2 - mv.reduce((a, b) => a + b, 0) / mv.length : 0);
   return f;
 }
 
 /** Fitted per-band round-win weights (scripts/fit-quick.ts), interpolated by level. */
 export function quickWeights(level: number): number[] {
   const bands = (QUICKFIT as { bands: { level: number; w: Record<string, number> }[] }).bands;
-  const keys = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl'];
+  const keys = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl', 'star'];
   const vec = (b: { w: Record<string, number> }) => keys.map((k) => b.w[k] ?? 0);
   if (level <= bands[0].level) return vec(bands[0]);
   for (let i = 1; i < bands.length; i++) if (level <= bands[i].level) {

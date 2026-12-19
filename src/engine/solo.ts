@@ -99,7 +99,7 @@ export function playRanked(w: World, now: number): RankedOutcome | null {
 /** Balance-bot fast path: the fitted round model instead of the spatial sim. Same RR rules afterwards. */
 function quickRankedResult(w: World, mine: Player[], foes: Player[], rng: Rng): MatchResult {
   const f = (ps: Player[]) => ['aim', 'sense', 'util', 'clutch', 'cons', 'comms'].map((k) => ps.reduce((s, p) => s + (p.stats as unknown as Record<string, number>)[k], 0) / ps.length);
-  const fa = [...f(mine), Math.max(...mine.map((p) => (p.stats.comms + p.stats.sense) / 2))], fb = [...f(foes), Math.max(...foes.map((p) => (p.stats.comms + p.stats.sense) / 2))];
+  const fa = [...f(mine), Math.max(...mine.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0], fb = [...f(foes), Math.max(...foes.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0];
   const wt = quickWeights((fa[0] + fb[0]) / 2);
   let z = rng.gauss(0, 0.2); for (let i = 0; i < wt.length; i++) z += wt[i] * (fa[i] - fb[i]);
   const p = 1 / (1 + Math.exp(-z));

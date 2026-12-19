@@ -40,3 +40,14 @@ Decisions made without being able to ask. Newest at the bottom of each section.
 - **Triple elimination** is implemented as "loss pools": each round pairs teams with the same number of losses, a team is out at three losses, and the event runs until one team is left. Drawn as columns with Upper / Middle / Lower lanes. Double elimination is the same with two lives.
 - **Held matches hold the world.** While a key match waits (up to 12 h) for the player to watch it, the calendar does not roll over. Simpler than letting the bracket run around a gap, and it never lasts more than 12 hours.
 - **Live calls re-simulate.** The round sim is deterministic per round seed, so a live call (timeout, pace, sub) is recorded for the next round and the whole match is re-simulated with the calls; every round already shown comes out identical.
+
+## Late decisions (balance and verification)
+- **"Played at the top of Elite"** is read as having played Elite ladder matches. Contender and Invite accept a team only if every starter has peaked Immortal 3 or has played in Elite. A team's own signings can therefore block its promotion, and the feed says so.
+- **Held matches no longer freeze the world.** A playoff match waiting for the player only holds its own bracket; the rest of the world keeps moving. Found by the 8-hours-away test: with the old rule, eight hours away produced nothing while a semi-final waited.
+- **Divisions are rebalanced to six at every split start.** Teams can drift between tiers (Invite winners waiting for Challengers, ineligible promotions). The weakest extras drop a division and gaps are filled from below; the player's team is never dropped by the rebalance.
+- **Challengers splits are single round robins of bo3s (about 21 h).** The table also runs across the season. The bottom two swap with the most recent Invite winners at each split end. Winners who don't get a place must win Invite again.
+- **Open qualifiers are 12 teams for 4 places** (Challengers top five plus the best non-partner teams). With 8 teams the best policy reached the circuit in about half of all careers.
+- **Wages follow a market value weighted toward aim and game sense** (what the sim rewards). That is what lets cheap-and-deep and balanced rosters exist at the same budget as an aim stack.
+- **Experienced free agents return to the market every week** (two per week, level 50–74). Without them, nobody above level 60 was ever available to sign and the ladder stalled at Contender.
+- **The balance bot uses the fitted fast model for the player's own matches** so 8,000 careers fit in the night. A 100-career sample with the full spatial sim is reported alongside it.
+- **The service worker matches cached files with `ignoreVary`.** Vite's preview server sends `Vary: Origin`, and module scripts carry an Origin header. Without this, the offline reload served the HTML but no scripts.

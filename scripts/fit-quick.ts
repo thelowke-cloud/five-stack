@@ -1,7 +1,7 @@
 // Fit the fast match model to the spatial sim: per skill band, a logistic regression of round wins
 // on team stat differences. Output: src/engine/quickfit.json
 import { Rng, clamp } from '../src/engine/rng';
-import { genPlayer } from '../src/engine/player';
+import { genPlayer, marketValue } from '../src/engine/player';
 import { playMap, DEFAULT_ORDERS, type MatchSide } from '../src/engine/match';
 import { makePatch } from '../src/engine/agents';
 import { MAP_IDS } from '../src/engine/maps/maps';
@@ -9,14 +9,15 @@ import { writeFileSync } from 'node:fs';
 import { STAT_KEYS } from '../src/engine/types';
 import type { Player } from '../src/engine/types';
 
-const FEATS = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl'] as const;
+const FEATS = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl', 'star'] as const;
 const patch = makePatch(1, 1);
 const N = +(process.argv[2] ?? 260);
 const archs = ['fragger', 'support', 'caller', 'anchor', 'flex'] as const;
 
 function team(rng: Rng, lvl: number, taken: Set<string>): Player[] {
   const off: Record<string, number> = {}; for (const k of STAT_KEYS) off[k] = rng.gauss(0, 7);
-  return archs.map((a) => { const p = genPlayer(rng, { level: lvl, age: 21, week: 0, archetype: a, taken, spread: 7 }); for (const k of STAT_KEYS) p.stats[k] = clamp(p.stats[k] + off[k], 2, 98); p.traits = []; return p; });
+  const topHeavy = rng.chance(0.5) ? rng.range(4, 12) : 0;
+  return archs.map((a, i) => { const p = genPlayer(rng, { level: lvl + (i < 2 ? topHeavy : -topHeavy * 0.66), age: 21, week: 0, archetype: a, taken, spread: 7 }); for (const k of STAT_KEYS) p.stats[k] = clamp(p.stats[k] + off[k], 2, 98); p.traits = []; return p; });
 }
 function side(ps: Player[], name: string): MatchSide {
   const igl = [...ps].sort((a, b) => b.stats.comms + b.stats.sense - a.stats.comms - a.stats.sense)[0];
@@ -25,7 +26,10 @@ function side(ps: Player[], name: string): MatchSide {
 function feats(ps: Player[], iglId: string): number[] {
   const m = (k: string) => ps.reduce((s, p) => s + (p.stats as Record<string, number>)[k], 0) / ps.length;
   const igl = ps.find((p) => p.id === iglId)!;
-  return [m('aim'), m('sense'), m('util'), m('clutch'), m('cons'), m('comms'), (igl.stats.comms + igl.stats.sense) / 2];
+  // concentration: how far the best two stand above the team (one strong player wins chains of duels)
+  const mv = ps.map((p) => marketValue(p.stats)).sort((a, b) => b - a);
+  const star = (mv[0] + mv[1]) / 2 - mv.reduce((a, b) => a + b, 0) / mv.length;
+  return [m('aim'), m('sense'), m('util'), m('clutch'), m('cons'), m('comms'), (igl.stats.comms + igl.stats.sense) / 2, star];
 }
 function fit(X: number[][], y: number[]): { w: number[]; b: number } {
   const d = X[0].length; const w = new Array(d).fill(0); let b = 0; const lr = 0.002; const l2 = 0.002;

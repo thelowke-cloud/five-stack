@@ -12,7 +12,15 @@ and careers can also fail (bankruptcy, getting stuck). Details and numbers below
   - the on-screen alive count matches the sim.
   The variety test passes: 4+ openings per 100 rounds (they use 10–20), varied round lengths, 8–12 s per round at 1x. I inspected contact sheets for all five maps (`screenshots/viewer/`) and fixed what looked wrong (VIEWER_NOTES.md).
 - **Different tiers favour different rosters, out of the sim.** In a controlled full-sim tournament at equal wage budget, five aim players win most at the bottom (81%), a balanced roster with a real shot-caller wins most in the middle (63%), and two stars plus support win most at the top (79%). Aim saturates; game sense, roles and comms matter more higher up; stage composure matters at the top; busy bo3 leagues bring fatigue and absences. See BALANCE.md.
-- **Balance bot.** 2,000 careers for each of four policies (8,000 total), plus a smaller full-sim sample. Targets and how they came out are in BALANCE.md and summarised below.
+- **Balance bot.** 2,000 careers for each of four policies (8,000 total), plus a smaller full-sim sample (BALANCE.md).
+  - Met:
+    - the solo stage takes 86 minutes of play;
+    - Challengers to the circuit takes 10–16 days;
+    - no policy reaches the circuit in more than 40% of careers (best: 38%);
+    - the best roster type differs at bottom, middle and top;
+    - skins stay under the cap (1.1 points).
+  - **Not met:** the team ladder takes 10.7 days for the best policy and 14–20 for the others, against a target of about a week.
+  - Also worth knowing: sponsors are about 70% of all income, and in careers the star-chaser is the best policy from Intermediate up.
 - **End to end.** Playwright plays a new save through the solo stage (real ranked games, drills, tryouts), forms a team, plays or watches the first team match, opens every tab, a player page, a scout report and a competition, then closes the app and reopens it eight hours later. It checks the world moved on and the feed says what happened. This passes at 390×844 and 360×640 with zero console errors; screenshots are in `screenshots/phone-390/` and `screenshots/phone-360/`.
 - **Text.**
   - 412 caption templates, 148 feed templates and 101 drama cards, each tied to a sim trigger.
@@ -58,3 +66,34 @@ If you have the Android SDK locally, `npm run apk` builds it instead.
 3. **`TIER_LEVEL`** in `src/engine/pacing.ts`: the strength of bot teams per tier. This sets how long the ladder takes (currently longer than the one-week target) and how hard the circuit is.
 4. **`wageScale` and the `marketValue` weights** in `src/engine/player.ts`: what the market charges for aim versus everything else. This decides which roster types are affordable, and it is the single biggest lever on which policy wins where.
 5. **`energyRegenMs`, `FORM_RR` and `contactsToForm`**: the length of the solo stage, now about 85 minutes of play over 2–3 days.
+
+## Ten of the best lines the text system produced in bot careers
+From `scripts/text-sample.ts`: drama cards and captions from bot careers and bot matches.
+1. "felo, who calls for Velvet Works, says your team plays like a ranked lobby with a logo."
+2. "pamsin outscored fepo2 in scrims all week and has made a spreadsheet about it."
+3. "The starting five average 79 fatigue and somebody fell asleep during the review."
+4. "ulkeo has visited the venue bathroom four times and the Open Qualifier 2 match is tomorrow."
+5. "Ruben Marsh has read about your prize money and wants $1200 more for the quarter."
+6. "Mum watched the Static Republic match on the stream and has notes about your crosshair."
+7. "Bastien Ferrand said glalo's name wrong for the entire Contender Ladder broadcast."
+8. "Petra Kowal has a buyer at Half Signal for fepo2, who is getting splinters on your bench."
+9. "youra has 3. Somebody stop that." (caption)
+10. "Ilse Brandt was seen at ilorin's local LAN, sitting where your scout usually sits."
+
+## Five of the worst
+1. "3v4." A caption with nothing but the numbers. It is true, but it is filler.
+2. "1 against 3." Same problem, and it reads like a scoreboard, not a caption.
+3. "1v0. Do not over-peek." This fired after the round was already won. Fixed: number lines no longer fire when one side is at zero.
+4. "Contender Ladder Playoffs goes to Brassfold." The template is fine; the playoff names are clumsy in feed lines.
+5. "Poach card: Last Orbit wants ceke. Offering $13401." The fee was not rounded, so it looked like a bug. Fixed: fees now round to the nearest hundred.
+
+## Map viewer mid-round
+![Kiln mid-round](screenshots/viewer/midround-kiln.png)
+![Longreach mid-round](screenshots/viewer/midround-longreach.png)
+
+Full contact sheets for every map are in `screenshots/viewer/`. Phone screenshots of every screen are in `screenshots/phone-390/` and `screenshots/phone-360/`.
+
+## Open questions worth a look in the morning
+- **Two consistency traits.** At 30 maps per trait, *metronome* lowered round win rate and *streaky* raised it. Either that is noise, or consistency is not doing what its description says inside a single map.
+- **The ladder is too slow** against the one-week target. The cleanest fix is promoting the top two from Contender and Invite.
+- **Sponsors are generous.** They are about 70% of all income.
