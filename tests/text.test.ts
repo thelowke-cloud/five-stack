@@ -54,7 +54,7 @@ describe('caption templates', () => {
     }
   });
   it('filled captions stay short with long names', () => {
-    const slots = { half: 'second', score: '12-12', tag: 'SUNC', site: 'B', lane: 'B0', fake: 'A', killer: 'kestrelzz9', victim: 'thistle7', zone: 'Defender Spawn', n: 4, nth: 'fourth', a: 4, b: 5, name: 'kestrelzz9', planter: 'kestrelzz9', count: 3 };
+    const slots = { half: 'second', score: '12-12', tag: 'SUNC', site: 'B', lane: 'B0', fake: 'A', killer: 'kestrelzz9', victim: 'thistle7', zone: 'Defender Spawn', n: 4, nth: 'fourth', a: 4, b: 5, name: 'kestrelzz9', planter: 'kestrelzz9', count: 3, map: 'Longreach', mybuy: 'full buy', theirbuy: 'force', winner: 'SUNC', firstname: 'kestrelzz9', kills: 7, secs: 88 };
     const bad: string[] = [];
     for (const [k, arr] of Object.entries(CAPTIONS)) for (const t of arr) {
       const line = fill(t, slots);

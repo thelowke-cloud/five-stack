@@ -124,14 +124,14 @@ export function transferWeek(w: World, rng: Rng) {
     const seller = w.orgs[t.contract!.orgId];
     const weakest = buyer.roster.slice(0, 5).map((id) => w.players[id]).filter(Boolean).sort((a, b) => overall(a.stats) - overall(b.stats))[0];
     if (!weakest || overall(weakest.stats) >= overall(t.stats)) continue;
-    const fee = Math.round(t.contract!.buyout * rng.range(0.9, 1.3));
+    const fee = Math.round(t.contract!.buyout * rng.range(0.9, 1.3) / 100) * 100;
     if (seller.isUser) {
       if (w.cards.some((c) => c.key === 'poach' && c.data?.player === t.id)) continue;
       const susceptible = traitNum(t.traits, 'poachable');
       pushCard(w, 'poach', buyer.name, buyer.color, `${buyer.name} wants ${t.handle}. Offering $${fee}.`, [
         { label: 'Sell', effects: [{ k: 'money', v: fee, label: `money +$${fee}` }, { k: 'chem', v: -3, label: 'chemistry -3' }], action: 'sell', arg: `${t.id}:${buyer.id}:${fee}` },
         { label: 'Refuse', effects: [{ k: 'morale', v: -Math.round(6 * susceptible), label: `morale -${Math.round(6 * susceptible)}` }], action: 'refusePoach', arg: t.id },
-        { label: 'Raise his wage', effects: [{ k: 'wage', v: Math.round(t.contract!.wage * 0.3), label: `wage +$${Math.round(t.contract!.wage * 0.3)}` }, { k: 'morale', v: 4, label: 'morale +4' }], action: 'raise', arg: t.id },
+        { label: 'Raise the wage', effects: [{ k: 'wage', v: Math.round(t.contract!.wage * 0.3), label: `wage +$${Math.round(t.contract!.wage * 0.3)}` }, { k: 'morale', v: 4, label: 'morale +4' }], action: 'raise', arg: t.id },
       ], { player: t.id, buyer: buyer.id, fee });
       continue;
     }

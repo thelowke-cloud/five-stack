@@ -47,7 +47,7 @@ export function resolveCard(w: World, cardId: string, idx: number): boolean {
   applyEffects(w, card, ch);
   runAction(w, card, ch);
   w.cards = w.cards.filter((c) => c.id !== cardId);
-  w.cardLog.push({ key: card.key, at: w.now, choice: ch.label });
+  w.cardLog.push({ key: card.key, at: w.now, choice: ch.label, text: card.text });
   if (w.cardLog.length > 300) w.cardLog.shift();
   return true;
 }

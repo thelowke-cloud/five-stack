@@ -1,0 +1,17 @@
+import { chromium } from 'playwright';
+const b = await chromium.launch();
+const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+const p = await ctx.newPage();
+await p.goto('http://localhost:4175/');
+await p.evaluate(async () => { const r = await navigator.serviceWorker.ready; return !!r.active; });
+await p.waitForTimeout(1500);
+await ctx.setOffline(true);
+await p.reload();
+await p.waitForTimeout(800);
+const ok = await p.locator('text=Five Stack').count();
+await p.fill('#handle', 'offline');
+await p.click('text=Start in solo queue');
+await p.waitForTimeout(500);
+const home = await p.locator('text=Play ranked').count();
+console.log('offline reload shows app:', ok > 0, 'new game works offline:', home > 0);
+await b.close();

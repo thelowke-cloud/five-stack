@@ -79,7 +79,7 @@ export interface World {
   feed: FeedItem[];
   feedSeq: number;
   cards: DramaCard[];
-  cardLog: { key: string; at: number; choice: string }[];
+  cardLog: { key: string; at: number; choice: string; text?: string }[];
   scouts: Scout[];
   prospects: Prospect[];
   staff: Staff[];

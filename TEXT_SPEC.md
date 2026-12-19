@@ -50,6 +50,8 @@ exact rendered line while it is in memory (20,000 lines), so many variants per k
 | gag.pistolTilt | our pistol-tilt player just lost a pistol | name, count, score |
 | streak.us / streak.them | 4+ rounds in a row | n, score |
 | match.point.us / match.point.them | 12 rounds | score, tag |
+| fact.start | fallback opening line when flavour lines are used up | n, map, score, tag, mybuy, theirbuy |
+| fact.end | fallback end line | n, map, score, winner, firstname, kills, secs |
 
 ## Feed (`src/engine/text/feedTemplates.ts`)
 One line, at most 90 characters after filling. Three are visible on Home.
