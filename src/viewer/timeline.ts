@@ -212,7 +212,9 @@ export function viewAt(tl: Timeline, i: number, t: number): { face: number; chec
   // the latest glance that has started; an end marker (u at its own time) closes it
   let last: { t: number; ang: number; u: number } | null = null;
   for (const c of p.checks) if (c.t <= t) last = c;
-  const check = last && t <= last.u + 1e-5 ? last.ang : null;   // the log nudges same-tick events by a microsecond
+  // the log nudges same-tick events by a microsecond; a glance ends when the player moves on (the sim ends it there)
+  const startedMove = last ? p.legs.some((l) => l.t0 > last!.t + 1e-6 && l.t0 <= t) : false;
+  const check = last && t <= last.u + 1e-5 && !startedMove ? last.ang : null;
   return { face: facingAt(tl, i, t), check };
 }
 export function inViewAt(tl: Timeline, i: number, x: number, y: number, t: number): boolean {

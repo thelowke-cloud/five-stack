@@ -131,9 +131,10 @@ What `pruneWorld` keeps, tested in `tests/history.test.ts` after an 8-day career
 
 | Part | Kept | Budget |
 |---|---|---|
-| Your stored matches (`details`, at most 30) | the last 5 with every round log they have; the next 10 with one key round's log per map; older ones with scores, buys, round winners and player lines only | under 2.2 MB (was 5.4 MB) |
+| Your stored matches (`details`, at most 30) | the last 3 with every round log they have (was 5: the logs now carry facing and sound); the next 10 with one key round's log per map; older ones with scores, buys, round winners and player lines only | under 2.8 MB (was 5.4 MB before round 3) |
 | Match records | your last 80 matches, every match of a running competition, everything from the last 4 weeks | unchanged |
 | Competitions | 30 weeks, or 120 if you played in it | unchanged |
 | History (`hist`): rankings, your last 300 maps, heatmaps, 60 weekly snapshots, awards, records | as listed | under 80 KB |
 | Pinned rounds | one round's log each, copied out of the match so pruning never takes it; 3 slots, up to 38 from the unlock track | about 10–25 KB a pin |
-| Whole save | | under 3.5 MB |
+| Finals and milestones | one key round a map of each grand final, your first team match and won playoff semi-finals; 12 rounds at most | about 250 KB |
+| Whole save | | under 4.5 MB (stored matches 2.8, players 0.5, history and finals 0.3, the rest 0.5) |

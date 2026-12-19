@@ -362,7 +362,7 @@ export class RoundSim {
     // running is loud, walking is silent
     let loud = false;
     if (SND.on && p.speed > WALK_SPEED * 1.2 && t0 - p.lastNoise >= SND.every) { p.lastNoise = t0; loud = true; this.noise(p, p.speed > RUN_SPEED * 1.5 ? 'dash' : 'run', a.x, a.y, t0, false, true); }
-    this.endGlance(p, t0);
+    this.endGlance(p, t0, false);   // moving on ends a glance; the viewer drops glances while moving, so no marker
     p.moving = true; p.from = p.node; p.to = nx; p.t0 = t0; p.t1 = t0 + len / p.speed; p.dash = p.speed > RUN_SPEED * 1.5;
     p.face = Math.atan2(b.y - a.y, b.x - a.x);
     this.dirty = true;
@@ -449,10 +449,10 @@ export class RoundSim {
     }
   }
   /** Turning or moving on ends a glance; the log gets an end marker so the viewer stops drawing it at once. */
-  endGlance(p: P, t = this.t) {
+  endGlance(p: P, t = this.t, log = true) {
     if (p.checkUntil < t) return;
     p.checkUntil = -1;
-    if (this.log) this.emit({ t, k: 'face', p: p.i, ang: p.checkDir, why: 'check', u: t });
+    if (this.log && log) this.emit({ t, k: 'face', p: p.i, ang: p.checkDir, why: 'check', u: t });
   }
   setFace(p: P, ang: number, why?: 'check' | 'sound' | 'shot' | 'flank' | 'back' | 'call') {
     ang = Math.round(ang * 100) / 100;
@@ -1973,12 +1973,15 @@ export class RoundSim {
     const idx = this.ev.map((e, i) => ({ e, i }));
     idx.sort((a, b) => a.e.t - b.e.t || a.i - b.i);
     let last = -1;
+    const r6 = (x: number) => Math.round(x * 1e6) / 1e6;   // microsecond times: the same order, a much smaller save
     this.ev = idx.map(({ e }) => {
-      let t = e.t;
-      if (t <= last) t = last + 1e-6;
+      let t = r6(e.t);
+      if (t <= last) t = r6(last + 1e-6);
       last = t;
-      if (t !== e.t) return { ...e, t } as RoundEvent;
-      return e;
+      const out = (t !== e.t ? { ...e, t } : e) as RoundEvent & { t1?: number; until?: number };
+      if (out.k === 'move') return { ...out, t1: r6(out.t1!) } as RoundEvent;
+      if (out.k === 'blind') return { ...out, until: r6(out.until!) } as RoundEvent;
+      return out;
     });
     this.result!.events = this.ev;
   }

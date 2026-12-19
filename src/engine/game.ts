@@ -951,10 +951,10 @@ function applyPlayerLines(w: World, d: MatchResult, orgs: Org[]) {
 // ------------------------------------------------------------------------------- weekly upkeep
 
 /** Keep the save small and the loop fast: forget old bot results and finished competitions. */
-/** Save budget (PACING.md): your last DETAIL_FULL (4) stored matches keep every round log they have; the next
+/** Save budget (PACING.md): your last DETAIL_FULL (3) stored matches keep every round log they have; the next
  *  DETAIL_KEY keep one key round per map (so it still replays); older ones keep rounds, scores and lines only.
  *  Pinned rounds are copied out first (history.ts), so pruning never takes a pin. */
-export const DETAIL_FULL = 4, DETAIL_KEY = 10;
+export const DETAIL_FULL = 3, DETAIL_KEY = 10;
 export function pruneDetails(w: World) {
   const ds = Object.entries(w.details).sort((a, b) => b[1].at - a[1].at);
   ds.slice(DETAIL_FULL).forEach(([, d], i) => {

@@ -78,6 +78,6 @@ describe('history, rankings, awards, records', () => {
     const { pruneDetails } = await import('../src/engine/game');
     pruneDetails(w);
     expect(JSON.stringify(w.details).length).toBeLessThan(2.8 * 1024 * 1024);   // perception round: facing and sound in the logs
-    expect(JSON.stringify(w).length).toBeLessThan(4 * 1024 * 1024);
+    expect(JSON.stringify(w).length).toBeLessThan(4.5 * 1024 * 1024);   // stored matches 2.8, players 0.5, history and the finals archive 0.3, the rest 0.5
   });
 });
