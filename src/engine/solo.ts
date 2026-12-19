@@ -4,9 +4,9 @@ import type { World } from './world';
 import type { Player, StatKey } from './types';
 import { PACING } from './pacing';
 import { overall, rankName, rankTier, IMMORTAL3_RR, levelForRR, wageAsk } from './player';
-import { playMatch, DEFAULT_ORDERS, type MatchSide, type MatchResult, type MatchCtx } from './match';
+import { gapFeature, playMatch, DEFAULT_ORDERS, type MatchSide, type MatchResult, type MatchCtx } from './match';
 import { MAP_IDS } from './maps/maps';
-import { feed, moment, nid, rngOf, saveRng, pickIgl, weekStart, quickWeights } from './game';
+import { feed, moment, nid, rngOf, saveRng, pickIgl, weekStart, quickWeights, MAP_NOISE } from './game';
 import { traitNum } from './traits';
 import { addTrack, TRACK_POINTS } from './unlocks';
 import { defaultPlan, focusOf, spendFocus, tiltChance, planGrowth, focusEdge, planRatingEdge, applyGains, planLines, newTally, planEdge, FOCUS, type MatchPlan, type Gain, type PlanTally } from './plan';
@@ -176,8 +176,8 @@ function quickRankedResult(w: World, mine: Player[], foes: Player[], rng: Rng, p
   const f = (ps: Player[]) => ['aim', 'sense', 'util', 'clutch', 'cons', 'comms'].map((k) => ps.reduce((s, p) => s + (p.stats as unknown as Record<string, number>)[k], 0) / ps.length);
   const fa = [...f(mine), Math.max(...mine.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0], fb = [...f(foes), Math.max(...foes.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0];
   const wt = quickWeights((fa[0] + fb[0]) / 2);
-  let z = rng.gauss(0, 0.2) + planEdge(mine[0], pl.plan) + focusEdge(pl.focus);
-  for (let i = 0; i < wt.length; i++) z += wt[i] * (fa[i] - fb[i]);
+  let z = rng.gauss(0, MAP_NOISE) + planEdge(mine[0], pl.plan) + focusEdge(pl.focus);
+  for (let i = 0; i < wt.length; i++) z += wt[i] * gapFeature(fa[i] - fb[i]);
   const p = 1 / (1 + Math.exp(-z));
   let a = 0, b = 0; while (a < 13 && b < 13) { if (rng.chance(p)) a++; else b++; }
   const me = mine[0];

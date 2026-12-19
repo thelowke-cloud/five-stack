@@ -79,6 +79,7 @@ export interface StyleCounters {
   antiExec: number;      // reads defence: utility thrown onto a grouped execute before it went
   knownSpot: number;     // duels where a reads team pre-aimed a spot it had met the enemy on before
   burntAtGo: number;     // held stall utility already spent on the site when the attack went in
+  util5: { sync: number; noSync: number; plantStall: number; postDeny: number; sightSmoke: number; corner: number };  // utility that won time or a duel without one
   utilPre: [number, number]; // utility thrown before first contact [atk, def]
 }
 
@@ -148,6 +149,8 @@ export const T = {
   calloutReveal: 2.2, spotReveal: 1.6, lapse: 0.0015, rotateDelayPerIgl: 0.085,
 };
 /** Style tuning: how strongly each style's habits show at full execution quality. */
+/** Utility that wins rounds without a duel (round 3). Each scales with the thrower's utility quality. */
+export const UT = { syncBase: 0.05, syncSpan: 0.9, cover: 0.12, coverT: 5, noSync: 0.04, stallPlant: 1, denyDur: 12, tempoSync: 0, sightSmoke: 1, corner: 1, on: 1 };
 export const ST = {
   // attack: opening mix per style
   tRush: 3, tExecT: [4, 10] as [number, number], tSpacing: 0.7, tGoWait: 0.7, tHabit: 0.9,
@@ -214,7 +217,7 @@ export class RoundSim {
   sawSite = { A: 0, B: 0 };
   // styles
   as: StyleId | null = null; ds: StyleId | null = null; qa = 0; qd = 0;
-  sc: StyleCounters = { stallThrown: 0, stallHits: 0, baited: 0, stackHit: false, stackDodged: false, peekKills: 0, peekDeaths: 0, lurkKills: 0, readSwitch: false, antiExec: 0, knownSpot: 0, burntAtGo: 0, utilPre: [0, 0] };
+  sc: StyleCounters = { stallThrown: 0, stallHits: 0, baited: 0, stackHit: false, stackDodged: false, peekKills: 0, peekDeaths: 0, lurkKills: 0, readSwitch: false, antiExec: 0, knownSpot: 0, burntAtGo: 0, utilPre: [0, 0], util5: { sync: 0, noSync: 0, plantStall: 0, postDeny: 0, sightSmoke: 0, corner: 0 } };
   stallBy = { A: 0, B: 0 };
   planSave = -1; clutchT = -1; clutchP = -1; clutchMode: import('./plan').ClutchMode | null = null;
   stallLive = { A: -1, B: -1 };
@@ -239,6 +242,8 @@ export class RoundSim {
   aliveN = { atk: 5, def: 5 };
   aliveOf(side: Side) { return this.aliveN[side]; }
   enemiesOf(p: P) { return this.ps.filter((q) => q.alive && q.side !== p.side); }
+  /** Utility quality, 0..1, as throwUtil uses it. */
+  uq(p: P): number { return 1 / (1 + Math.exp(-(this.stat(p, 'util') - T.utilMid) / T.utilWidth)); }
   stat(p: P, k: keyof Stats): number {
     let v = p.inp.eff[k];
     const mine = this.aliveOf(p.side), theirs = this.aliveOf(p.side === 'atk' ? 'def' : 'atk');
@@ -471,6 +476,10 @@ export class RoundSim {
     if (p.watch >= 0 && !p.moving && (p.task === 'hold' || p.task === 'peek') && angDiff(p.face, dir) < 0.5) reaction -= T.holdBonus;
     // moving into a fight: counter-strafe cost
     if (p.task === "retake") reaction += 0.03;
+    // entering behind a synced execute: the holder is smoked, flashed or pushed off the angle
+    if (((p as P & { coverUntil?: number }).coverUntil ?? 0) > this.t) reaction -= UT.cover;
+    // an execute out of sync: entrants come through one at a time into set angles
+    if (((p as P & { exposedUntil?: number }).exposedUntil ?? 0) > this.t) reaction += UT.noSync;
     const shoot = [0.58, 0.47, 0.36, 0.25][p.inp.loadout];
     let rangePen = 1;
     if (p.inp.loadout <= 1 && dist > 16) rangePen = 1.25;
@@ -898,8 +907,16 @@ export class RoundSim {
     const occupied = this.ps.filter((q) => q.alive && q.side === 'def' && !q.moving && (this.tac.inSite[site][q.node] || this.tac.distToSite[site][q.node] < 5) && this.m.sight[q.node * this.n + lane0.door]).map((q) => q.node);
     const holds = occupied.length ? [...occupied, ...this.tac.smokeSpots[site]] : this.tac.smokeSpots[site];
     let delay = 0;
+    // (5) utility decides whether the execute's sync happens: smokes, flashes and the entry land together
+    const qAtk = atk.reduce((a, p) => a + this.uq(p), 0) / Math.max(1, atk.length);
+    // Tempo hits before the utility is all in: it leans on sync less
+    const synced = UT.on > 0 && this.rng.chance(clamp((UT.syncBase + UT.syncSpan * qAtk) * (this.as === 'tempo' ? 1 - UT.tempoSync * this.qa : 1), 0, 0.95));
+    if (UT.on > 0) { this.emit({ t: this.t, k: 'call', side: 'atk', c: synced ? 'sync' : 'nosync', site }); if (synced) this.sc.util5.sync++; else this.sc.util5.noSync++; }
+    const syncErr = UT.on > 0 ? (synced ? 0.4 : 1.6) : 1;
     for (const p of atk) {
       if (p.fetching) continue;
+      if (synced) (p as P & { coverUntil?: number }).coverUntil = this.t + 1.2 + UT.coverT;
+      else if (UT.on > 0) (p as P & { exposedUntil?: number }).exposedUntil = this.t + 1.2 + UT.coverT;
       if (p.group === 2 && this.plantedAt < 0) {
         // lurker hits the flank when the go is called
         const ln = this.rng.pick(this.tac.lanes[site]);
@@ -907,7 +924,7 @@ export class RoundSim {
         continue;
       }
       const lane = this.lanes.length > 1 && p.group <= 1 ? this.lanes[p.group % this.lanes.length] : this.lanes[0];
-      const timingErr = Math.abs(this.rng.normal()) * (100 - this.stat(p, 'comms')) / 40 * sync;
+      const timingErr = Math.abs(this.rng.normal()) * (100 - this.stat(p, 'comms')) / 40 * sync * syncErr;
       if (p.inp.util.smoke && holds.length) {
         for (let s = 0; s < Math.min(p.inp.util.smoke ?? 0, 2); s++) {
           const h = holds[s % holds.length];
@@ -1246,6 +1263,7 @@ export class RoundSim {
       if (c && !c.moving && c.target < 0 && c.planting < 0 && (this.m.plant.A.includes(c.node) || this.m.plant.B.includes(c.node)) && !this.anyVisibleEnemy(c) && !this.inMolly(c.node, 'atk')) {
         c.planting = this.t; c.path = [];
         this.emit({ t: this.t, k: 'plantStart', p: c.i, node: c.node });
+        this.stallPlant(c);
       }
       // also plant if standing in site with path done
       if (c && !c.moving && c.target < 0 && c.planting < 0 && !c.path.length && this.siteOfNode(c.node) && !this.anyVisibleEnemy(c)) {
@@ -1284,7 +1302,11 @@ export class RoundSim {
               this.emit({ t: this.t, k: 'defuseStart', p: p.i });
               // attackers throw a molly on the defuser
               const ma = this.ps.find((q) => q.alive && q.side === 'atk' && (q.util.molly ?? 0) > 0);
-              if (ma) { const pn = this.m.nodes[this.plantNode]; this.schedule(this.t + 0.4 + this.rng.range(0, 1), () => this.throwUtil(ma, 'molly', pn.x, pn.y)); }
+              if (ma) {
+                // (1) post-plant denial: a good molly on the spike runs the clock without a duel
+                const pn = this.m.nodes[this.plantNode];
+                this.schedule(this.t + 0.4 + this.rng.range(0, 1), () => { const u = this.throwUtil(ma, 'molly', pn.x, pn.y, UT.on ? { dur: UT.denyDur } : {}); if (u) this.sc.util5.postDeny++; });
+              }
               break;
             }
           }
@@ -1292,6 +1314,17 @@ export class RoundSim {
       }
       if (this.t - this.plantedAt >= SPIKE_TIME && !this.result) this.finish('atk', 'spike');
     }
+  }
+
+  /** (2) A defender who hears the plant burns the spot without peeking: the plant stops, the clock runs. */
+  stallPlant(c: P) {
+    if (!UT.stallPlant || !UT.on) return;
+    const nd = this.m.nodes[c.node];
+    const d = this.ps.filter((q) => q.alive && q.side === 'def' && (q.util.molly ?? 0) > 0 && !(q as P & { stalledPlant?: boolean }).stalledPlant && this.dist(q.node, c.node) < 22)
+      .sort((a, b) => this.uq(b) - this.uq(a))[0];
+    if (!d || !this.rng.chance(this.uq(d))) return;
+    (d as P & { stalledPlant?: boolean }).stalledPlant = true;
+    this.schedule(this.t + 0.5 + (1 - this.uq(d)) * 1.2, () => { if (this.plantedAt < 0 && this.throwUtil(d, 'molly', nd.x, nd.y)) this.sc.util5.plantStall++; });
   }
 
   onPlant() {
@@ -1311,6 +1344,26 @@ export class RoundSim {
     this.defRotate(site, 'retake');
     this.retakeGo = false;
     for (const p of this.ps) if (p.alive && p.side === 'def') { p.task = 'rotate'; }
+  }
+
+  /** (3) smoke or wall the sightline onto the spike, (4) burn a post-plant corner instead of peeking it. */
+  retakeUtil(p: P) {
+    const watchers = this.ps.filter((q) => q.alive && q.side === 'atk' && this.m.sight[q.node * this.n + this.plantNode]);
+    const spots = watchers.length ? watchers.map((q) => q.node) : this.tac.postPlant(this.plantNode).filter((x) => this.m.sight[x * this.n + this.plantNode]);
+    if (!spots.length) return;
+    const q = this.uq(p);
+    const spot = spots[(this as { rtk?: number }).rtk = (((this as { rtk?: number }).rtk ?? -1) + 1) % spots.length];
+    const nd = this.m.nodes[spot];
+    if (UT.sightSmoke && (p.util.smoke ?? 0) > 0 && this.rng.chance(q)) {
+      const [sx, sy] = this.tac.smokePoint(spot, this.plantNode);
+      if (this.throwUtil(p, 'smoke', sx, sy)) this.sc.util5.sightSmoke++;
+    } else if (UT.sightSmoke && (p.util.wall ?? 0) > 0 && this.rng.chance(q)) {
+      const pn = this.m.nodes[this.plantNode];
+      if (this.throwUtil(p, 'wall', (nd.x + pn.x) / 2, (nd.y + pn.y) / 2, { dir: Math.atan2(nd.y - pn.y, nd.x - pn.x) })) this.sc.util5.sightSmoke++;
+    }
+    if (UT.corner && (p.util.molly ?? 0) > 0 && this.rng.chance(q)) {
+      if (this.throwUtil(p, 'molly', nd.x, nd.y)) this.sc.util5.corner++;
+    }
   }
 
   saving = false;
@@ -1334,7 +1387,8 @@ export class RoundSim {
       let k = 0;
       for (const p of defs) {
         if ((p.util.flash ?? 0) > 0 && this.rng.chance(0.5)) this.throwUtil(p, 'flash', pn.x, pn.y);
-        if ((p.util.smoke ?? 0) > 0 && k === 0 && this.rng.chance(0.5)) {
+        if (UT.on) this.retakeUtil(p);
+        else if ((p.util.smoke ?? 0) > 0 && k === 0 && this.rng.chance(0.5)) {
           const pp = this.tac.postPlant(this.plantNode)[0];
           if (pp !== undefined) { const nd = this.m.nodes[pp]; this.throwUtil(p, 'smoke', nd.x, nd.y); }
         }

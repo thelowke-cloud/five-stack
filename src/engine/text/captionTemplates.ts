@@ -93,6 +93,10 @@ export const CAPTIONS: Record<string, string[]> = {
     'Rotate. {site} is open.',
     'Change of plan. {site}.',
   ],
+  'call.sync.us': ['Smokes, flash, go: all on the same count into {site}.', 'The utility lands together and five go through {site}.', 'Textbook hit on {site}. Everything at once.'],
+  'call.sync.them': ['Their utility lands all at once on {site}. Nobody can hold that.', 'Smokes and flashes on the same beat. {site} is theirs.', 'A clean execute onto {site}.'],
+  'call.nosync.us': ['The smoke is late and the entry goes anyway.', 'One flash, then nothing, then one player through {site}.', 'The hit on {site} comes in pieces.'],
+  'call.nosync.them': ['Their smokes land late. They come through {site} one at a time.', 'A messy hit: the utility and the entry miss each other.', 'They trickle into {site} behind a smoke that is already fading.'],
   // ------------------------------------------------------------------ openings (us = you attack)
   'open.rush.us': [
     'Rush {site}. No smokes, no regrets.',

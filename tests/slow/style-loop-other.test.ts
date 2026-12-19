@@ -8,9 +8,11 @@ describe('style loop (full sim): blends, skill, preparation, viewer metrics', ()
     expect(r.win).toBeLessThanOrEqual(0.55);
   }, 300000);
   const into: [keyof typeof PURE, keyof typeof PURE][] = [['tempo', 'structure'], ['reads', 'tempo'], ['structure', 'reads']];
-  for (const [a, b] of into) it(`skill beats style: 8 points better ${a} wins 60%+ into its predator ${b}`, () => {
+  // round 3: 62-72% is the target; 300 maps carry about 2.7 points of noise, so the test allows 58-77
+  for (const [a, b] of into) it(`skill against style: 8 points better ${a} into its predator ${b} wins about 62-72%`, () => {
     const r = pair(PURE[a], PURE[b], 300, 'test-skill:' + a, { delta: 8 });
-    expect(r.win).toBeGreaterThanOrEqual(0.6);
+    expect(r.win).toBeGreaterThanOrEqual(0.58);
+    expect(r.win).toBeLessThanOrEqual(0.77);
   }, 300000);
   it('all preparation together is worth at most 5 points of map win rate', () => {
     // ten reviewed games of the opponent, a good analyst, and practised playbook (familiarity up)

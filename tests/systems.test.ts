@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { Rng } from '../src/engine/rng';
 import { roundRobin, nextElimRound, elimFinished, elimPlacements, newTable, sortTable, type Competition } from '../src/engine/comps';
-import { createWorld, advance, LADDER, applyThreeOfFive, userOrg, tierIndex } from '../src/engine/game';
+import { createWorld, advance, LADDER, applyThreeOfFive, userOrg, tierIndex , TOP_TWO_FROM } from '../src/engine/game';
 import { formTeam } from '../src/engine/solo';
 import { offerContract, releaseFromUser, bidForPlayer, askingWage } from '../src/engine/roster';
 import { sendScout, scoutingTick, scoutAgain, lookWidth } from '../src/engine/scouting';
@@ -89,7 +89,7 @@ describe('leagues and brackets', () => {
 });
 
 describe('ladder promotion and relegation', () => {
-  it('playoff winners go up (both finalists from Contender and Invite), the bottom of the division above comes down, every division keeps six', () => {
+  it('the playoff finalists go up (from TOP_TWO_FROM; every division since round 3), the bottom of the division above comes down, every division keeps six', () => {
     const w = createWorld('ladder', T0, 'tester');
     const before = new Map(Object.values(w.orgs).map((o) => [o.id, o.tier]));
     let now = T0;
@@ -100,7 +100,7 @@ describe('ladder promotion and relegation', () => {
     expect(playoffs.length).toBeGreaterThanOrEqual(5);
     for (const po of playoffs) {
       const d = po.group!;
-      const ups = po.placements.slice(0, d >= 4 ? 2 : 1);
+      const ups = po.placements.slice(0, d >= TOP_TWO_FROM ? 2 : 1);
       for (const id of ups) {
         if (d + 1 < LADDER.length) expect(w.orgs[id].tier === LADDER[d + 1] || before.get(id) !== LADDER[d]).toBe(true);
         else expect((w.flags[`promo:${id}`] ?? 0) > 0 || w.orgs[id].tier === 'challengers').toBe(true);

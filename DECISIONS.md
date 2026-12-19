@@ -247,3 +247,29 @@ Decisions made without being able to ask. Newest at the bottom of each section.
   the "Your plan in team play" unlock. Focus does not: team matches use fatigue.
 - **Bot policies** for these choices live in `scripts/bot-solo.ts` (random, sensible, expert, each with
   Autopilot or Play it). Results are in PACING.md.
+
+### Part 2: skill against style, utility, stars
+- **Shrink gaps, keep levels.** The skill curve is flattened inside the match, not in the stats: base stats are
+  pulled toward the server average before anything else. Player stats, growth, wages and the market are unchanged,
+  and a team's absolute level still sets how well it plays (utility quality, aim curves). A flat factor of 0.45 hit
+  +4 and +8 but left +15 at 75–89%; a factor that grows with the gap (0.33 + 0.036 x gap) hits all three bands on
+  average. Applying the shrink to each player's gap made the curve too steep (every individual spread is large) and
+  flattened roles, which cost Structure its edge over Tempo; so a team's gap and a player's gap to their team are
+  shrunk separately (role gaps keep 0.75).
+- **Utility mechanisms scale with quality, not with a bonus.** Each of the five is a behaviour in the round sim (a
+  throw, a stopped plant, a stopped defuse, a broken sightline, an execute in or out of sync), and each is counted
+  for the why line. The one with a direct duel effect is the synced execute (entrants react 0.12 s faster for five
+  seconds; out of sync, 0.04 s slower). Pushing the strengths further (0.16 cover, longer mollies) did not raise
+  utility's worth at level 55: it saturates at about 4 round points.
+- **Tempo and sync.** Lowering how often a Tempo attack syncs lifted Structure over Tempo but dropped Tempo over
+  Reads below 60%, so it is off (`UT.tempoSync` 0).
+- **Stars:** a wage premium above market value 65 and a chemistry cost for a second and third star. With the role
+  factor the stars roster still wins the top tier (81%), but not the middle (38%) or the bottom (26%).
+- **Divisions about five apart.** Roster levels were re-spaced, and Circuit came down from 87 to 80. Read literally,
+  "about five" would put Circuit near 70. I kept it higher because Circuit is the professional level the career
+  builds toward.
+- **Both finalists go up from every division.** Tried to keep the ladder near 6–9 days; it was not enough (14–21
+  days). Recorded as not met, with the options, rather than tuned further this round.
+- **The fast model gets a calibration factor.** Fitted on random rosters, its weights overstated a controlled gap
+  by about 1.45 times. The 0.68 factor is measured, written into `quickfit.json` and rechecked by
+  `scripts/fast-vs-full.ts`. The map noise (0.5) replaces the old 0.18 "form" term.

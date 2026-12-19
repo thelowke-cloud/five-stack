@@ -109,6 +109,7 @@ export function buildCaptions(r: RoundSummary, ctx: CaptionCtx, mem: LineMemory,
     if (e.k === 'defuse') say(e.t, [`defuse.${us(mine(e.p))}`], { name: names[e.p] ?? '?' });
     if (e.k === 'call' && e.c === 'save') say(e.t, [`call.save.${us((e.side === 'atk') === meAtk)}`], {});
     if (e.k === 'call' && e.c === 'rotate' && e.side === (meAtk ? 'atk' : 'def')) say(e.t, ['call.rotate.us'], { site: e.site ?? site });
+    if (e.k === 'call' && (e.c === 'sync' || e.c === 'nosync')) say(e.t + 0.6, [`call.${e.c}.${us(meAtk)}`], { site: e.site ?? site });
     if (e.k === 'trap') say(e.t, [`util.trap.${us(!mine(e.p))}`], { victim: names[e.p] ?? '?' });
   }
   // ---- the end line

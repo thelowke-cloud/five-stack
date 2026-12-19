@@ -3,7 +3,8 @@ import type { World } from '../engine/world';
 import type { Player, StatKey } from '../engine/types';
 import { STAT_KEYS, STAT_LABEL } from '../engine/types';
 import type { MatchRec } from '../engine/comps';
-import { teamFeatures, quickWeights, tierLabel, weekInSeason, styleTerm } from '../engine/game';
+import { gapFeature } from '../engine/match';
+import { mapWinOf, teamFeatures, quickWeights, tierLabel, weekInSeason, styleTerm } from '../engine/game';
 import { overall, ageOf, formWord, rankName } from '../engine/player';
 import { TRAIT_BY_ID } from '../engine/traits';
 import { esc, mono, sparkline } from './dom';
@@ -13,10 +14,9 @@ export function winChance(w: World, m: MatchRec, forOrg: string): number {
   if (!m.a || !m.b) return 0.5;
   const fa = teamFeatures(w, m.a, m.map), fb = teamFeatures(w, m.b, m.map);
   const wt = quickWeights((fa[0] + fb[0] + fa[1] + fb[1]) / 4);
-  let z = 0; for (let i = 0; i < wt.length; i++) z += wt[i] * (fa[i] - fb[i]);
+  let z = 0; for (let i = 0; i < wt.length; i++) z += wt[i] * gapFeature(fa[i] - fb[i]);
   z += styleTerm(w, m.a, m.b);
-  const p = 1 / (1 + Math.exp(-z));
-  const pm = mapWin(p);
+  const pm = mapWinOf(z);
   const need = Math.ceil(m.bo / 2);
   // series: probability of winning `need` maps first
   let pw = 0;

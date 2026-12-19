@@ -6,6 +6,7 @@ import { playMap, DEFAULT_ORDERS, type MatchSide } from '../src/engine/match';
 import { makePatch } from '../src/engine/agents';
 import { MAP_IDS } from '../src/engine/maps/maps';
 import { writeFileSync } from 'node:fs';
+import { gapFeature } from '../src/engine/match';
 import { STAT_KEYS } from '../src/engine/types';
 import type { Player } from '../src/engine/types';
 import { matchupEdge, norm, newProfile, sampleRec, estimate, STYLE_IDS, type StyleBlend } from '../src/engine/style';
@@ -82,7 +83,7 @@ for (const lvl of bands) {
     const map = MAP_IDS[i % MAP_IDS.length];
     const r = playMap(map, sa, sb, { bo: 1, stage: 0, lan: false, patch, seed: `fit${lvl}:${i}`, log: false, week: 0 }, rng.fork(i), (i % 2) as 0 | 1);
     const fa = feats(A, sa.iglId!), fb = feats(B, sb.iglId!);
-    const diff = [...fa.map((v, j) => v - fb[j]), edge * 10, (prepA - prepB) * 10]; // scaled so plain gradient descent converges
+    const diff = [...fa.map((v, j) => gapFeature(v - fb[j])), edge * 10, (prepA - prepB) * 10]; // scaled so plain gradient descent converges
     for (const rd of r.rounds) { X.push(diff); y.push(rd.winner === 0 ? 1 : 0); }
   }
   const f = fit(X, y);
@@ -93,4 +94,4 @@ for (const lvl of bands) {
   console.log(lvl, JSON.stringify(wObj), 'rounds', X.length, ((Date.now() - t0) / 1000).toFixed(0) + 's');
 }
 console.log('style', styleW.map((x) => x.toFixed(3)).join(' '), 'prep', prepW.map((x) => x.toFixed(3)).join(' '));
-writeFileSync('src/engine/quickfit.json', JSON.stringify({ fitted: new Date(0).toISOString(), feats: FEATS, bands: out }, null, 1));
+writeFileSync('src/engine/quickfit.json', JSON.stringify({ fitted: new Date(0).toISOString(), feats: FEATS, bands: out, calib: 0.68, calibNote: 'stat weights x0.68: fitted on random rosters, the weights overstate controlled gaps (skill-curve rows) by about 1.45x; re-measure with scripts/fast-vs-full.ts' }, null, 1));

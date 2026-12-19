@@ -1,7 +1,7 @@
 // Which roster type wins at each tier? Full spatial sim, each tier in its own format.
 // Types are built on the same wage budget. See BALANCE.md.
 import { Rng, clamp } from '../src/engine/rng';
-import { genPlayer, overall, wageAsk, absenceChance } from '../src/engine/player';
+import { genPlayer, overall, wageAsk, absenceChance, starChemistry } from '../src/engine/player';
 import { playMatch, DEFAULT_ORDERS, type MatchSide } from '../src/engine/match';
 import { makePatch } from '../src/engine/agents';
 import { MAP_IDS } from '../src/engine/maps/maps';
@@ -61,7 +61,7 @@ function side(name: string, ps: Player[], mapSkill: Record<string, number>, prep
     if (b >= 0) { const t = st[i]; st[i] = bench[b]; bench[b] = t; }
   }
   const igl = [...st].sort((a, b) => b.stats.comms + b.stats.sense - a.stats.comms - a.stats.sense)[0];
-  return { orgId: name, name, tag: name, players: st, bench, iglId: igl.id, mapSkill, tendency: {}, prep, orders: DEFAULT_ORDERS, skinBonus: 0, chemistry: 0, analyst: prep, coach: 0 };
+  return { orgId: name, name, tag: name, players: st, bench, iglId: igl.id, mapSkill, tendency: {}, prep, orders: DEFAULT_ORDERS, skinBonus: 0, chemistry: starChemistry(st), analyst: prep, coach: 0 };
 }
 
 export interface TierSpec { blend?: StyleBlend; name: string; lvl: number; bo: 1 | 3 | 5; stage: number; matchesPerWeek: number; games: number; prep: number; lan: boolean; knockout: boolean }

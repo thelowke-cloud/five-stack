@@ -6,6 +6,85 @@ Two kinds of evidence:
 
 Scripts: `scripts/ablate.ts`, `scripts/fit-quick.ts`, `scripts/roster-types.ts`, `scripts/trait-impact.ts`, `scripts/balance.ts` (`npm run balance -- 2000 35`), `scripts/balance-report.ts`.
 
+## Round 3: skill against style, and utility
+
+Scripts: `scripts/skill-curve.ts` (every row below, full sim, parallel; `ONLY=`, `GAP=`, `CURVE=`, `INDIV=`, `UT=`, `ST=`
+overrides), `scripts/fast-vs-full.ts` (the fast model on the same rows), `scripts/roster-types.ts` (`RT_MAIN=1`),
+`scripts/map-side.ts`, `scripts/balance.ts` with `scripts/balance-r2.ts`.
+
+### What changed
+- **Skill gaps count for less** (`SKILL` in `match.ts`). Each player's base stats are pulled toward the average of
+  the ten players on the server before form, fatigue, prep and the rest are added: a team's gap to the server
+  average keeps `0.33 + 0.036 x |gap|` of itself (big gaps keep more), and a player's gap to their own team keeps
+  0.75 (roles keep their shape). The level of a match does not move, only the gaps.
+- **Utility that wins rounds without a duel** (`UT` in `round.ts`), each scaled by the thrower's utility quality and
+  shown in the viewer (the utility itself, a caption for the execute) and the why line:
+  1. post-plant denial: a molly on the spike when the defuse starts burns up to 12 s and runs the clock;
+  2. stall utility: a defender who hears the plant burns the planter, the plant stops;
+  3. a smoke or wall on the sightline from a post-plant angle onto the spike, so the defuse is not seen;
+  4. retake utility: a molly into the post-plant corner instead of peeking it;
+  5. the execute's sync: whether smokes, flashes and the entry land together depends on the attackers' utility.
+     In sync, the entrants win first duels more often for five seconds; out of sync they trickle in one at a time.
+- **Stars cost more**: 2% more wage per point of market value above 65, and every star after the first in a lineup
+  (7 overall above the lineup's average) costs 2 chemistry. Poaching was already in.
+- **Divisions about 5 overall apart**: bot roster levels Open 38, Intermediate 43, Advanced 48, Elite 53, Contender 57,
+  Invite 60, Challengers 65, Circuit 80 (were 38, 44, 49, 53, 56, 59, 69, 87).
+- **Both finalists go up from every division** (was Contender and Invite only).
+- **The fast model** is refitted on the shrunk gaps (`gapFeature`), its stat weights are calibrated (x0.68, measured
+  on the controlled rows), and a map's round chance now varies by 0.5 logit around the estimate, which reproduces the
+  full sim's map wins from its round wins.
+
+### Targets (full sim, equal preparation, 1,000 maps a row unless noted)
+
+| Target | Before (round 2) | After | Status |
+|---|---|---|---|
+| 4 points better into its counter: 47–55% | 63.0 / 72.5 / 69.0% (200 maps) | Tempo into Structure 48.3%, Reads into Tempo 56.3%, Structure into Reads 52.5% | **Met** for two of three; Reads into Tempo 1.3 points over |
+| 8 points better into its counter: 62–72% | 83.0 / 88.5 / 90.5% | 61.8%, 72.6%, 65.7% | **Met** within 0.6 points at both ends |
+| 15 points better: at least 88% | 97.5 / 100 / 99.0% | 85.5%, 95.3%, 92.4% | **Met** for two of three; Tempo into Structure 2.5 short |
+| Style loop 60–66% | 61.6 / 61.4 / 62.4% | Structure > Tempo 61.5%, Tempo > Reads 61.4%, Reads > Structure 63.7% | **Met** |
+| Mirrors 48–52% | 49.1 / 47.9 / 51.7% | Tempo 53.4%, Structure 50.8%, Reads 51.5% | Tempo mirror 1.4 over on this seed (standard error 1.6) |
+| Blend against each pure style 45–55% | 50.0 / 50.1 / 48.9% | 48.4%, 54.0%, 49.9% | **Met** |
+| Preparation at most 5 points | 54.3% | 49.0% (2,000 maps: 48.9%) | Within the cap, but **preparation now buys nothing**: see below |
+| +15 utility worth at least half of +15 aim in the middle tiers | level 55: utility +1.3 round points, aim +17.5 (7%) | level 45: +0.4 against +14.7 (3%); level 55: +2.1 against +10.9 (19%); level 65: +3.2 against +7.6 (42%) | **Not met**; much closer at 65 |
+| Maps 42–58% attack | Level 60: 48–55% | Level 60: 48.6–54.1% (before the 0.75 role factor; the slow test reruns it) | **Met** |
+| No recruiting policy best at more than two tiers (equal wage budget) | Met in the controlled test | Bottom: aim 66%; middle: balanced 57% (field 58%); top: stars 81% (8 seasons) | **Met**: each is best at one tier |
+| Open to Challengers in 6–9 days for the two best policies | Full sim 6.3 (aim), 6.3 (stars) | Fast model, 25 careers each: stars 14.2, deep 15.2, balanced 16.2, aim 21.2 days | **Not met**: see below |
+
+Round win rates behind those map numbers, for reference: +4 gives 50.0–51.9% of rounds, +8 gives 55.5–59.5%, +15 gives
+66.2–73.4%.
+
+### The fast model against the full sim (level 55)
+
+| Row | Full sim | Fast model |
+|---|---|---|
+| Style loop (average of three) | 62.2% | 60.0% |
+| +4 into the counter (average) | 52.4% | 52.5% |
+| +8 into the counter (average) | 66.7% | 68.2% |
+| +15 into the counter (average) | 91.1% | 91.9% |
+| +15 aim at 55 | 75.0% | 73.1% |
+| +15 utility at 55 | 56.6% | 56.4% |
+| +15 game sense at 55 | 67.8% | 66.0% |
+
+The fast model cannot tell the three counters apart: in the full sim Tempo into Structure is the hardest and Reads into
+Tempo the easiest, by about 10 points at +8.
+
+### Why some targets fail
+- **The ladder.** With gaps that count for less, a team 8 points better than its division wins about two maps in
+  three, so a division now takes about two splits instead of one, even with both finalists going up. The climb is
+  slowest at the top (Contender to Invite to Challengers, 4 to 6 days each), where the bot teams also grow stronger
+  over the run. The two targets pull against each other. Options, not taken this round: shorter splits at the top,
+  a bigger edge for preparation and style choice (a well-run team then climbs on decisions, not stats), or wider
+  gaps between the very best teams only.
+- **Preparation.** Reviewing ten games used to buy about 4 points of map win. It now buys nothing measurable. Prep
+  lets the defence stack the site the opponent favours. A synced execute (mechanism 5) now beats a stack about as
+  often as it loses to one, and the shrunk gaps take away the rest. The prep system still shows the opponent
+  correctly; it no longer converts into wins. Open item.
+- **Utility at lower levels.** Utility quality is a curve centred at 62 utility. Below about 55, even +15 leaves a
+  team's utility poor, so the five mechanisms rarely fire well. Moving the centre lower moved little in tests (56 and
+  58 tried) and costs the top end.
+- **The plan numbers in PACING.md** (risk, focus) were measured before these changes. Risk and focus act outside
+  the stat gaps, so they should hold, but they are not re-measured.
+
 ## Round 2
 
 Scripts:

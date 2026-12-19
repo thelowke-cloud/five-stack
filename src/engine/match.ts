@@ -95,6 +95,7 @@ export interface StyleTally {
   rounds: Record<StyleId, number>; won: Record<StyleId, number>;   // rounds played and won in each style
   stall: number; stallHits: number; baited: number; peekKills: number; peekDeaths: number;
   lurkKills: number; antiExec: number; known: number; reads: number; rushes: number; rushStopped: number;
+  sync?: number; noSync?: number; syncWon?: number; plantStall?: number; postDeny?: number; denyWon?: number; sightSmoke?: number; corner?: number; retakeWon?: number;
 }
 export function newTally(): StyleTally {
   return { rounds: { tempo: 0, structure: 0, reads: 0 }, won: { tempo: 0, structure: 0, reads: 0 }, stall: 0, stallHits: 0, baited: 0, peekKills: 0, peekDeaths: 0, lurkKills: 0, antiExec: 0, known: 0, reads: 0, rushes: 0, rushStopped: 0 };
@@ -197,8 +198,28 @@ export function profOn(p: Player, agent: string): number {
 interface Live { tilt: number; conf: number; credits: number; loadout: 0 | 1 | 2 | 3; armor: number; kept: boolean; }
 
 /** Effective stats for a player for one round. */
-function effStats(p: Player, side: MatchSide, ctx: MatchCtx, live: Live, map: string, sideNow: Side, situ: { pistol: boolean; buy: BuyType; behind: boolean; ahead: boolean; overtime: boolean; matchpoint: boolean; agent: string }, rng: Rng, matchForm: number): Stats {
+/** How much a gap in base stats counts in a match. 1 = every point counts in full. Each player's base stats
+ *  are pulled toward the average of the ten players on the server before form, fatigue, prep and the rest
+ *  are added: the level of the match stays where it is, the gaps between players count for less, so style
+ *  and preparation can beat a few points of skill (BALANCE.md, round 3). */
+export const SKILL = { gap: 0.33, curve: 0.036, indiv: 0.75 };
+/** The same shrink on a difference between two teams' averages (each team sits half the gap from the server
+ *  average). The fast model applies it to its features, so it sees gaps as the full sim plays them. */
+export function gapFeature(d: number): number { return d * Math.min(1, SKILL.gap + SKILL.curve * Math.abs(d) / 2); }
+/** A player's base stats as they count on this server: the team's gap to the server average shrinks
+ *  (less for big gaps), and the player's own gap to the team average shrinks by its own factor (roles keep
+ *  their shape: the support's utility, the fragger's aim). */
+export function serverStats(p: Player, ref: Stats, team: Stats): Stats {
   const s: Stats = { ...p.stats };
+  if (SKILL.gap === 1 && !SKILL.curve) return s;
+  for (const k of STAT_KEYS) {
+    const dt = team[k] - ref[k], di = s[k] - team[k];
+    s[k] = ref[k] + dt * Math.min(1, SKILL.gap + SKILL.curve * Math.abs(dt)) + di * SKILL.indiv;
+  }
+  return s;
+}
+function effStats(p: Player, side: MatchSide, ctx: MatchCtx, live: Live, map: string, sideNow: Side, situ: { pistol: boolean; buy: BuyType; behind: boolean; ahead: boolean; overtime: boolean; matchpoint: boolean; agent: string }, rng: Rng, matchForm: number, base?: Stats): Stats {
+  const s: Stats = { ...(base ?? p.stats) };
   // long-term form and today's form
   const f = p.form * 0.6 + matchForm;
   for (const k of STAT_KEYS) s[k] += f * (k === 'aim' || k === 'sense' ? 1 : 0.6);
@@ -284,6 +305,10 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
   const m = getMap(map);
   const sides = [A, B];
   let starters: Player[][] = [A.players.slice(0, 5), B.players.slice(0, 5)];
+  // the server's level: the average base stats of the ten starters (see SKILL)
+  const meanOf = (ps: Player[]) => Object.fromEntries(STAT_KEYS.map((k) => [k, ps.reduce((a, p) => a + p.stats[k], 0) / Math.max(1, ps.length)])) as unknown as Stats;
+  const ref = meanOf([...starters[0], ...starters[1]]);
+  const teamRef = [meanOf(starters[0]), meanOf(starters[1])];
   const comps: [string[], string[]] = [pickComp(starters[0], ctx.patch, A.forcedAgents, compPref(A)), pickComp(starters[1], ctx.patch, B.forcedAgents, compPref(B))];
   const live = new Map<string, Live>();
   for (const t of starters) for (const p of t) live.set(p.id, { tilt: 0, conf: 0, credits: 800, loadout: 0, armor: 0, kept: false });
@@ -426,7 +451,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
         const L = live.get(p.id)!;
         const agent = comps[ti][i];
         const situ = { pistol, buy: buys[ti], behind: score[ti] + 4 <= score[1 - ti], ahead: score[ti] >= score[1 - ti] + 4, overtime: ot, matchpoint: score[1 - ti] === 12 || (ot && score[1 - ti] > score[ti]), agent };
-        const eff = effStats(p, me, ctx, L, map, sideOf(ti), situ, rng, matchForm.get(p.id) ?? 0);
+        const eff = effStats(p, me, ctx, L, map, sideOf(ti), situ, rng, matchForm.get(p.id) ?? 0, serverStats(p, ref, teamRef[ti]));
         const isPlan = !!pl && ti === planSide && p.id === pl.playerId;
         if (isPlan) for (const [k, d] of Object.entries(focusPenalty(pl!.focus))) (eff as Record<string, number>)[k] = clamp((eff as Record<string, number>)[k] + (d ?? 0), 1, 100);
         const kit = AGENT_BY_ID[agent].kit;
@@ -490,6 +515,15 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
       ta.lurkKills += c.lurkKills; td.antiExec += c.antiExec; if (res.styles[0] === 'reads') ta.known += c.knownSpot; else td.known += c.knownSpot;
       if (c.readSwitch) ta.reads++;
       if (res.opening.startsWith('rush')) { ta.rushes++; if (winTeam === defTeam && c.stallHits > 0) ta.rushStopped++; }
+      // utility that won rounds without a duel
+      const u5 = c.util5;
+      if (u5) {
+        const inc = (t: StyleTally, k: keyof StyleTally, n: number) => { (t as unknown as Record<string, number>)[k] = ((t as unknown as Record<string, number>)[k] ?? 0) + n; };
+        inc(ta, 'sync', u5.sync); inc(ta, 'noSync', u5.noSync); if (u5.sync && winTeam === atkTeam) inc(ta, 'syncWon', 1);
+        inc(td, 'plantStall', u5.plantStall);
+        inc(ta, 'postDeny', u5.postDeny); if (u5.postDeny && winTeam === atkTeam) inc(ta, 'denyWon', 1);
+        inc(td, 'sightSmoke', u5.sightSmoke); inc(td, 'corner', u5.corner); if ((u5.sightSmoke || u5.corner) && winTeam === defTeam && res.reason === 'defuse') inc(td, 'retakeWon', 1);
+      }
     }
     score[winTeam]++;
     // memory updates

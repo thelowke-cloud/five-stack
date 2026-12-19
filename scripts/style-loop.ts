@@ -24,8 +24,8 @@ function roster(rng: Rng, lvl: number): Player[] {
   const taken = new Set<string>();
   return archs.map((a) => { const p = genPlayer(rng, { level: lvl, age: 22, week: 0, archetype: a, taken, spread: 6 }); p.traits = []; return p; });
 }
-function clone(ps: Player[], tag: string, delta = 0): Player[] {
-  return ps.map((p) => { const c = JSON.parse(JSON.stringify(p)) as Player; c.id = tag + p.id; for (const k of STAT_KEYS) c.stats[k] = clamp(c.stats[k] + delta, 1, 99); return c; });
+function clone(ps: Player[], tag: string, delta = 0, stat?: string): Player[] {
+  return ps.map((p) => { const c = JSON.parse(JSON.stringify(p)) as Player; c.id = tag + p.id; for (const k of STAT_KEYS) if (!stat || k === stat) c.stats[k] = clamp(c.stats[k] + delta, 1, 99); return c; });
 }
 type Side = MatchSide & { prof: Profile };
 function side(ps: Player[], name: string, blend: StyleBlend, q: number, rng: Rng): Side {
@@ -45,7 +45,7 @@ function prepare(me: Side, opp: Side, games: number, rng: Rng) {
 }
 
 export interface PairOut { maps: number; win: number; rAtk: number; rDef: number; rounds: number; sc: Record<string, number> }
-export interface PairOpts { q?: number; qb?: number; delta?: number; lvl?: number; prepGames?: number; analyst?: number }
+export interface PairOpts { q?: number; qb?: number; delta?: number; lvl?: number; prepGames?: number; analyst?: number; stat?: string }
 export function pair(a: StyleBlend, b: StyleBlend, n: number, seed: string, opts: PairOpts = {}): PairOut {
   const rng = new Rng(seed);
   let win = 0, ra = 0, na = 0, rd = 0, nd = 0;
@@ -69,7 +69,7 @@ export function pair(a: StyleBlend, b: StyleBlend, n: number, seed: string, opts
   for (let i = 0; i < n; i++) {
     const lvl = opts.lvl ?? 50 + (i % 5) * 6;
     const base = roster(rng, lvl);
-    const A = side(clone(base, 'a', opts.delta ?? 0), 'A', a, opts.q ?? Q, rng), B = side(clone(base, 'b'), 'B', b, opts.qb ?? opts.q ?? Q, rng);
+    const A = side(clone(base, 'a', opts.delta ?? 0, opts.stat), 'A', a, opts.q ?? Q, rng), B = side(clone(base, 'b'), 'B', b, opts.qb ?? opts.q ?? Q, rng);
     if (opts.prepGames) { A.analyst = opts.analyst ?? 0.8; prepare(A, B, opts.prepGames, rng); }
     const map = MAP_IDS[i % MAP_IDS.length];
     const r = playMap(map, A, B, { bo: 1, stage: 0, lan: false, patch, seed: `${seed}:${i}`, log: false, week: 0 }, rng.fork(i), (i % 2) as 0 | 1);

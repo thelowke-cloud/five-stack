@@ -30,7 +30,16 @@ function fromPoint(x: number, y: number): StyleBlend {
   const r = (v: number) => Math.round(v * 20) / 20;
   return norm({ tempo: r(a), structure: r(b), reads: r(c) });
 }
-function arrow(from: StyleId, to: StyleId): string {
+// ---------------------------------------------------------------- triangle layout (no label overlaps)
+export interface Box { x: number; y: number; w: number; h: number; kind: string }
+const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/** Rough text box: 9.5 px text is about 5.3 px a character. */
+function textBox(x: number, y: number, text: string, size: number, anchor: 'start' | 'end' | 'middle', kind: string): Box {
+  const w = text.length * size * 0.56, h = size + 2;
+  const left = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+  return { x: left, y: y - size, w, h, kind };
+}
+function arrowGeom(from: StyleId, to: StyleId): [number, number, number, number] {
   const [ax, ay] = TRI[from], [bx, by] = TRI[to];
   const mx = ax + (bx - ax) * 0.5, my = ay + (by - ay) * 0.5;
   // pull the arrow inside the triangle a little and shorten it
@@ -38,19 +47,77 @@ function arrow(from: StyleId, to: StyleId): string {
   const ix = mx + (cx - mx) * 0.08, iy = my + (cy - my) * 0.08;
   const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
   const ux = dx / L, uy = dy / L;
-  const sx = ix - ux * 34, sy = iy - uy * 34, ex = ix + ux * 34, ey = iy + uy * 34;
+  return [ix - ux * 34, iy - uy * 34, ix + ux * 34, iy + uy * 34];
+}
+function reasonGeom(from: StyleId, to: StyleId, text: string): { x: number; y: number; l1: string; l2: string } {
+  const [ax, ay] = TRI[from], [bx, by] = TRI[to];
+  const mx = (ax + bx) / 2, my = (ay + by) / 2;
+  const cx = 160, cy = 175;
+  const words = text.replace(/\.$/, '').split(' ');
+  const half = Math.ceil(words.length / 2);
+  return { x: mx + (cx - mx) * 0.3, y: my + (cy - my) * 0.3, l1: words.slice(0, half).join(' '), l2: words.slice(half).join(' ') };
+}
+export interface TriLayout {
+  fixed: Box[];                                            // corners, reasons, arrows, the team and opponent marks
+  dots: { x: number; y: number; name: string; lx: number; ly: number; anchor: 'start' | 'end' | 'middle'; box: Box }[];
+}
+/** Place every player's dot and name so no name touches another name, a dot, an arrow, a reason or a corner label. */
+export function layoutTriangle(b: StyleBlend, players: { name: string; fit: StyleBlend }[], opp?: StyleBlend | null): TriLayout {
+  const fixed: Box[] = [];
+  for (const s of STYLE_IDS) {
+    const [x, y] = TRI[s]; const lab = s === 'tempo' ? [x, y - 12] : [x, y + 22];
+    fixed.push(textBox(lab[0], lab[1], STYLE_NAME[s], 13, 'middle', 'corner'));
+    fixed.push({ x: x - 6, y: y - 6, w: 12, h: 12, kind: 'corner' });
+  }
+  for (const s of Object.keys(BEATS) as StyleId[]) {
+    const r = reasonGeom(s, BEATS[s], BEAT_LINE[s]);
+    fixed.push(textBox(r.x, r.y - 3, r.l1, 10.5, 'middle', 'reason'), textBox(r.x, r.y + 9, r.l2, 10.5, 'middle', 'reason'));
+    const [sx, sy, ex, ey] = arrowGeom(s, BEATS[s]);
+    for (let k = 0; k <= 10; k++) { const t = k / 10; fixed.push({ x: sx + (ex - sx) * t - 3, y: sy + (ey - sy) * t - 3, w: 6, h: 6, kind: 'arrow' }); }
+  }
+  const [tx, ty] = at(b);
+  fixed.push({ x: tx - 10, y: ty - 10, w: 20, h: 20, kind: 'team' });
+  if (opp) { const [ox, oy] = at(opp); fixed.push({ x: ox - 8, y: oy - 8, w: 16, h: 16, kind: 'opp' }, textBox(ox, oy - 11, 'them', 9, 'middle', 'opp')); }
+  const taken: Box[] = [...fixed];
+  const dots: TriLayout['dots'] = [];
+  players.forEach((p) => {
+    const f = p.fit; const lo = Math.min(f.tempo, f.structure, f.reads);
+    const e = { tempo: Math.pow(f.tempo - lo + 0.02, 1.6), structure: Math.pow(f.structure - lo + 0.02, 1.6), reads: Math.pow(f.reads - lo + 0.02, 1.6) };
+    let [x, y] = at(e);
+    x = 160 + (x - 160) * 0.8; y = 175 + (y - 175) * 0.8;
+    // try the dot where it belongs, then nudged a little at a time; the name takes the first free spot around it
+    const x0 = x, y0 = y;
+    let best: { x: number; y: number; c: [number, number, 'start' | 'end' | 'middle']; box: Box; dot: Box; n: number } | null = null;
+    const shifts: [number, number][] = [[0, 0]];
+    for (let r = 6; r <= 42; r += 6) shifts.push([0, r], [0, -r], [r, 0], [-r, 0], [r, r], [-r, r], [r, -r], [-r, -r]);
+    for (const [sx, sy] of shifts) {
+      x = x0 + sx; y = y0 + sy;
+      const dot: Box = { x: x - 4, y: y - 4, w: 8, h: 8, kind: 'dot' };
+      const dotHits = taken.filter((t) => overlap(t, dot)).length;
+      const cands: [number, number, 'start' | 'end' | 'middle'][] = [[x + 6, y + 3, 'start'], [x - 6, y + 3, 'end'], [x, y - 7, 'middle'], [x, y + 13, 'middle'], [x + 6, y + 13, 'start'], [x - 6, y - 5, 'end'], [x + 6, y - 5, 'start'], [x - 6, y + 13, 'end']];
+      for (const c of cands) {
+        const box = textBox(c[0], c[1], p.name, 9.5, c[2], 'name');
+        const inside = box.x >= 0 && box.x + box.w <= 320 && box.y >= 0 && box.y + box.h <= 280;
+        const n = dotHits * 2 + taken.filter((t) => overlap(t, box)).length + (overlap(box, dot) ? 1 : 0) + (inside ? 0 : 5) + Math.hypot(sx, sy) / 1000;
+        if (!best || n < best.n) best = { x, y, c, box, dot, n };
+      }
+      if (best && best.n < 1) break;
+    }
+    x = best!.x; y = best!.y;
+    taken.push(best!.dot, best!.box);
+    dots.push({ x, y, name: p.name, lx: best!.c[0], ly: best!.c[1], anchor: best!.c[2], box: best!.box });
+  });
+  return { fixed, dots };
+}
+
+function arrow(from: StyleId, to: StyleId): string {
+  const [sx, sy, ex, ey] = arrowGeom(from, to);
   return `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" class="tri-arrow" marker-end="url(#ah)"/>`;
 }
 /** Reason text sits inside the triangle, between the arrow and the centre, on two short lines. */
 function reasonText(from: StyleId, to: StyleId, text: string): string {
-  const [ax, ay] = TRI[from], [bx, by] = TRI[to];
-  const mx = (ax + bx) / 2, my = (ay + by) / 2;
-  const cx = 160, cy = 175;
-  const x = mx + (cx - mx) * 0.3, y = my + (cy - my) * 0.3;
-  const words = text.replace(/\.$/, '').split(' ');
-  const half = Math.ceil(words.length / 2);
-  const l1 = words.slice(0, half).join(' '), l2 = words.slice(half).join(' ');
-  return `<text x="${x.toFixed(0)}" y="${(y - 3).toFixed(0)}" text-anchor="middle" class="tri-reason"><tspan x="${x.toFixed(0)}">${esc(l1)}</tspan><tspan x="${x.toFixed(0)}" dy="12">${esc(l2)}</tspan></text>`;
+  const r = reasonGeom(from, to, text);
+  return `<text x="${r.x.toFixed(0)}" y="${(r.y - 3).toFixed(0)}" text-anchor="middle" class="tri-reason"><tspan x="${r.x.toFixed(0)}">${esc(r.l1)}</tspan><tspan x="${r.x.toFixed(0)}" dy="12">${esc(r.l2)}</tspan></text>`;
 }
 
 export function triangleSvg(w: World, b: StyleBlend, players: { name: string; fit: StyleBlend }[], opp?: StyleBlend | null): string {
@@ -58,19 +125,9 @@ export function triangleSvg(w: World, b: StyleBlend, players: { name: string; fi
   const arrows = (Object.keys(BEATS) as StyleId[]).map((s) => arrow(s, BEATS[s])).join('');
   const reasons = (Object.keys(BEATS) as StyleId[]).map((s) => reasonText(s, BEATS[s], BEAT_LINE[s])).join('');
   const corners = STYLE_IDS.map((s) => { const [x, y] = TRI[s]; const lab = s === 'tempo' ? [x, y - 12] : [x, y + 22]; return `<circle cx="${x}" cy="${y}" r="5" class="tri-corner"/><text x="${lab[0]}" y="${lab[1]}" text-anchor="middle" class="tri-label">${STYLE_NAME[s]}</text>`; }).join('');
-  // each player's best style, as a small dot pulled toward that corner by how well they fit it
-  // each player's fit, sharpened so differences show (a player sits toward the style they suit best)
-  const placed: [number, number][] = [];
-  const dots = players.map((p, i) => {
-    const f = p.fit; const lo = Math.min(f.tempo, f.structure, f.reads);
-    const e = { tempo: Math.pow(f.tempo - lo + 0.02, 1.6), structure: Math.pow(f.structure - lo + 0.02, 1.6), reads: Math.pow(f.reads - lo + 0.02, 1.6) };
-    let [x, y] = at(e);
-    x = 160 + (x - 160) * 0.8; y = 175 + (y - 175) * 0.8;
-    for (const [px, py] of placed) if (Math.hypot(px - x, py - y) < 11) y += 11;
-    placed.push([x, y]);
-    const right = i % 2 === 0;
-    return `<g class="tri-player"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5"/><text x="${(x + (right ? 6 : -6)).toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="${right ? 'start' : 'end'}">${esc(p.name)}</text></g>`;
-  }).join('');
+  // each player's fit, sharpened so differences show (a player sits toward the style they suit best); names never overlap
+  const lay = layoutTriangle(b, players, opp);
+  const dots = lay.dots.map((d) => `<g class="tri-player"><circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="3.5"/><text x="${d.lx.toFixed(1)}" y="${d.ly.toFixed(1)}" text-anchor="${d.anchor}">${esc(d.name)}</text></g>`).join('');
   const [tx, ty] = at(b);
   const oppDot = opp ? (() => { const [ox, oy] = at(opp); return `<circle cx="${ox.toFixed(1)}" cy="${oy.toFixed(1)}" r="7" class="tri-opp"/><text x="${ox.toFixed(1)}" y="${(oy - 11).toFixed(1)}" text-anchor="middle" class="tri-opplab">them</text>`; })() : '';
   void w;
@@ -243,6 +300,17 @@ export function whyLine(mp: MapResult, me: 0 | 1 = 0): string | null {
   if (theirs.known >= 8) add(theirs.known / 6 + (won ? 0 : 1), `They had your spots read: ${theirs.known} duels on angles they had seen before.`);
   if (mine.lurkKills >= 4) add(mine.lurkKills / 3 + (won ? 1 : 0), `Your lurker got ${mine.lurkKills} kills behind their rotations.`);
   if (theirs.lurkKills >= 4) add(theirs.lurkKills / 3 + (won ? 0 : 1), `Their lurker got ${theirs.lurkKills} kills behind your rotations.`);
+  // utility that won rounds without a duel
+  const n = (t: StyleTally, k: keyof StyleTally) => (t[k] as number | undefined) ?? 0;
+  if (n(mine, 'sync') + n(mine, 'noSync') >= 6 && n(mine, 'noSync') >= 4) add(n(mine, 'noSync') / 3 + (won ? 0 : 1), `Your executes went in out of sync ${n(mine, 'noSync')} times: late smokes, one at a time through the door.`);
+  if (n(theirs, 'sync') >= 5) add(n(theirs, 'sync') / 4 + (won ? 0 : 1), `Their executes landed in sync ${n(theirs, 'sync')} times: smokes, flashes and the entry together.`);
+  if (n(mine, 'sync') >= 5) add(n(mine, 'sync') / 4 + (won ? 1 : 0), `Your executes landed in sync ${n(mine, 'sync')} times: smokes, flashes and the entry together.`);
+  if (n(mine, 'denyWon') >= 3) add(n(mine, 'denyWon') / 2 + (won ? 1 : 0), `Your mollies on the spike ran the clock out ${n(mine, 'denyWon')} times.`);
+  if (n(theirs, 'denyWon') >= 3) add(n(theirs, 'denyWon') / 2 + (won ? 0 : 1), `Their mollies on the spike ran the clock out ${n(theirs, 'denyWon')} times.`);
+  if (n(mine, 'plantStall') >= 4) add(n(mine, 'plantStall') / 3 + (won ? 1 : 0), `You burned the plant ${n(mine, 'plantStall')} times and made them wait.`);
+  if (n(theirs, 'plantStall') >= 4) add(n(theirs, 'plantStall') / 3 + (won ? 0 : 1), `They burned your plant ${n(theirs, 'plantStall')} times.`);
+  if (n(mine, 'retakeWon') >= 2) add(n(mine, 'retakeWon') / 1.5 + (won ? 1 : 0), `Your retake utility won ${n(mine, 'retakeWon')} defuses: the spike smoked off, the corners burned.`);
+  if (n(theirs, 'retakeWon') >= 2) add(n(theirs, 'retakeWon') / 1.5 + (won ? 0 : 1), `Their retake utility won ${n(theirs, 'retakeWon')} defuses: the spike smoked off, the corners burned.`);
   // fallback: which style carried the rounds
   const side = won ? mine : theirs;
   if (rounds(side) >= 8) {

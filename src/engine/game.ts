@@ -2,11 +2,11 @@
 // Everything is driven by an injected clock value passed in as `now`.
 import { Rng, clamp } from './rng';
 import { PACING, TIER_LEVEL, type TierKey } from './pacing';
-import { genPlayer, overall, developWeek, weeklyRecovery, ageOf, wageAsk, IMMORTAL3_RR, rankTier, rankName, absenceChance, marketValue } from './player';
+import { starChemistry, genPlayer, overall, developWeek, weeklyRecovery, ageOf, wageAsk, IMMORTAL3_RR, rankTier, rankName, absenceChance, marketValue } from './player';
 import { makeOrgName, makePersonName, REGIONS } from './names';
 import { makePatch, AGENT_BY_ID } from './agents';
 import { MAP_IDS } from './maps/maps';
-import { playMatch, DEFAULT_ORDERS, pickComp, profOn, type MatchSide, type MatchResult, type LiveHook, type MatchCtx } from './match';
+import { gapFeature, playMatch, DEFAULT_ORDERS, pickComp, profOn, type MatchSide, type MatchResult, type LiveHook, type MatchCtx } from './match';
 import { newTable, sortTable, roundRobin, nextElimRound, elimFinished, elimPlacements, type Competition, type MatchRec, type CompKind } from './comps';
 import { emptyLedger, type World, type FeedItem, type Moment } from './world';
 import type { Org, Player, OrgStyle } from './types';
@@ -27,8 +27,9 @@ import { trialsWeek } from './trials';
 import { addTrack, TRACK_POINTS, newTrack, isOpen } from './unlocks';
 
 export const LADDER: TierKey[] = ['open', 'intermediate', 'advanced', 'elite', 'contender', 'invite'];
-/** Divisions from this index up promote both finalists (Contender, Invite). */
-export const TOP_TWO_FROM = 4;
+/** Divisions from this index up promote both finalists. Round 3: every division (a flatter skill curve made
+ *  one place a split too slow a climb; BALANCE.md). */
+export const TOP_TWO_FROM = 0;
 export const STAGE_OF: Record<CompKind, number> = { ladder: 0, ranked: 0, online: 0.05, mixed: 0.2, challengers: 0.25, qualifier: 0.35, invitational: 0.4, cup: 0.5, kickoff: 0.55, masters: 0.75, champions: 0.95 };
 
 export function rngOf(w: World): Rng { return new Rng(w.rngState); }
@@ -489,7 +490,7 @@ function finishElim(w: World, c: Competition) {
     const d = c.group ?? 0;
     const parent = w.comps[c.parent];
     if (parent) { parent.done = true; }
-    // Contender and Invite send both finalists up; the lower divisions send the playoff winner
+    // both finalists go up (from TOP_TWO_FROM); below it only the playoff winner
     const ups = pickEligiblePromotion(w, c, d + 1, d >= TOP_TWO_FROM ? 2 : 1);
     for (const [k, winner] of ups.entries()) promote(w, c, d, winner, k);
     // the bottom team of Open drops to the amateur pool, an amateur team takes its place
@@ -586,6 +587,7 @@ export function teamChemistry(w: World, org: Org, starters: Player[]): number {
   let chem = (shared - 2.5) * 1.6;
   const egos = starters.filter((p) => p.traits.includes('ego')).length;
   if (egos >= 2) chem -= 4 * (egos - 1);
+  chem += starChemistry(starters);
   for (const p of starters) for (const q of starters) if (p !== q && p.friends.includes(q.id)) chem += 0.35;
   chem += Math.min(3, starters.reduce((s, p) => s + Math.min(1, (w.week - p.joinedWeek) / 40), 0) * 0.6);
   if (org.isUser) chem += w.flags.chemBonus ?? 0;
@@ -668,10 +670,31 @@ export function teamFeatures(w: World, orgId: string, map?: string): number[] {
 }
 
 /** Fitted per-band round-win weights (scripts/fit-quick.ts), interpolated by level. */
+/** Spread of a map's round chance around the model's estimate. 0.5 reproduces the full sim's map wins from its
+ *  round wins (BALANCE.md, round 3: rounds 58% -> maps 69%, 60.5% -> 75%, 70% -> 91%). */
+export const MAP_NOISE = 0.5;
+/** Expected map win for a round logit z, over the map noise (7-point quadrature). */
+export function mapWinOf(z: number): number {
+  const X = [-2.652, -1.674, -0.816, 0, 0.816, 1.674, 2.652], W = [0.000548, 0.0308, 0.2401, 0.4571, 0.2401, 0.0308, 0.000548];
+  let a = 0; for (let i = 0; i < X.length; i++) a += W[i] * mapWinP(1 / (1 + Math.exp(-(z + MAP_NOISE * X[i]))));
+  return a / W.reduce((x, y) => x + y, 0);
+}
+function mapWinP(p: number): number {
+  const memo = new Map<number, number>();
+  const f = (x: number, y: number): number => {
+    if (x === 13) return 1; if (y === 13) return 0;
+    if (x === 12 && y === 12) return (p * p) / (p * p + (1 - p) * (1 - p));
+    const k = x * 32 + y; const c = memo.get(k); if (c !== undefined) return c;
+    const v = p * f(x + 1, y) + (1 - p) * f(x, y + 1); memo.set(k, v); return v;
+  };
+  return f(0, 0);
+}
+
 export function quickWeights(level: number): number[] {
   const bands = (QUICKFIT as { bands: { level: number; w: Record<string, number> }[] }).bands;
   const keys = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl', 'star'];
-  const vec = (b: { w: Record<string, number> }) => keys.map((k) => b.w[k] ?? 0);
+  const calib = (QUICKFIT as { calib?: number }).calib ?? 1;
+  const vec = (b: { w: Record<string, number> }) => keys.map((k) => (b.w[k] ?? 0) * calib);
   if (level <= bands[0].level) return vec(bands[0]);
   for (let i = 1; i < bands.length; i++) if (level <= bands[i].level) {
     const t = (level - bands[i - 1].level) / (bands[i].level - bands[i - 1].level);
@@ -729,9 +752,9 @@ export function quickMatch(w: World, m: MatchRec, rng: Rng): { winner: 0 | 1; ma
     const lvl = (fa[0] + fb[0] + fa[1] + fb[1]) / 4;
     const wt = quickWeights(lvl);
     let z = 0;
-    for (let i = 0; i < wt.length; i++) z += wt[i] * (fa[i] - fb[i]);
+    for (let i = 0; i < wt.length; i++) z += wt[i] * gapFeature(fa[i] - fb[i]);
     z += styleTerm(w, m.a!, m.b!);
-    z += rng.gauss(0, 0.18); // today's form
+    z += rng.gauss(0, MAP_NOISE); // today's form, sides, economy: what makes a map less certain than its rounds
     const p = 1 / (1 + Math.exp(-z));
     const sc: [number, number] = [0, 0];
     let n = 0;

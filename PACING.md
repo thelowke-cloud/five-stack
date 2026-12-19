@@ -8,7 +8,7 @@ an injected clock value into `advance(world, now)`, which plays out everything d
 |---|---|---|
 | `weekMs` | 3 h | One game week is three real hours. The Home screen shows "Season S · Week W". |
 | `weeksPerSeason` | 56 | One season, and one year of every player's age, is seven real days. |
-| `ladderSplitWeeks` | 4 | A ladder split lasts about 12 h: 5 bo1 matchdays over 3 weeks (two a week, on that week's rotating map), then bo3 semi-finals and a bo3 final. Only the playoff winner goes up. |
+| `ladderSplitWeeks` | 4 | A ladder split lasts about 12 h: 5 bo1 matchdays over 3 weeks (two a week, on that week's rotating map), then bo3 semi-finals and a bo3 final. Both finalists go up (round 3; was the winner only below Contender). |
 | `ladderGroupSize` | 6 | Teams per ladder division. |
 | `challengersSplitWeeks` | 14 | A Challengers split is a double round robin of bo3 matches, about 42 h. The table runs across splits; bottom two go down, top three earn qualifier spots. |
 | Circuit season | weeks 6–40 | Open Qualifier 1 (w6) → Kickoff (w8, 12 teams, triple elimination, top 3 to Masters) → Qualifier 2 (w15) → Cup 1 (w17) → Masters 1 (w22) → Qualifier 3 (w27) → Cup 2 (w29) → Masters 2 (w34) → Champions (w40). Partner review at w46. Off-season after that. |

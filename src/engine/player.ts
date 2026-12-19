@@ -152,10 +152,24 @@ export function marketValue(s: Stats): number {
   return (s.aim * 2.6 + s.sense * 1.4 + s.util * 0.5 + s.clutch * 0.5 + s.comms * 0.5 + s.cons * 0.5) / 6.0;
 }
 
+export const STAR_WAGE = { from: 65, perPoint: 0.02 };
+/** Stars in one lineup: every star after the first costs chemistry (egos, who gets the entry, who calls).
+ *  A star is a starter at least 7 overall above the lineup's average. */
+export const STAR_EGO = { gap: 7, chem: 2 };
+export function starChemistry(starters: Player[]): number {
+  if (!starters.length) return 0;
+  const avg = starters.reduce((a, p) => a + overall(p.stats), 0) / starters.length;
+  const stars = starters.filter((p) => overall(p.stats) >= avg + STAR_EGO.gap).length;
+  const extra = Math.max(0, stars - 1);
+  return extra ? -STAR_EGO.chem * extra : 0;
+}
+
 export function wageAsk(p: Player, week: number): number {
   const ov = marketValue(p.stats);
   const age = ageOf(p, week);
-  const base = Math.pow(Math.max(0, ov - 30), 2.1) * PACING.wageScale + Math.max(0, p.potential - ov) * (age < 21 ? 2 : 0.5) + p.fame * 1.5;
+  // stars cost more than their stats: 2% more per point of market value above 65 (round 3)
+  const star = 1 + Math.max(0, ov - STAR_WAGE.from) * STAR_WAGE.perPoint;
+  const base = Math.pow(Math.max(0, ov - 30), 2.1) * PACING.wageScale * star + Math.max(0, p.potential - ov) * (age < 21 ? 2 : 0.5) + p.fame * 1.5;
   return Math.round(Math.max(20, base * traitNum(p.traits, 'wageMult')) / 10) * 10;
 }
 

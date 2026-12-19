@@ -4,7 +4,7 @@ import { Rng, clamp } from './rng';
 import type { World } from './world';
 import type { MatchRec, Competition } from './comps';
 import { sortTable } from './comps';
-import { feed, tierIndex, tierLabel, userOrg, teamPowerQuick, LADDER, nextUserMatch, involvesUser } from './game';
+import { feed, tierIndex, tierLabel, userOrg, teamPowerQuick, LADDER, nextUserMatch, involvesUser, TOP_TWO_FROM } from './game';
 import { STAT_KEYS, type StatKey } from './types';
 import { reviewedRecs } from './playbook';
 
@@ -64,7 +64,7 @@ export function promotionTrack(w: World): Track | null {
   const tier = o.tier === 'amateur' ? 'open' : o.tier;
   const d = LADDER.indexOf(tier as typeof LADDER[number]);
   const steps = d >= 0 ? LADDER.length - d : 0;
-  const twoUp = tier === 'contender' || tier === 'invite';
+  const twoUp = d >= TOP_TWO_FROM;
   const goUp = twoUp ? 'reach the final to go up' : 'win the playoff to go up';
   const base: Track = { division: tierLabel(tier), place: null, of: 0, points: 0, left: 0, need: '', stepsToChallengers: steps, next: nextUnlock(w) };
   // only this division's competitions (an Invite winner waiting for Challengers still plays Invite)
