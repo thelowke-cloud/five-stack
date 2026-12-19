@@ -1,0 +1,101 @@
+# Five Stack — roadmap
+
+Backlog of everything agreed so far, split into rounds. Each round is one Claude Code run with its own prompt, written when the round before it has been checked. Later rounds build on earlier ones, so the order matters.
+
+## Round 1 — done
+Engine, spatial round sim, map viewer, ladder, Challengers, top circuit, scouting, three career stages, text, PWA and APK.
+
+## Round 2 — prompt written (`five-stack-round-2-prompt.md`)
+- Three play styles in a loop: Tempo, Structure, Reads.
+- Preparation: prep slots, VOD review with probability ranges, scrims.
+- Rewarding ladder: faster promotion, promotion track, an unlock per division, promotion events, wins pay.
+- Fixes: lopsided maps, toasts, real trials, missing tests, browser coverage.
+
+## Round 3 — the world and its records
+Low risk, and it makes every later system more satisfying.
+- **World rankings.** A live ranking of every team and every player, updated after each match, with movement arrows. Your place in it is always visible.
+- **Season awards.** MVP, rookie of the year, best shot-caller, team of the season. Voted from sim stats, announced at season end with their own screen.
+- **Hall of fame and records book.** Most titles, longest win streak, highest-rated season, biggest upset. Bots can break your records.
+- **Stats hub.** Per-map win rates, win rate against each style, heatmaps of where your team dies and gets kills, player radar charts over time, economy stats (pistol and save-round conversion).
+- **Replay archive.** Every final and every milestone match is stored and can be rewatched in the viewer. Pin favourites.
+- **Rivals, kept light.** No story arcs. Players and coaches remember: a head-to-head record shown before the match, a "former player of yours" tag, a small motivation effect when someone faces the team that released or poached them, and feed lines that use it.
+
+## Round 4 — match depth and the playbook
+Needs the style loop from round 2.
+- **Playbook from a pre-made library.** No free-form editor. Each map has an authored library of plays per side: executes, defaults, fakes, pistol plays, retake and stack setups. Every play is something the sim fully understands, with requirements (roles, utility), a style it belongs to and plays that counter it.
+  - You pick a small active set per map and side (for example six).
+  - Each play has its own familiarity that grows with practice and use.
+  - New plays unlock through the coach, the analyst, promotions, and by seeing an opponent run one in a VOD review or scrim.
+  - VOD review shows which plays an opponent favours; the opponent page lists them.
+  - The viewer shows the chosen play's name at the start of the round.
+- **Map pool and veto.** Bans, picks and a decider. Each team has a strength per map; the pool rotates each season.
+- **Online versus stage.** Lower tiers online, big events on stage with a crowd.
+- **Upper and lower brackets**, and a last-chance qualifier.
+- **Overtime, timeouts, technical pauses.**
+- **Burnout and wrist problems.** Fatigue from matches, scrims and cups; resting a player is a real choice.
+- **Sixth player and stand-ins.**
+- **Bootcamps and travel.**
+
+## Round 5 — careers and the business
+- **Getting signed.** An unsigned five-stack gets an offer from an org: salary and less control, or independent and poor.
+- **Owner expectations.** The investor wants results by a date.
+- **Age limits.** A young prodigy cannot play the top circuit until a birthday.
+- **Roster lock and transfer windows.**
+- **Player agents and contract clauses.**
+- **Prize splits.**
+- **Streamer players.**
+- **Merchandise and content.**
+- **Regions, kept light.** No separate full league simulations per region. Every team and player carries a region tag. Each region leans towards a style, has its own scouting pool and its own strengths. Shared language helps chemistry. International events draw teams from every region, so the top of the game meets styles your home region rarely shows.
+
+## Round 6 — academy: make your own star
+- Academy squad in its own lower league.
+- Intake through scouts and open tryout days.
+- Development: training focus, target role, match minutes.
+- Mentors: a veteran speeds up a youngster in their own strengths.
+- Shaping a raw player into a role; a bad fit stalls them.
+- Promotion decisions: too early breaks confidence, too late and they leave or are poached.
+- Loans for match time.
+- Role swaps for veterans, including coaching the academy.
+- Home-grown bonus: loyalty, lower wages, fan love.
+- The moment: a home-grown player's stage debut and first title.
+- Solo-stage links: invite-only pick-up lobbies and a ranked top-500.
+
+## Parked
+Ideas raised and not chosen for now: a changing game (new agents and maps mid-career), staying a player instead of becoming owner, a friends league, dynasty mode, hosting your own cup.
+
+## Rules for every round
+- One round per run. Check the result before writing the next prompt.
+- Every new system gets a balance-bot check and its own tests.
+- Nothing is added as a hidden modifier: it has to come out of the sim and be explainable in one sentence.
+- Text stays within the budget from round 1. New systems are shown, not described.
+
+---
+
+## Notes: what round 1 already has
+Round 1 already built rough versions of several later items. Prompts for those rounds should say "extend", name the code, and not build a second copy.
+
+**Round 4**
+- **Map pool and veto.** `veto()` in `src/engine/match.ts` already does bans, picks and a decider for bo1, bo3 and bo5. Each team has a per-map strength (`Org.mapPrefs`). The player can set bans and picks in Org (`StandingOrders.mapBans` / `mapPicks`). Still to do: the pool rotating each season, and an interactive veto screen.
+- **Overtime and timeouts.** `playMap()` already has overtime (win by two) and two timeouts per map, called automatically by standing orders or live from the match screen. Technical pauses are new.
+- **Upper and lower brackets.** Double and triple elimination run on loss pools (`nextElimRound()` in `src/engine/comps.ts`), drawn with Upper, Middle and Lower lanes. The last-chance qualifier is new.
+- **Online versus stage.** Every competition has a stage pressure and a LAN flag (`Competition.stage`, `.lan`), already used by stage traits and composure. What's missing is the presentation: crowd, stage look.
+- **Burnout.** Fatigue (`Player.fatigue`), fatigue-driven absences (`absenceChance()`) and automatic rotation of tired starters (`orgSide()`, `StandingOrders.rotateTired`) already exist. Scrims and wrist injuries are new. Resting a player is not yet a real choice, because rotation is automatic.
+- **Sixth player and stand-ins.** Benches exist, and `ensureFive()` signs a stand-in when a team is short.
+- **Playbook.** The round sim already picks named openings per round (rush, execute, split, fake, default per lane; `chooseOpening()` in `src/engine/round.ts`), using lanes derived per map (`src/engine/tactics.ts`), and learns which ones work (`TeamMemory.stratScore`). An authored library can sit on top of this. The viewer does not show the play's name yet.
+
+**Round 5**
+- **Regions.** Ten regions with a language and a talent factor (`REGIONS` in `src/engine/names.ts`). They already drive scouting trips and chemistry. A style lean needs round 2's style loop.
+- **Streamer players.** A `streamer` trait already gives a fan boost and extra fatigue.
+- **Player agents.** Petra Kowal already appears on drama cards for raises and sales. Contract clauses are new.
+
+## Notes: things to settle early
+
+**Keep the fast model in step with the full sim (from round 2).** Bot-vs-bot matches and balance-bot careers use a fast model fitted to the spatial sim (`teamFeatures()` / `quickWeights()` in `src/engine/game.ts`, weights in `src/engine/quickfit.json`).
+- Every new mechanic that moves results (styles, prep, the playbook) must also be added to `teamFeatures()`, then refitted with `scripts/fit-quick.ts`.
+- After that, run a small full-sim balance sample (`npm run balance -- 25 35 full`) and compare it with the fast model.
+- Round 1 missed this once: chemistry and agent proficiency were missing from the fast model, and the balance bot measured a different game from the one you play.
+
+**Keep history before round 3.** Rankings, the records book and the replay archive need match history that lasts.
+- Round 1 prunes old bot results (`pruneWorld()` in `src/engine/game.ts`).
+- It keeps full replays only for the last 30 of your matches, and the full event log only for the newest match plus key rounds.
+- Round 3 should start by deciding what to keep. Compact per-match records could last forever while replays stay capped. It should also set a save-size budget.
