@@ -3,7 +3,7 @@
 import type { App, Screen } from '../app';
 import { esc, icon, mono, toast } from '../dom';
 import { RoundPlayer } from '../../viewer/player';
-import { roundClock, aliveCount } from '../../viewer/timeline';
+import { roundClock, aliveCount, posAt } from '../../viewer/timeline';
 import { getMap } from '../../engine/maps/maps';
 import type { MatchResult, RoundSummary, LiveCalls, PlayerLine, PercTeam } from '../../engine/match';
 import { BUY_LABEL } from '../../engine/match';
@@ -57,6 +57,8 @@ interface LiveState {
   clutchUsed: number[];     // clutch cards shown per map
   clutchDone: Set<string>;  // rounds already decided
   clutchCard?: { key: string; t: number; timer: number; until: number; def: ClutchMode };
+  view?: 'caster' | 'team';  // team: only what your team knows
+  selected?: number;         // the tapped player (their cone shows)
 }
 let L: LiveState | null = null;
 
@@ -166,7 +168,7 @@ export function render(app: App, arg?: string): string {
     <div class="strip">${strip}</div>
     <div class="mapbox"><div class="hud"><span>R${r?.n ?? ''}</span><span class="sty" data-testid="round-style">${esc(styleOfRound(r?.st))}</span><span id="clock">1:40</span></div><canvas id="cv"></canvas></div>
     <div class="caption" id="cap"><span class="alive" id="alive">5v5</span><span id="capline"></span></div>
-    <div class="speed"><button class="btn small" data-act="lpause" id="bp">${icon('pause', 'ic s')}</button><button class="btn small ${L!.speed === 1 ? 'on' : ''}" data-act="lspeed" data-arg="1">1x</button><button class="btn small ${L!.speed === 2 ? 'on' : ''}" data-act="lspeed" data-arg="2">2x</button><button class="btn small" data-act="lkill" aria-label="skip to next kill">${icon('skip', 'ic s')}</button><input type="range" id="scrub" min="0" max="1000" value="0" aria-label="scrub"/></div>
+    <div class="speed"><button class="btn small" data-act="lpause" id="bp">${icon('pause', 'ic s')}</button><button class="btn small ${L!.speed === 1 ? 'on' : ''}" data-act="lspeed" data-arg="1">1x</button><button class="btn small ${L!.speed === 2 ? 'on' : ''}" data-act="lspeed" data-arg="2">2x</button><button class="btn small" data-act="lkill" aria-label="skip to next kill">${icon('skip', 'ic s')}</button>${isOpen(app.w!, 'teamView') ? `<button class="btn small ${L!.view === 'team' ? 'on' : ''}" data-act="lview" data-testid="view-toggle" aria-label="team view">${icon('eye', 'ic s')}</button>` : ''}<input type="range" id="scrub" min="0" max="1000" value="0" aria-label="scrub"/></div>
     <div class="five" id="five"></div>
     ${live && L!.ranked ? `<div class="calls"><div class="inner">${planBtn()}</div></div>` : ''}
     ${live && !L!.ranked ? `<div class="calls"><div class="inner">${L!.plan ? planBtn() : ''}<button class="btn" data-act="lcall" data-arg="timeout" ${L!.timeoutsLeft <= 0 ? 'disabled data-why="No timeouts left"' : ''}>${icon('timeout', 'ic s')}Timeout · ${L!.timeoutsLeft}</button><button class="btn" data-act="lcall" data-arg="pace">${icon('gauge', 'ic s')}${L!.pace < 0 ? 'Slow' : L!.pace > 0 ? 'Fast' : 'Normal'}</button><button class="btn" data-act="lcall" data-arg="sub">${icon('swap', 'ic s')}Sub</button>${unlocked(app.w!, 'halftime') ? `<button class="btn" data-act="lcall" data-arg="style" data-testid="call-style">${icon('gauge', 'ic s')}${esc(L!.styleCall ? STYLE_NAME[L!.styleCall] : 'Style')}</button>` : ''}</div></div>` : ''}
@@ -247,7 +249,17 @@ function setupRound(app: App) {
   const width = Math.min(box.clientWidth || 360, 496);
   const height = Math.round(width * (map.h / map.w)) + 26;
   L!.player?.stop();
-  const p = new RoundPlayer(cv, map, r.events, { mine: r.atkTeam === 0 ? 'atk' : 'def', names: r.names ?? [] });
+  const st = settings();
+  const p = new RoundPlayer(cv, map, r.events, { mine: r.atkTeam === 0 ? 'atk' : 'def', names: r.names ?? [], cones: st.cones, rings: st.rings, view: isOpen(w, 'teamView') ? L!.view ?? 'caster' : 'caster', selected: L!.selected ?? -1 });
+  // tap a dot: that player's cone (once vision cones are open on the track)
+  cv.onclick = (e) => {
+    if (!isOpen(w, 'cones') || !L?.player) return;
+    const rect = cv.getBoundingClientRect(); const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const pl = L.player, rr = pl.renderer; let best = -1, bd = 18;
+    for (let i = 0; i < pl.tl.players.length; i++) { if (pl.tl.players[i].deathT <= pl.t) continue; const [x, y] = posAt(pl.tl.players[i], pl.t); const d = Math.hypot(rr.X(x) - mx, rr.Y(y) - my); if (d < bd) { bd = d; best = i; } }
+    L.selected = best === L.selected ? -1 : best;
+    pl.opts.selected = L.selected; pl.render();
+  };
   p.resize(width, height);
   L!.player = p;
   // captions for this round
@@ -354,6 +366,13 @@ export const actions: Screen['actions'] = {
   lpause: (app) => { if (!L?.player) return; if (L.speed > 0) { L.speed = 0; L.player.pause(); } else { L.speed = 1; L.player.play(1); } },
   lspeed: (app, v) => { if (!L?.player) return; L.speed = Number(v); L.player.play(L.speed); app.root.querySelectorAll('.speed .btn').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.arg === v)); },
   lkill: () => { L?.player?.skipToNextKill(); },
+  lview: (app) => {
+    if (!L?.player) return;
+    L.view = L.view === 'team' ? 'caster' : 'team';
+    L.player.opts.view = L.view; L.player.render();
+    app.root.querySelector('[data-testid="view-toggle"]')?.classList.toggle('on', L.view === 'team');
+    toast(L.view === 'team' ? 'Team view: only what your team knows.' : 'Caster view: everything.');
+  },
   lplan: (app) => { if (!L?.plan) return; L.planDraft = { ...L.plan }; L.player?.pause(); overlay(app, '.sheet', halfSheet(app)); },
   lplanCancel: (app) => { if (!L) return; L.planDraft = undefined; overlay(app, '.sheet', ''); if (L.speed > 0) L.player?.play(L.speed); },
   planSet: (app, arg) => { if (!L?.planDraft) return; const [k, v] = arg.split('|'); setPlanField(L.planDraft, k.replace(/^half\./, ''), v); overlay(app, '.sheet', halfSheet(app)); },

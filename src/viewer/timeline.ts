@@ -3,6 +3,7 @@
 import type { CompiledMap } from '../engine/maps/geometry';
 import type { RoundEvent, UtilKind } from '../engine/events';
 import { ROUND_TIME, SPIKE_TIME, PLANT_TIME, DEFUSE_TIME } from '../engine/events';
+import { VIS, SND } from '../engine/round';
 
 export interface Leg { t0: number; t1: number; pts: [number, number][]; cum: number[]; len: number; ease0: boolean; ease1: boolean; nodes: number[] }
 export interface PTrack {
@@ -14,7 +15,13 @@ export interface PTrack {
   faces: { t: number; ang: number }[];
   aims: { t: number; target: number }[];
   blinds: { t0: number; t1: number }[];
+  checks: { t: number; ang: number; u: number }[];          // glances: part of the view until u, the facing stays
+  notices: { t: number; why: 'sound' | 'shot' | 'call' | 'flank' }[];   // turned to a sound, a call, a shot from behind
 }
+/** A sound from the log: footsteps from loud moves, the rest from sound events. */
+export interface SoundTrack { t: number; p: number; x: number; y: number; r: number; s: string }
+/** A ring worth drawing by default: a sound someone reacted to, a fake that pulled a rotation, the plant, the defuse. */
+export interface RingTrack { t: number; p: number; x: number; y: number; r: number; why: 'heard' | 'fake' | 'plant' | 'defuse' }
 export interface UtilTrack { id: number; p: number; u: UtilKind; x: number; y: number; x2?: number; y2?: number; r: number; t0: number; t1: number }
 export interface KillTrack { t: number; p: number; v: number; trade: boolean; first: boolean; util?: boolean }
 
@@ -31,6 +38,11 @@ export interface Timeline {
   winner: 'atk' | 'def';
   reason: string;
   calls: { t: number; side: string; c: string; site?: string }[];
+  sounds: SoundTrack[];
+  heard: { t: number; p: number; x: number; y: number; sx: number; sy: number; r: number }[];
+  rings: RingTrack[];
+  blindKills: { t: number; p: number; v: number; aimT: number }[];   // kills that began outside the victim's view
+  map: CompiledMap;
   // time compression
   segs: { s0: number; s1: number; d0: number; d1: number }[];
   displayLen: number;
@@ -41,7 +53,7 @@ const EASE = 0.3; // seconds of acceleration / deceleration at the ends of a leg
 export function buildTimeline(map: CompiledMap, events: RoundEvent[], nPlayers = 10): Timeline {
   const N = map.nodes;
   const players: PTrack[] = [];
-  for (let i = 0; i < nPlayers; i++) players.push({ spawn: [0, 0], spawnNode: 0, legs: [], deathT: Infinity, deathPos: null, faces: [], aims: [], blinds: [] });
+  for (let i = 0; i < nPlayers; i++) players.push({ spawn: [0, 0], spawnNode: 0, legs: [], deathT: Infinity, deathPos: null, faces: [], aims: [], blinds: [], checks: [], notices: [] });
   const utils: UtilTrack[] = [];
   const kills: KillTrack[] = [];
   const plantStarts: Timeline['plantStarts'] = [];
@@ -49,6 +61,7 @@ export function buildTimeline(map: CompiledMap, events: RoundEvent[], nPlayers =
   const spikeDrops: Timeline['spikeDrops'] = [];
   const calls: Timeline['calls'] = [];
   const carriers: Timeline['carriers'] = [];
+  const sounds: SoundTrack[] = [], heard: Timeline['heard'] = [], rings: RingTrack[] = [];
   let plantT = Infinity, plantNode = -1, endT = 0, winner: 'atk' | 'def' = 'def', reason = '';
   const open: Record<number, UtilTrack> = {};
   const curLeg: (Leg | null)[] = new Array(nPlayers).fill(null);
@@ -56,6 +69,7 @@ export function buildTimeline(map: CompiledMap, events: RoundEvent[], nPlayers =
     switch (e.k) {
       case 'spawn': { const nd = N[e.node]; players[e.p].spawn = [nd.x, nd.y]; players[e.p].spawnNode = e.node; players[e.p].faces.push({ t: 0, ang: e.face }); break; }
       case 'move': {
+        if (e.loud) { const a0 = N[e.from]; sounds.push({ t: e.t, p: e.p, x: a0.x, y: a0.y, r: e.dash ? SND.dash : SND.run, s: e.dash ? 'dash' : 'run' }); }
         const a = N[e.from], b = N[e.to];
         const L = curLeg[e.p];
         if (L && Math.abs(L.t1 - e.t) < 1e-3) {
@@ -66,7 +80,21 @@ export function buildTimeline(map: CompiledMap, events: RoundEvent[], nPlayers =
         }
         break;
       }
-      case 'face': players[e.p].faces.push({ t: e.t, ang: e.ang }); break;
+      case 'face':
+        if (e.why === 'check') players[e.p].checks.push({ t: e.t, ang: e.ang, u: e.u ?? e.t + 0.6 });
+        else {
+          players[e.p].faces.push({ t: e.t, ang: e.ang });
+          if (e.why === 'sound' || e.why === 'shot' || e.why === 'call' || e.why === 'flank') players[e.p].notices.push({ t: e.t, why: e.why });
+        }
+        break;
+      case 'sound':
+        sounds.push({ t: e.t, p: e.p, x: e.x, y: e.y, r: e.r, s: e.s });
+        if (e.s === 'plant' || e.s === 'defuse') rings.push({ t: e.t, p: e.p, x: e.x, y: e.y, r: e.r, why: e.s });
+        break;
+      case 'heard':
+        heard.push({ t: e.t, p: e.p, x: e.x, y: e.y, sx: e.sx, sy: e.sy, r: e.r });
+        if (!rings.some((g) => g.why === 'heard' && Math.abs(g.x - e.sx) < 0.01 && Math.abs(g.y - e.sy) < 0.01 && e.t - g.t < 1.5)) rings.push({ t: e.t, p: -1, x: e.sx, y: e.sy, r: e.r, why: 'heard' });
+        break;
       case 'aim': players[e.p].aims.push({ t: e.t, target: e.target }); break;
       case 'blind': players[e.p].blinds.push({ t0: e.t, t1: e.until }); break;
       case 'util': { const u: UtilTrack = { id: e.id, p: e.p, u: e.u, x: e.x, y: e.y, x2: e.x2, y2: e.y2, r: e.r, t0: e.t, t1: e.t + e.dur }; utils.push(u); open[e.id] = u; break; }
@@ -92,7 +120,21 @@ export function buildTimeline(map: CompiledMap, events: RoundEvent[], nPlayers =
   for (const u of utils) u.t1 = Math.min(u.t1, endT + 0.5);
   // death positions
   for (const p of players) if (p.deathT < Infinity) p.deathPos = posAt(p, p.deathT);
-  const tl: Timeline = { players, utils, kills, plantStarts, defuseStarts, plantT, plantNode, plantPos: plantNode >= 0 ? [N[plantNode].x, N[plantNode].y] : null, spikeDrops, carriers, endT, winner, reason, calls, segs: [], displayLen: 0 };
+  // a fake that pulled a rotation: the attackers' utility right after their fake call, then a defensive rotation
+  for (const f of calls.filter((c) => c.side === 'atk' && c.c === 'fake')) {
+    if (!calls.some((c) => c.side === 'def' && c.t > f.t && c.t - f.t < 10 && c.site === f.site)) continue;
+    for (const snd of sounds) if (snd.s === 'util' && snd.p < 5 && snd.t >= f.t - 0.01 && snd.t - f.t < 1.5) rings.push({ t: snd.t, p: snd.p, x: snd.x, y: snd.y, r: snd.r, why: 'fake' });
+  }
+  rings.sort((a, b) => a.t - b.t);
+  const tl: Timeline = { players, utils, kills, plantStarts, defuseStarts, plantT, plantNode, plantPos: plantNode >= 0 ? [N[plantNode].x, N[plantNode].y] : null, spikeDrops, carriers, endT, winner, reason, calls, sounds, heard, rings, blindKills: [], map, segs: [], displayLen: 0 };
+  // kills that began outside the victim's view: the killer's last aim at the victim before the kill
+  for (const k of kills) {
+    if (k.util) continue;
+    const a = [...players[k.p].aims].reverse().find((x) => x.target === k.v && x.t <= k.t);
+    if (!a) continue;
+    const kp = posAt(players[k.p], a.t);
+    if (!inViewAt(tl, k.v, kp[0], kp[1], a.t - 1e-4)) tl.blindKills.push({ t: k.t, p: k.p, v: k.v, aimT: a.t });
+  }
   buildCompression(tl);
   return tl;
 }
@@ -163,6 +205,66 @@ export function facingAt(tl: Timeline, i: number, t: number): number {
 }
 
 export function aliveAt(tl: Timeline, i: number, t: number): boolean { return t < tl.players[i].deathT; }
+
+/** What a player can see at t: the facing, and a glance if one is on. Same test as the sim (round.ts VIS). */
+export function viewAt(tl: Timeline, i: number, t: number): { face: number; check: number | null } {
+  const p = tl.players[i];
+  // the latest glance that has started; an end marker (u at its own time) closes it
+  let last: { t: number; ang: number; u: number } | null = null;
+  for (const c of p.checks) if (c.t <= t) last = c;
+  const check = last && t <= last.u + 1e-5 ? last.ang : null;   // the log nudges same-tick events by a microsecond
+  return { face: facingAt(tl, i, t), check };
+}
+export function inViewAt(tl: Timeline, i: number, x: number, y: number, t: number): boolean {
+  const me = posAt(tl.players[i], t);
+  const dir = Math.atan2(y - me[1], x - me[0]);
+  const v = viewAt(tl, i, t);
+  const d = Math.min(angGap(v.face, dir), v.check === null ? 9 : angGap(v.check, dir));
+  return d <= VIS.peri + 0.02;
+}
+function angGap(a: number, b: number): number { let d = Math.abs(a - b) % (Math.PI * 2); if (d > Math.PI) d = Math.PI * 2 - d; return d; }
+/** The node a player stands on (or the nearer end of the edge they are walking). */
+export function nodeAt(tl: Timeline, i: number, t: number): number {
+  const p = tl.players[i];
+  let node = p.spawnNode;
+  const [x, y] = posAt(p, t);
+  for (const leg of p.legs) {
+    if (t < leg.t0) break;
+    if (t <= leg.t1) { let best = leg.nodes[0], bd = Infinity; for (const n of leg.nodes) { const d = Math.hypot(tl.map.nodes[n].x - x, tl.map.nodes[n].y - y); if (d < bd) { bd = d; best = n; } } return best; }
+    node = leg.nodes[leg.nodes.length - 1];
+  }
+  return node;
+}
+/** Team view: does side `mine` see enemy j at t (a teammate alive, a clear line, j in that teammate's view)? */
+export function teamSees(tl: Timeline, mine: 'atk' | 'def', j: number, t: number): boolean {
+  if (!aliveAt(tl, j, t)) return false;
+  const n = tl.map.nodes.length, nj = nodeAt(tl, j, t);
+  const [jx, jy] = posAt(tl.players[j], t);
+  for (let i = mine === 'atk' ? 0 : 5, e = i + 5; i < e; i++) {
+    if (!aliveAt(tl, i, t)) continue;
+    if (!tl.map.sight[nodeAt(tl, i, t) * n + nj]) continue;
+    if (inViewAt(tl, i, jx, jy, t)) return true;
+  }
+  return false;
+}
+/** Team view: where side `mine` last saw enemy j (up to 8 seconds back), or null. */
+export function lastSeen(tl: Timeline, mine: 'atk' | 'def', j: number, t: number): [number, number] | null {
+  for (let back = 0.25; back <= 8; back += 0.25) {
+    const tt = t - back;
+    if (tt < 0) break;
+    if (teamSees(tl, mine, j, tt)) return posAt(tl.players[j], tt);
+  }
+  return null;
+}
+/** Team view: could anyone on side `mine` hear this sound? */
+export function teamHears(tl: Timeline, mine: 'atk' | 'def', s: { t: number; x: number; y: number; r: number }): boolean {
+  for (let i = mine === 'atk' ? 0 : 5, e = i + 5; i < e; i++) {
+    if (!aliveAt(tl, i, s.t)) continue;
+    const [x, y] = posAt(tl.players[i], s.t);
+    if (Math.hypot(x - s.x, y - s.y) <= s.r) return true;
+  }
+  return false;
+}
 export function aliveCount(tl: Timeline, side: 'atk' | 'def', t: number): number {
   let c = 0; const lo = side === 'atk' ? 0 : 5;
   for (let i = lo; i < lo + 5; i++) if (aliveAt(tl, i, t)) c++;

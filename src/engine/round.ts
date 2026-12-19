@@ -362,6 +362,7 @@ export class RoundSim {
     // running is loud, walking is silent
     let loud = false;
     if (SND.on && p.speed > WALK_SPEED * 1.2 && t0 - p.lastNoise >= SND.every) { p.lastNoise = t0; loud = true; this.noise(p, p.speed > RUN_SPEED * 1.5 ? 'dash' : 'run', a.x, a.y, t0, false, true); }
+    this.endGlance(p, t0);
     p.moving = true; p.from = p.node; p.to = nx; p.t0 = t0; p.t1 = t0 + len / p.speed; p.dash = p.speed > RUN_SPEED * 1.5;
     p.face = Math.atan2(b.y - a.y, b.x - a.x);
     this.dirty = true;
@@ -447,8 +448,15 @@ export class RoundSim {
       });
     }
   }
+  /** Turning or moving on ends a glance; the log gets an end marker so the viewer stops drawing it at once. */
+  endGlance(p: P, t = this.t) {
+    if (p.checkUntil < t) return;
+    p.checkUntil = -1;
+    if (this.log) this.emit({ t, k: 'face', p: p.i, ang: p.checkDir, why: 'check', u: t });
+  }
   setFace(p: P, ang: number, why?: 'check' | 'sound' | 'shot' | 'flank' | 'back' | 'call') {
     ang = Math.round(ang * 100) / 100;
+    this.endGlance(p);
     p.face = ang;
     this.dirty = true;
     this.emit({ t: this.t, k: 'face', p: p.i, ang, why });
@@ -471,10 +479,11 @@ export class RoundSim {
     const sense = this.stat(p, 'sense');
     const held = cands.filter((c) => this.ps.some((q) => q.alive && q.side !== p.side && !q.moving && q.node === c));
     const pick = held.length && this.rng.chance(0.2 + sense / 140) ? held[0] : this.rng.pick(cands);
-    p.checkDir = this.dirTo(p.node, pick);
+    const cd = this.dirTo(p.node, pick);
+    if (angDiff(cd, p.face) <= VIS.clear) return;   // already in the clear cone: no glance needed
+    p.checkDir = Math.round(cd * 100) / 100;
     p.checkUntil = t + VIS.checkT * (0.6 + sense / 100);
-    // logged only when it looks outside the way they are moving (otherwise the cone already covers it)
-    if (this.log && angDiff(p.checkDir, p.face) > VIS.clear) this.emit({ t, k: 'face', p: p.i, ang: Math.round(p.checkDir * 100) / 100, why: 'check', u: Math.round(p.checkUntil * 1000) / 1000 });
+    if (this.log) this.emit({ t, k: 'face', p: p.i, ang: p.checkDir, why: 'check', u: Math.round(p.checkUntil * 1000) / 1000 });
   }
 
   // ------------------------------------------------------------------ perception: sound
@@ -553,7 +562,7 @@ export class RoundSim {
       if (!site) continue;
       const doors = [...this.tac.doors[site], ...this.tac.ctDoors[site]].filter((d) => d !== p.watch && d !== p.node && this.m.sight[p.node * this.n + d] && angDiff(p.face, this.dirTo(p.node, d)) > VIS.clear);
       if (!doors.length) continue;
-      p.checkDir = this.dirTo(p.node, this.rng.pick(doors));
+      p.checkDir = Math.round(this.dirTo(p.node, this.rng.pick(doors)) * 100) / 100;
       p.checkUntil = this.t + 1.2;
       if (this.log) this.emit({ t: this.t, k: 'face', p: p.i, ang: Math.round(p.checkDir * 100) / 100, why: 'check', u: Math.round(p.checkUntil * 1000) / 1000 });
     }
@@ -907,7 +916,7 @@ export class RoundSim {
       }
       const dur = (1.4 + this.rng.range(0, 0.5)) * pot * (1 - d / (radius * 2.2));
       q.blindUntil = Math.max(q.blindUntil, this.t + dur);
-      if (q.side !== p.side) { q.watch = -1; q.face += Math.PI * (0.5 + this.rng.next() * 0.5); }
+      if (q.side !== p.side) { q.watch = -1; this.setFace(q, q.face + Math.PI * (0.5 + this.rng.next() * 0.5)); }   // a flashed player turns away
       this.dirty = true;
       q.flashedBy = p.i; q.flashedUntil = this.t + dur;
       if (q.target >= 0) { q.fireAt += dur; }

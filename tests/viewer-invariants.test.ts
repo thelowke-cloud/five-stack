@@ -3,7 +3,7 @@ import { MAP_IDS, getMap } from '../src/engine/maps/maps';
 import { simulateRound } from '../src/engine/round';
 import { quickTeam } from '../src/engine/dev';
 import { Rng } from '../src/engine/rng';
-import { buildTimeline, posAt, legPeakSpeed, aliveCount } from '../src/viewer/timeline';
+import { buildTimeline, posAt, legPeakSpeed, aliveCount, inViewAt, facingAt, teamSees, nodeAt } from '../src/viewer/timeline';
 import { walkableAt } from '../src/engine/maps/geometry';
 import { MAX_SPEED } from '../src/engine/events';
 
@@ -22,7 +22,7 @@ function segSeg(ax: number, ay: number, bx: number, by: number, cx: number, cy: 
 
 describe('viewer invariants', () => {
   for (const id of MAP_IDS) {
-    it(`${id}: ${ROUNDS} rounds obey movement, sight and ordering invariants`, () => {
+    it(`${id}: ${ROUNDS} rounds obey movement, sight, ordering and perception invariants`, () => {
       const m = getMap(id);
       const n = m.nodes.length;
       const rng = new Rng(`inv:${id}`);
@@ -76,6 +76,38 @@ describe('viewer invariants', () => {
             if (u.u === 'wall' && segSeg(a[0], a[1], b[0], b[1], u.x, u.y, u.x2!, u.y2!)) fail(`r${r} kill through wall`);
           }
           if (tl.players[k.p].blinds.some((bl) => k.t > bl.t0 && k.t < bl.t1 - 1e-6)) fail(`r${r} blind kill`);
+        }
+        // perception: nobody starts shooting at an enemy outside their view without first turning
+        for (const e of ev) {
+          if (e.k !== 'aim') continue;
+          const q = posAt(tl.players[e.target], e.t);
+          if (!inViewAt(tl, e.p, q[0], q[1], e.t - 5e-7)) fail(`r${r} p${e.p} aimed at p${e.target} outside their view at ${e.t.toFixed(2)}`);
+        }
+        // nobody reacts to a sound they were outside the radius of
+        for (const h of tl.heard) {
+          const [x, y] = posAt(tl.players[h.p], h.t);
+          if (Math.hypot(x - h.sx, y - h.sy) > h.r + 0.6) fail(`r${r} p${h.p} heard a sound ${Math.hypot(x - h.sx, y - h.sy).toFixed(1)} away (radius ${h.r})`);
+        }
+        // every cone and ring the viewer draws comes from the log: facings match the face events, rings match sounds
+        for (const e of ev) {
+          if (e.k !== 'face' || e.why === 'check') continue;
+          const moving = tl.players[e.p].legs.some((l) => e.t > l.t0 + 1e-6 && e.t < l.t1 - 1e-6);
+          if (moving || e.t >= tl.players[e.p].deathT) continue;
+          const later = ev.some((x) => (x.k === 'face' || x.k === 'aim' || x.k === 'move') && x.p === e.p && x.t > e.t && x.t <= e.t + 0.011 && x !== e);
+          if (later) continue;
+          const f = facingAt(tl, e.p, e.t + 0.01);
+          if (Math.abs(Math.atan2(Math.sin(f - e.ang), Math.cos(f - e.ang))) > 0.02) fail(`r${r} p${e.p} cone ${f.toFixed(2)} vs sim ${e.ang}`);
+        }
+        for (const rg of tl.rings) {
+          const src = rg.why === 'heard' ? tl.heard.find((h) => h.sx === rg.x && h.sy === rg.y) : tl.sounds.find((s0) => s0.x === rg.x && s0.y === rg.y && Math.abs(s0.t - rg.t) < 1e-6);
+          if (!src) fail(`r${r} ring with no sound in the log`);
+        }
+        // team view never shows an enemy the team has not seen, nor a ring nobody could hear
+        for (let t = 0.5; t < tl.endT; t += 1.5) for (const mine of ['atk', 'def'] as const) for (let j = mine === 'atk' ? 5 : 0, e2 = j + 5; j < e2; j++) {
+          if (!teamSees(tl, mine, j, t)) continue;
+          const [jx, jy] = posAt(tl.players[j], t);
+          const seer = [0, 1, 2, 3, 4].map((k) => (mine === 'atk' ? k : k + 5)).find((i) => t < tl.players[i].deathT && m.sight[nodeAt(tl, i, t) * n + nodeAt(tl, j, t)] && inViewAt(tl, i, jx, jy, t));
+          if (seer === undefined) fail(`r${r} team view shows p${j} at ${t} with nobody seeing`);
         }
         // alive count on screen matches the sim
         const aAlive = aliveCount(tl, 'atk', tl.endT + 1), dAlive = aliveCount(tl, 'def', tl.endT + 1);

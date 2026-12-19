@@ -355,3 +355,21 @@ Decisions made without being able to ask. Newest at the bottom of each section.
   source, glances are logged only when they look outside the movement cone. Stored matches grew; the save keeps
   full logs for the last 4 matches (was 5) and the budget is 2.8 MB for stored matches, 4 MB for the save.
 - **Movement** is one new plan choice (team pace, run, mixed, quiet), unlocked on the track at 25 points.
+
+### Part 5: viewer
+- **Cones** are drawn from the timeline's `viewAt`, which uses the same facing, glance and half-angles as the sim
+  (`VIS`). The setting offers off, on tap (default), mine and all. Tapping a dot opens once "Vision cones" is on the
+  track. A cone also flashes by itself, in coral, for a kill that began outside the victim's view.
+- **Glances end in the log.** A glance is only set when it looks outside the clear cone (so every glance is
+  logged), and turning or moving on ends it with an end marker. The viewer takes the latest glance that has started.
+  Without this the sim could use an unlogged glance and the invariant test caught it.
+- **Rings** by default only for sounds that changed something: a sound an enemy turned to (from the heard events,
+  which carry the real source), a fake whose utility was followed by a rotation to that site, the plant and the
+  defuse. The "All" setting draws every sound, footsteps included.
+- **Noticed markers**: a small tick over a player who turned to a sound or a call, coral when caught from behind.
+- **Team view** (on the track at 44 points): enemies show only while a teammate has a clear line and them in view;
+  a faded ghost marks where they were last seen (up to 8 seconds back); rings show only if a teammate was in range.
+  It works in live matches and replays; the switch is the eye button in the speed row.
+- **Invariants added** (2,000 rounds a map in the slow suite): no aim at an enemy outside the shooter's view; no
+  hearing outside a sound's radius; every drawn facing matches the sim's face events and every ring has its sound
+  in the log; the team view never shows an enemy nobody on the team sees.

@@ -1,8 +1,9 @@
 // Canvas renderer for the top-down round viewer. Draws only what the timeline says.
 import type { CompiledMap } from '../engine/maps/geometry';
 import {
-  type Timeline, posAt, facingAt, aliveAt, simToDisplay, spikeAt,
+  type Timeline, posAt, facingAt, aliveAt, simToDisplay, spikeAt, viewAt, teamSees, teamHears, lastSeen,
 } from './timeline';
+import { VIS } from '../engine/round';
 import { PLANT_TIME, DEFUSE_TIME } from '../engine/events';
 
 export const COLORS = {
@@ -17,7 +18,13 @@ export interface DrawOpts {
   roundNo?: number;
   showLabels?: boolean;
   dpr?: number;
+  cones?: 'off' | 'tap' | 'mine' | 'all';   // tap (default): only the tapped player's cone
+  selected?: number;                        // the tapped player, -1 none
+  view?: 'caster' | 'team';                 // team: only what your team knows
+  rings?: 'changed' | 'all';                // all: every sound, footsteps included
 }
+/** What the team view drew at t (for the invariant test): enemies shown live, and ghosts. */
+export interface TeamDrawn { live: number[]; ghosts: number[] }
 
 export class MapRenderer {
   ctx: CanvasRenderingContext2D;
@@ -120,6 +127,32 @@ export class MapRenderer {
       }
     }
 
+    // cones: the tapped player, mine or all by setting; and on its own when a kill came from outside the victim's view
+    const cm = o.cones ?? 'tap';
+    for (let i = 0; i < tl.players.length; i++) {
+      if (!aliveAt(tl, i, t)) continue;
+      const show = cm === 'all' || (cm === 'mine' && mineIdx(i)) || (cm !== 'off' && o.selected === i);
+      if (show && (o.view !== 'team' || mineIdx(i))) this.cone(tl, i, t, mineIdx(i) ? '200,242,80' : '255,122,102', 1);
+    }
+    if (cm !== 'off') for (const bk of tl.blindKills) {
+      if (t < bk.aimT - 0.05 || t > bk.t + 0.6) continue;
+      if (o.view === 'team' && !mineIdx(bk.v)) continue;
+      const a = t > bk.t ? 1 - (t - bk.t) / 0.6 : 1;
+      this.cone(tl, bk.v, Math.min(t, bk.t - 1e-3), '255,122,102', a * 1.6);
+    }
+    // sound rings: by default only the ones that changed something
+    const ringsHere = o.rings === 'all' ? tl.sounds.map((x) => ({ ...x, why: x.s })) : tl.rings;
+    for (const rg of ringsHere) {
+      const age = t - rg.t;
+      if (age < 0 || age > 1.1) continue;
+      if (o.view === 'team' && !teamHears(tl, o.mine, rg)) continue;
+      const k = Math.min(1, age / 0.7);
+      const src = (rg as { p: number }).p;
+      g.strokeStyle = src < 0 ? `rgba(241,243,245,${0.5 * (1 - age / 1.1)})` : mineIdx(src) ? `rgba(200,242,80,${0.5 * (1 - age / 1.1)})` : `rgba(255,122,102,${0.5 * (1 - age / 1.1)})`;
+      g.lineWidth = 1.2;
+      g.beginPath(); g.arc(this.X(rg.x), this.Y(rg.y), rg.r * s * k, 0, Math.PI * 2); g.stroke();
+    }
+
     // kill sight lines (fade over ~0.7 display seconds)
     for (const k of tl.kills) {
       if (k.t > t || k.util) continue;
@@ -157,9 +190,19 @@ export class MapRenderer {
 
     // living dots
     const dots: { x: number; y: number; i: number }[] = [];
+    const team: TeamDrawn = { live: [], ghosts: [] };
     for (let i = 0; i < tl.players.length; i++) {
       if (!aliveAt(tl, i, t)) continue;
       const p = tl.players[i];
+      if (o.view === 'team' && !mineIdx(i)) {
+        if (!teamSees(tl, o.mine, i, t)) {
+          // a faded ghost where your team last saw them (up to 8 seconds back)
+          const last = lastSeen(tl, o.mine, i, t);
+          if (last) { team.ghosts.push(i); g.globalAlpha = 0.28; g.fillStyle = col(i); g.beginPath(); g.arc(this.X(last[0]), this.Y(last[1]), R * 0.9, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
+          continue;
+        }
+        team.live.push(i);
+      }
       const [px, py] = posAt(p, t);
       const x = this.X(px), y = this.Y(py);
       dots.push({ x, y, i });
@@ -174,11 +217,15 @@ export class MapRenderer {
       g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill();
       g.strokeStyle = COLORS.ground; g.lineWidth = 1; g.stroke();
       if (sp && sp.carrier === i) { g.fillStyle = COLORS.gold; g.beginPath(); g.arc(x, y, R * 0.42, 0, Math.PI * 2); g.fill(); }
+      // noticed: a small tick when a player turns to a sound or a call, or is caught from behind
+      const nt = p.notices.find((n) => t >= n.t && t - n.t < 0.9 && n.why !== 'flank');
+      if (nt) { g.strokeStyle = nt.why === 'shot' ? 'rgba(255,122,102,0.9)' : 'rgba(241,243,245,0.85)'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x, y - R - 7); g.lineTo(x, y - R - 3); g.stroke(); g.beginPath(); g.arc(x, y - R - 1.2, 0.9, 0, Math.PI * 2); g.stroke(); }
       // plant / defuse progress rings
       for (const ps of tl.plantStarts) if (ps.p === i && t >= ps.t0 && t <= ps.t1) this.ring(x, y, R + 3, (t - ps.t0) / PLANT_TIME, COLORS.gold);
       for (const ds of tl.defuseStarts) if (ds.p === i && t >= ds.t0 && t <= ds.t1) this.ring(x, y, R + 3, (t - ds.t0) / DEFUSE_TIME, col(i));
     }
 
+    this.lastTeam = team;
     // labels for my five, never on top of a dot or another label
     if (o.showLabels !== false) {
       g.font = `500 10px Inter, sans-serif`;
@@ -227,6 +274,18 @@ export class MapRenderer {
     }
   }
 
+  lastTeam: TeamDrawn = { live: [], ghosts: [] };
+  /** A player's view: the clear cone, the peripheral band, and a glance if one is on. */
+  cone(tl: Timeline, i: number, t: number, rgb: string, a: number) {
+    const g = this.ctx; const s = this.scale;
+    const [px, py] = posAt(tl.players[i], t);
+    const v = viewAt(tl, i, t);
+    const len = 16 * s, x = this.X(px), y = this.Y(py);
+    const wedge = (ang: number, half: number, alpha: number) => { g.fillStyle = `rgba(${rgb},${alpha})`; g.beginPath(); g.moveTo(x, y); g.arc(x, y, len, ang - half, ang + half); g.closePath(); g.fill(); };
+    wedge(v.face, VIS.peri, 0.05 * a);
+    wedge(v.face, VIS.clear, 0.12 * a);
+    if (v.check !== null) { g.strokeStyle = `rgba(${rgb},${0.35 * a})`; g.setLineDash([3, 3]); g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.arc(x, y, len * 0.8, v.check - VIS.peri, v.check + VIS.peri); g.closePath(); g.stroke(); g.setLineDash([]); }
+  }
   ring(x: number, y: number, r: number, f: number, color: string) {
     const g = this.ctx;
     g.strokeStyle = 'rgba(241,243,245,0.18)'; g.lineWidth = 2;

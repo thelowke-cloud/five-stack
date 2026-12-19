@@ -66,7 +66,10 @@ const settingsView: Screen = {
   render() {
     const s = settings();
     const row = (k: keyof typeof s, name: string, sub: string) => `<div class="kv toggle-row"><span>${esc(name)}<div class="dim" style="font-size:12px">${esc(sub)}</div></span><button class="btn small ${s[k] ? 'on' : ''}" data-act="toggleSetting" data-arg="${k}" data-testid="set-${k}" role="switch" aria-checked="${s[k]}">${s[k] ? 'On' : 'Off'}</button></div>`;
-    return `${pageHead('Settings')}<div class="panel">${row('haptics', 'Haptics', 'A short tick on taps, a stronger one on rewards')}${row('sound', 'Sounds', 'Quiet interface sounds')}${row('reduceMotion', 'Reduce motion', 'No slides, counts or bursts')}${row('clutchCards', 'Clutch cards', 'Off: your plan\u2019s risk decides clutches for you')}</div>`;
+    return `${pageHead('Settings')}<div class="panel">${row('haptics', 'Haptics', 'A short tick on taps, a stronger one on rewards')}${row('sound', 'Sounds', 'Quiet interface sounds')}${row('reduceMotion', 'Reduce motion', 'No slides, counts or bursts')}${row('clutchCards', 'Clutch cards', 'Off: your plan\u2019s risk decides clutches for you')}</div>
+      <div class="panel"><h2><span>Viewer</span></h2>
+        <div class="kv toggle-row"><span>Vision cones<div class="dim" style="font-size:12px">When to draw where players look</div></span><span class="seg small-seg">${(['off', 'tap', 'mine', 'all'] as const).map((v) => `<button class="${s.cones === v ? 'on' : ''}" data-act="setChoice" data-arg="cones|${v}" data-testid="set-cones-${v}">${({ off: 'Off', tap: 'On tap', mine: 'Mine', all: 'All' } as const)[v]}</button>`).join('')}</span></div>
+        <div class="kv toggle-row"><span>Sound rings<div class="dim" style="font-size:12px">Only the ones that changed something, or every sound</div></span><span class="seg small-seg">${(['changed', 'all'] as const).map((v) => `<button class="${s.rings === v ? 'on' : ''}" data-act="setChoice" data-arg="rings|${v}">${v === 'changed' ? 'Telling' : 'All'}</button>`).join('')}</span></div></div>`;
   },
 };
 
@@ -293,6 +296,7 @@ export const actions: Screen['actions'] = {
     (app as App & { pendingHandle?: string }).pendingHandle = v;
     await app.newGame(v);
   },
+  setChoice: (app, arg) => { const [k, v] = arg.split('|'); setSetting(k as 'cones', v as never); app.render(); },
   toggleSetting: (app, k) => { const s = settings(); setSetting(k as 'haptics', !s[k as 'haptics']); feedback('confirm'); app.render(); },
 };
 
