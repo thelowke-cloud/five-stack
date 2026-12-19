@@ -20,6 +20,9 @@ test('world rankings, stats hub, awards, records, replays, head to head', async 
   await expect(page.locator('.rank-row.you')).toHaveCount(1);
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `screenshots/${dir}/r3-rankings.png`, fullPage: true });
+  await page.click('[data-testid="rank-players"]');
+  await expect(page.locator('[data-testid="player-rankings"] .rank-row').first()).toBeVisible();
+  await expect(page.locator('[data-testid="player-rankings"] .rank-row.you').first()).toBeVisible();
   await openFromMenu(page, 'm-compete');
   await tap(page, '[data-testid="h-stats"]');
   await expect(page.locator('[data-testid="stats-maps"]')).toBeVisible();

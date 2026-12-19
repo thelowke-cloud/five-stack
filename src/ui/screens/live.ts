@@ -76,7 +76,7 @@ function start(app: App, arg: string) {
   const facts = { firstKills: {}, pistolLosses: {}, streak: [0, 0] as [number, number] };
   if (kind === 'pin') {
     // a pinned round from the archive: it carries its own log
-    const pin = histOf(w).pins.find((p) => p.id === arg.slice(4));
+    const hh = histOf(w); const pin = [...hh.pins, ...(hh.auto ?? [])].find((p) => p.id === arg.slice(4));
     if (!pin) return;
     const res = { winner: 0, maps: [{ map: pin.map, pickedBy: null, score: pin.round.score, winner: pin.round.winner, rounds: [pin.round], lines: [], keyRounds: [], comps: [[], []], firstAtk: pin.round.atkTeam }], mapScore: [0, 0], veto: [], mvp: '', lines: [] } as unknown as MatchResult;
     L = { mode: 'round', detailId: arg, res, mapIdx: 0, roundIdx: 0, player: null, speed: 1, calls: new Map(), caps: [], facts, pace: 0, timeoutsLeft: 0, oppTag: pin.vs === 'Ranked' ? 'ENEMY' : w.orgs[Object.keys(w.orgs).find((id) => w.orgs[id].name === pin.vs) ?? '']?.tag ?? 'THEM', myTag: 'YOU', myName: '', oppName: pin.vs, ending: 0, only: 0, clutchUsed: [], clutchDone: new Set() };

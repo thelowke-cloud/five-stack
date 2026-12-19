@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createWorld, advance, playMatchRec } from '../src/engine/game';
 import { formTeam } from '../src/engine/solo';
-import { histOf, rankings, statsHub, pinRound, onMatchPlayed, HIST_CAP } from '../src/engine/history';
+import { histOf, rankings, playerRankings, statsHub, pinRound, onMatchPlayed, HIST_CAP, AUTO_CAP } from '../src/engine/history';
 import { HOUR } from '../src/engine/clock';
 import { PACING } from '../src/engine/pacing';
 import type { World } from '../src/engine/world';
@@ -28,9 +28,23 @@ describe('history, rankings, awards, records', () => {
     expect(r.some((x) => x.prev !== null && x.prev !== x.place)).toBe(true);
     expect(r.find((x) => x.you)).toBeTruthy();
   });
+  it('player rankings: rated players in order, with last week\'s place, your players marked', () => {
+    const p = playerRankings(w);
+    expect(p.length).toBeGreaterThan(100);
+    for (let i = 1; i < p.length; i++) expect(p[i - 1].pts).toBeGreaterThanOrEqual(p[i].pts);
+    expect(p.filter((x) => x.prev !== null).length).toBeGreaterThan(p.length * 0.5);
+    expect(p.some((x) => x.mine)).toBe(true);
+  });
+  it('finals and milestones are stored by themselves, inside their cap', () => {
+    const auto = h.auto ?? [];
+    expect(auto.length).toBeGreaterThan(0);
+    expect(auto.length).toBeLessThanOrEqual(AUTO_CAP);
+    expect(auto.every((x) => /^(Final|First match|Semi-final won):/.test(x.label))).toBe(true);
+    expect(JSON.stringify(auto).length).toBeLessThan(AUTO_CAP * 40 * 1024);
+  });
   it('season awards after a season ends; the stats hub reads your maps', () => {
     expect(w.week).toBeGreaterThanOrEqual(PACING.weeksPerSeason);
-    expect(h.awards.filter((a) => a.season === 1).map((a) => a.key)).toEqual(expect.arrayContaining(['team', 'player', 'top']));
+    expect(h.awards.filter((a) => a.season === 1).map((a) => a.key)).toEqual(expect.arrayContaining(['team', 'player', 'top', 'caller']));
     const s = statsHub(w);
     expect(s.maps).toBeGreaterThan(10);
     expect(Object.keys(s.byMap).length).toBeGreaterThanOrEqual(3);
@@ -50,7 +64,7 @@ describe('history, rankings, awards, records', () => {
     expect(w.feed.some((f) => f.key === 'recordBroken')).toBe(true);
   });
   it('retention: history stays inside its budget, pins are capped by the slots', async () => {
-    const noPins = JSON.stringify({ ...h, pins: [] }).length;
+    const noPins = JSON.stringify({ ...h, pins: [], auto: [] }).length;
     expect(noPins).toBeLessThan(80 * 1024);
     expect(h.maps.length).toBeLessThanOrEqual(HIST_CAP.maps);
     const d = Object.entries(w.details).find(([, x]) => x.maps[0]?.rounds.some((r) => r.events));

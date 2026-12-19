@@ -37,7 +37,11 @@ export interface History {
   pins: Pin[];
   former: Record<string, number>;          // player id -> week they left your team
   h2h: Record<string, [number, number]>;   // opponent org -> [your wins, their wins]
+  prank?: { week: number; now: Record<string, number>; prev: Record<string, number> };  // player ranking places
+  auto?: Pin[];                            // finals and milestone matches, stored on their own (AUTO_CAP rounds)
 }
+/** Finals and milestones keep their key rounds on their own, without using pin slots. */
+export const AUTO_CAP = 12;
 
 export function histOf(w: World): History {
   w.hist ??= { elo: {}, rank: { week: -1, now: {}, prev: {} }, maps: [], heat: {}, snaps: [], awards: [], records: {}, recordsLog: [], streak: {}, seasonWins: {}, pins: [], former: {}, h2h: {} };
@@ -111,6 +115,19 @@ export function rankings(w: World): { id: string; name: string; tag: string; col
   return sorted.map((id, i) => { const o = w.orgs[id]; return { id, name: o.name, tag: o.tag, color: o.color, tier: o.partner ? 'partner' : o.tier, pts: Math.round(h.elo[id]), place: i + 1, prev: h.rank.prev[id] ?? null, you: !!o.isUser }; });
 }
 
+/** The player ranking: recent match ratings, weighted by the strength of the team they play for (a 1.2 in
+ *  Open is not a 1.2 on the circuit). Players need 5 rated matches. */
+export function playerRankings(w: World): { id: string; handle: string; org: string; color: string; pts: number; place: number; prev: number | null; you: boolean; mine: boolean }[] {
+  const h = histOf(w);
+  const ps = Object.values(w.players).filter((p) => !p.retired && p.contract && p.formHistory.length >= 5);
+  const scored = ps.map((p) => {
+    const form = p.formHistory.reduce((a, x) => a + x, 0) / p.formHistory.length;
+    const team = eloOf(w, p.contract!.orgId);
+    return { p, pts: Math.round(team * 0.7 + form * 450 + overall(p.stats) * 2) };
+  }).sort((a, b) => b.pts - a.pts);
+  return scored.map((x, i) => { const o = w.orgs[x.p.contract!.orgId]; return { id: x.p.id, handle: x.p.handle, org: o?.tag ?? '', color: o?.color ?? '#A3ACB8', pts: x.pts, place: i + 1, prev: h.prank?.prev[x.p.id] ?? null, you: !!x.p.isUser, mine: !!o?.isUser }; });
+}
+
 // ------------------------------------------------------------------------------- your maps
 export function onUserDetail(w: World, d: MatchResult, oppId: string) {
   const h = histOf(w);
@@ -155,6 +172,8 @@ export function weeklyHistory(w: World) {
   // rankings: keep this week's and last week's places
   const r = rankings(w);
   h.rank = { week: w.week, prev: h.rank.now, now: Object.fromEntries(r.map((x) => [x.id, x.place])) };
+  const pr = playerRankings(w).slice(0, 400);
+  h.prank = { week: w.week, prev: h.prank?.now ?? {}, now: Object.fromEntries(pr.map((x) => [x.id, x.place])) };
   // your five's stats, for the radar over time
   const o = w.userOrgId ? w.orgs[w.userOrgId] : null;
   if (o) {
@@ -187,6 +206,11 @@ function seasonAwards(w: World, season: number) {
   if (rookie) add('rookie', 'Rookie of the season', rookie.handle, rookie.id, `${formOf(rookie).toFixed(2)} form at ${Math.floor(ageOf(rookie, w.week))}`, !!rookie.isUser || w.orgs[rookie.contract!.orgId]?.isUser === true, w.orgs[rookie.contract!.orgId]?.name);
   const top = r[0];
   if (top) add('top', 'World number one', top.name, top.id, `${top.pts} points`, top.you);
+  // best shot-caller: the caller whose team won the most this season, weighed by how well they call
+  const callers = Object.entries(h.seasonWins).map(([oid, wins]) => ({ o: w.orgs[oid], wins })).filter((x) => x.o?.igl && w.players[x.o.igl])
+    .map((x) => { const p = w.players[x.o.igl!]; return { x, p, score: x.wins * (0.5 + (p.stats.comms + p.stats.sense) / 200) }; }).sort((a, b) => b.score - a.score);
+  const igl = callers[0];
+  if (igl) add('caller', 'Best shot-caller', igl.p.handle, igl.p.id, `${igl.x.wins} wins calling for ${igl.x.o.name}`, !!igl.p.isUser || !!igl.x.o.isUser, igl.x.o.name);
   if (h.awards.length > HIST_CAP.awards * 4) h.awards.splice(0, h.awards.length - HIST_CAP.awards * 4);
   const mine = h.awards.filter((a) => a.season === season && a.you);
   w.feed.push({ id: w.feedSeq++, key: 'awards', at: w.now, week: w.week, slots: {}, important: true, text: mine.length ? `Season ${season} awards: ${mine.map((a) => a.title.toLowerCase()).join(', ')} for you.` : `Season ${season} awards are out. ${h.awards.find((a) => a.season === season && a.key === 'team')?.who ?? 'Someone'} are team of the season.` });
@@ -205,6 +229,19 @@ export function pinRound(w: World, detailId: string, mi: number, ri: number): Pi
   const pin: Pin = { id, label: `R${r.n} on ${d.maps[mi].map}`, map: d.maps[mi].map, at: d.at, round: JSON.parse(JSON.stringify(r)), vs };
   h.pins.push(pin);
   return pin;
+}
+/** Finals and milestone matches keep their key rounds in the archive on their own (oldest go first past AUTO_CAP). */
+export function autoArchive(w: World, detailId: string, why: string) {
+  const h = histOf(w); h.auto ??= [];
+  const d = w.details[detailId]; if (!d) return;
+  const vs = d.vs === 'ranked' ? 'Ranked' : w.orgs[d.vs]?.name ?? '?';
+  d.maps.forEach((mp, mi) => {
+    const ri = mp.keyRounds.find((k) => mp.rounds[k]?.events) ?? mp.rounds.findIndex((r) => r.events);
+    const r = mp.rounds[ri];
+    if (!r?.events || h.auto!.some((p) => p.id === `${detailId}:${mi}:${ri}`)) return;
+    h.auto!.push({ id: `${detailId}:${mi}:${ri}`, label: `${why}: R${r.n} on ${mp.map}`, map: mp.map, at: d.at, round: JSON.parse(JSON.stringify(r)), vs });
+  });
+  if (h.auto.length > AUTO_CAP) h.auto.splice(0, h.auto.length - AUTO_CAP);
 }
 export function unpin(w: World, id: string) { const h = histOf(w); h.pins = h.pins.filter((p) => p.id !== id); }
 

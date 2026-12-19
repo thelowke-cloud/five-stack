@@ -25,7 +25,7 @@ import { matchupEdge, styleQ, teamFit } from './style';
 import { payForResult, lessonFromLoss, checkMilestones, peakTier, timeline, rivalsIn, UNLOCKS } from './ladder';
 import { trialsWeek } from './trials';
 import { addTrack, TRACK_POINTS, newTrack, isOpen } from './unlocks';
-import { onMatchPlayed, onUserDetail, weeklyHistory, formerIn, FORMER_FORM } from './history';
+import { onMatchPlayed, onUserDetail, weeklyHistory, formerIn, FORMER_FORM, autoArchive } from './history';
 
 export const LADDER: TierKey[] = ['open', 'intermediate', 'advanced', 'elite', 'contender', 'invite'];
 /** Divisions from this index up promote both finalists. Round 3: every division (a flatter skill curve made
@@ -899,6 +899,12 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
     const pay = payForResult(w, m, won);
     const lessons = won ? [] : lessonFromLoss(w, m, maps, m.a === w.userOrgId);
     if (detail && m.detail && w.details[m.detail]) Object.assign(w.details[m.detail], { pay, lessons });
+    // finals and milestones go to the replay archive by themselves
+    if (user && m.detail && w.details[m.detail]) {
+      const firstEver = Object.values(w.matches).filter((x) => x.played && involvesUser(w, x)).length === 1;
+      const why = m.label === 'Grand final' ? 'Final' : firstEver ? 'First match' : (m.key && m.winner === w.userOrgId && /Semi/.test(m.label)) ? 'Semi-final won' : '';
+      if (why) autoArchive(w, m.detail, why);
+    }
     peakTier(w);
     if (won && rng.chance(0.18 + (c?.stage ?? 0) * 0.3)) dropSkin(w, 'win');
     const opp = won ? lo : wo;

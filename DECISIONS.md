@@ -292,3 +292,19 @@ Decisions made without being able to ask. Newest at the bottom of each section.
 - **Retention**: stored matches were 5.4 MB after 8 days, almost all round logs. Now the last 5 keep every log,
   the next 10 one key round a map, older ones the result screen's data only. A pre-existing bug surfaced: brackets
   of finished competitions pointed at pruned matches and broke the Compete page; the bracket now skips them.
+
+## Perception round (round 4 in the roadmap)
+
+### Part 0: left over from round 3
+- **The ranked page** is a summary line, a two-column grid of option tiles and a fixed bar. Tiles beat rows here:
+  eleven options as rows did not fit 360 x 640 under the bar, as tiles they do with room for one more. Attack and
+  defence site share one tile. Only unlocked options show, plus one dim tile for the next one to open.
+- **The first menu.** The list entry animation held its end frame (opacity 1), which made locked rows look open;
+  on a paused webview it would hold its start frame (opacity 0) instead: the "blank screen". The animation now only
+  sets its start frame during the delay, and a timer removes it either way. Open items come first, bright; locked
+  items after, dim, each with its condition.
+- **Player rankings** use the last 12 match ratings, weighed by the team's rating, plus a little for overall. Quick
+  bot matches produce ratings too, so every contracted player with five matches is ranked.
+- **Best shot-caller**: the caller of the team with the most wins in the season, weighed by their comms and sense.
+- **Finals and milestones** (a grand final, your first team match, a won playoff semi-final) keep one key round a
+  map in their own archive, capped at 12 rounds, so they never use pin slots.

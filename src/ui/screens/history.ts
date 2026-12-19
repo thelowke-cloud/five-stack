@@ -2,7 +2,7 @@
 // records book and the replay archive. Reached from Compete.
 import type { App, Screen } from '../app';
 import { esc, icon, mono, toast, off } from '../dom';
-import { rankings, statsHub, histOf, pinRound, unpin, HEAT_GRID } from '../../engine/history';
+import { rankings, playerRankings, statsHub, histOf, pinRound, unpin, HEAT_GRID } from '../../engine/history';
 import { tierLabel } from '../../engine/game';
 import { getMap, MAP_IDS } from '../../engine/maps/maps';
 import { STYLE_IDS, STYLE_NAME } from '../../engine/style';
@@ -26,15 +26,27 @@ export function historyLinks(app: App): string {
     : `<button class="btn small off" aria-disabled="true" data-why="${esc(lockReason(w, id))}" data-testid="h-${view}">${icon('lock', 'ic s')}${esc(name)}</button>`).join('')}</div></div>`;
 }
 
+let rankTab: 'teams' | 'players' = 'teams';
 const rankingsView: Screen = {
+  actions: { rankTab: (app, t) => { rankTab = t as 'teams' | 'players'; app.render(); } },
   render(app) {
     const lock = locked(app, 'rankings', 'World rankings'); if (lock) return lock;
-    const w = app.w!; const r = rankings(w);
+    const w = app.w!;
+    const tabs = `<div class="seg" style="margin:8px 0">${(['teams', 'players'] as const).map((t) => `<button class="${rankTab === t ? 'on' : ''}" data-act="rankTab" data-arg="${t}" data-testid="rank-${t}">${t === 'teams' ? 'Teams' : 'Players'}</button>`).join('')}</div>`;
+    const mvA = (x: { prev: number | null; place: number }) => x.prev === null ? '<span class="mv new">new</span>' : x.prev > x.place ? `<span class="mv up">▲${x.prev - x.place}</span>` : x.prev < x.place ? `<span class="mv down">▼${x.place - x.prev}</span>` : '<span class="mv same">–</span>';
+    if (rankTab === 'players') {
+      const pr = playerRankings(w);
+      const show = pr.slice(0, 30); for (const x of pr) if ((x.mine || x.you) && x.place > 30) show.push(x);
+      return `${pageHead('World rankings')}${tabs}
+        <div class="panel"><div class="dim" style="font-size:12px">Every player with five rated matches: recent ratings, weighed by the strength of their team. Your players are marked.</div></div>
+        <div class="panel"><div class="list" data-testid="player-rankings">${show.map((x) => `<div class="li rank-row${x.mine || x.you ? ' you' : ''}" data-act="open" data-arg="player|${x.id}"><span class="num rk">${x.place}</span>${mono(x.handle, x.color)}<div class="main"><div class="t">${esc(x.handle)}${x.you ? ' <span class="pill lime">you</span>' : ''}</div><div class="s">${esc(x.org)}</div></div><span class="num">${x.pts}</span>${mvA(x)}</div>`).join('')}</div></div>`;
+    }
+    const r = rankings(w);
     const mine = r.find((x) => x.you);
     const show = r.slice(0, 30);
     if (mine && mine.place > 30) show.push(mine);
     const arrow = (x: typeof r[number]) => x.prev === null ? '<span class="mv new">new</span>' : x.prev > x.place ? `<span class="mv up">▲${x.prev - x.place}</span>` : x.prev < x.place ? `<span class="mv down">▼${x.place - x.prev}</span>` : '<span class="mv same">–</span>';
-    return `${pageHead('World rankings')}
+    return `${pageHead('World rankings')}${tabs}
       <div class="panel"><div class="dim" style="font-size:12px">Every team, by a rating that moves with each result: more for big stages and for upsets. Arrows: places since last week.</div></div>
       <div class="panel"><div class="list" data-testid="rankings">${show.map((x) => `<div class="li rank-row${x.you ? ' you' : ''}" data-act="open" data-arg="opp|${x.id}" data-flip="rk:${x.id}"><span class="num rk">${x.place}</span>${mono(x.name, x.color)}<div class="main"><div class="t">${esc(x.name)}</div><div class="s">${esc(x.tier === 'partner' ? 'Partner' : tierLabel(x.tier))}</div></div><span class="num">${x.pts}</span>${arrow(x)}</div>`).join('')}</div></div>`;
   },
@@ -114,7 +126,8 @@ const replaysView: Screen = {
     const w = app.w!; const h = histOf(w);
     return `${pageHead('Replay archive')}
       <div class="panel"><div class="dim" style="font-size:12px">Pin a key round from any result screen. Pinned rounds are kept for good; ${h.pins.length} of ${pinSlots(w)} slots used.</div></div>
-      <div class="panel" data-testid="replays"><div class="list">${h.pins.slice().reverse().map((p) => `<div class="li"><div class="main"><div class="t">${esc(p.label)}</div><div class="s">${esc(p.vs)}</div></div><button class="btn small" data-act="open" data-arg="live|pin:${esc(p.id)}">${icon('play', 'ic s')}Play</button><button class="btn small ghost" data-act="unpin" data-arg="${esc(p.id)}" aria-label="unpin">${icon('x', 'ic s')}</button></div>`).join('') || '<div class="dim">No pinned rounds.</div>'}</div></div>`;
+      ${(h.auto ?? []).length ? `<div class="panel" data-testid="auto-replays"><h2><span>Finals and milestones</span><span class="dim">kept for you</span></h2><div class="list">${(h.auto ?? []).slice().reverse().map((p) => `<div class="li"><div class="main"><div class="t">${esc(p.label)}</div><div class="s">${esc(p.vs)}</div></div><button class="btn small" data-act="open" data-arg="live|pin:${esc(p.id)}">${icon('play', 'ic s')}Play</button></div>`).join('')}</div></div>` : ''}
+      <div class="panel" data-testid="replays"><h2><span>Pinned</span></h2><div class="list">${h.pins.slice().reverse().map((p) => `<div class="li"><div class="main"><div class="t">${esc(p.label)}</div><div class="s">${esc(p.vs)}</div></div><button class="btn small" data-act="open" data-arg="live|pin:${esc(p.id)}">${icon('play', 'ic s')}Play</button><button class="btn small ghost" data-act="unpin" data-arg="${esc(p.id)}" aria-label="unpin">${icon('x', 'ic s')}</button></div>`).join('') || '<div class="dim">No pinned rounds.</div>'}</div></div>`;
   },
   actions: {
     unpin: (app, id) => { unpin(app.w!, id); app.save(); app.render(); },
