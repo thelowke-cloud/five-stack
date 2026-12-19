@@ -148,8 +148,8 @@ export const ST = {
   sExec: 1.5, sHabit: 3, sSync: 0.7, sRepeat: 1.0, sExecT: [16, 28] as [number, number], sNoRead: 0.7,
   rDefault: 1.5, rFake: 3, rRead: 1.5, rSwitch: 1.2, rLurk: 0.6, rExecT: [24, 38] as [number, number], rUtilRead: 3, rFine: 0.5,
   // defence
-  tPeek: 0.3, tPeekHold: [20, 32] as [number, number], tVary: 1,
-  sStallDist: 7, sStallFar: 18, sLead: 4, sChain: 0, sStallReact: 0.5, sCall: 0, sClear: 1, sDur: 10, sRotSlow: 2, sBurn: 55, sBurnWait: 2.0,
+  tPeek: 0.3, tPeekHold: [28, 42] as [number, number], tVary: 1,
+  sStallDist: 7, sStallFar: 18, sLead: 4, sChain: 0, sStallReact: 0.5, sCall: 0, sClear: 1, sDur: 9, sRotSlow: 2, sBurn: 55, sBurnWait: 2.0,
   rStack: 2, rRotFast: -1.5, rMid: 1.0, rGroupDist: 32, rGroupMin: 2, rExecN: 3, rReset: 6, rExecCall: 0, rExecAlways: 0,
   // reads: pre-aiming spots the enemy has been met on before (needs repeats and round time)
   rKnow: 0.6, rKnowTurn: 0.4, rKnowMin: 2.5, rKnowT: [12, 26] as [number, number],
@@ -457,7 +457,7 @@ export class RoundSim {
       if (k >= ST.rKnowMin && ready > 0) { const f = Math.min(1, (k - ST.rKnowMin + 1) / 3) * (p.side === 'atk' ? this.qa : this.qd) * ready; turn *= 1 - ST.rKnowTurn * f; reaction -= T.revealReact * ST.rKnow * f; this.sc.knownSpot++; }
     }
     // holding an angle you were already watching
-    if (p.watch >= 0 && !p.moving && p.task === 'hold' && angDiff(p.face, dir) < 0.5) reaction -= T.holdBonus;
+    if (p.watch >= 0 && !p.moving && (p.task === 'hold' || p.task === 'peek') && angDiff(p.face, dir) < 0.5) reaction -= T.holdBonus;
     // moving into a fight: counter-strafe cost
     if (p.task === "retake") reaction += 0.03;
     const shoot = [0.58, 0.47, 0.36, 0.25][p.inp.loadout];

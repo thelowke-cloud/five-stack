@@ -8,7 +8,9 @@ import { createWorld, advance, playMatchRec, userOrg, tierIndex, involvesUser, n
 import { playRanked, startTraining, playPug, canFormTeam, formTeam, regenEnergy, attendTryout } from '../src/engine/solo';
 import { resolveCard } from '../src/engine/drama';
 import { overall, marketValue, rankName, ageOf } from '../src/engine/player';
-import { offerContract, askingWage, releaseFromUser, studyOpponent, setLineup } from '../src/engine/roster';
+import { offerContract, askingWage, releaseFromUser, setLineup } from '../src/engine/roster';
+import { playOf, sideStyle, userEstimate, unreviewed, reviewedRecs, usePrep, prepState, startersOf } from '../src/engine/playbook';
+import { estBlend, mainStyle, pure, setBlend, BEATEN_BY, STYLE_IDS, type StyleBlend } from '../src/engine/style';
 import { sendScout } from '../src/engine/scouting';
 import { REGIONS } from '../src/engine/names';
 import { retire } from '../src/engine/career';
@@ -109,6 +111,7 @@ function manage(w: World, policy: Policy, rng: Rng, now: number) {
   // lineup: best five by the policy's measure, tired players rest (deep rotates hardest)
   const order = roster().sort((a, b) => (b.isUser ? 1e6 : v(b) * 10 - b.fatigue * (policy === 'deep' ? 0.4 : 0.05)) - (a.isUser ? 1e6 : v(a) * 10 - a.fatigue * (policy === 'deep' ? 0.4 : 0.05)));
   setLineup(w, order.map((p) => p.id));
+  playbook(w, policy);
   const usable = w.stage === 'owner' ? w.scouts : w.scouts.slice(0, 1);
   for (const s of usable) if (!s.trip) sendScout(w, s.id, rng.pick(REGIONS).id, now);
   for (const pr of w.prospects.filter((x) => x.status === 'open')) {
@@ -116,6 +119,34 @@ function manage(w: World, policy: Policy, rng: Rng, now: number) {
     if (!p || p.contract || o.roster.length >= 8) continue;
     if ((pr.potHi >= 4 || v(p) > Math.min(...roster().map(v))) && wages() + pr.askWage <= budget) offerContract(w, p.id, pr.askWage);
   }
+}
+
+/** Style-aware play: each policy keeps a book that suits how it recruits, reviews the next opponent
+ *  and spends the rest of its prep slots practising or resting. Balanced and stars counter-pick when
+ *  a review shows the opponent clearly. */
+const POLICY_STYLE: Record<Policy, StyleBlend | 'fit'> = { aim: pure('tempo'), deep: pure('structure'), balanced: 'fit', stars: 'fit' };
+function playbook(w: World, policy: Policy) {
+  const o = userOrg(w); if (!o) return;
+  const ps = playOf(w, o);
+  const nm = nextUserMatch(w);
+  const oppId = nm ? (nm.a === o.id ? nm.b : nm.a) : null;
+  // prep slots: review first (up to six maps), then practise, rest when tired
+  if (nm && oppId) {
+    for (let guard = 0; guard < 2 && prepState(w, nm.id).left > 0; guard++) {
+      const tired = startersOf(w, o).some((p) => p.fatigue > 55);
+      const a = unreviewed(w, oppId).length && reviewedRecs(w, oppId).length < 6 ? 'review' : tired ? 'rest' : 'practice';
+      usePrep(w, nm.id, oppId, a);
+    }
+  }
+  const want = POLICY_STYLE[policy];
+  let target: StyleBlend;
+  if (want === 'fit') {
+    const { q } = sideStyle(w, o, startersOf(w, o));
+    target = pure(STYLE_IDS.reduce((a, k) => (q[k] > q[a] ? k : a), 'tempo' as keyof StyleBlend));
+    const e = oppId ? userEstimate(w, oppId) : null;
+    if (e && e.games >= 3) { const eb = estBlend(e); const m = mainStyle(eb); if (eb[m] >= 0.55) target = pure(BEATEN_BY[m]); }
+  } else target = want;
+  if (STYLE_IDS.some((k) => Math.abs(target[k] - ps.blend[k]) > 0.05)) setBlend(ps, target);
 }
 
 export function runCareer(policy: Policy, seed: string, days: number, full: boolean): CareerResult {
@@ -147,8 +178,6 @@ export function runCareer(policy: Policy, seed: string, days: number, full: bool
       } else {
         if (w.stage === 'captain' && me.peakRr < 2300) while (w.solo.energy > 0) { if (!playRanked(w, now)) break; }
         manage(w, policy, rng, now);
-        const nm = nextUserMatch(w);
-        if (nm && nm.key && !w.studied[nm.id]) studyOpponent(w, nm.id);
       }
       for (const c of [...w.cards]) {
         if (c.key === 'retire') { retire(w, true); w.cards = w.cards.filter((x) => x !== c); continue; }
