@@ -209,7 +209,7 @@ interface Live { tilt: number; conf: number; credits: number; loadout: 0 | 1 | 2
  *  are pulled toward the average of the ten players on the server before form, fatigue, prep and the rest
  *  are added: the level of the match stays where it is, the gaps between players count for less, so style
  *  and preparation can beat a few points of skill (BALANCE.md, round 3). */
-export const SKILL = { gap: 0.33, curve: 0.036, indiv: 0.75 };
+export const SKILL = { gap: 0.29, curve: 0.05, indiv: 0.75 };
 /** The same shrink on a difference between two teams' averages (each team sits half the gap from the server
  *  average). The fast model applies it to its features, so it sees gaps as the full sim plays them. */
 export function gapFeature(d: number): number { return d * Math.min(1, SKILL.gap + SKILL.curve * Math.abs(d) / 2); }

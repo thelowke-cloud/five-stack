@@ -17,13 +17,15 @@ export const PACING = {
   holdKeyMatchMs: 12 * HOUR,
   // ladder
   ladderGroupSize: 6,
-  ladderSplitWeeks: 4,         // 5 group matchdays over 3 weeks (two a week), then semi and final
-  ladderMatchdaysPerWeek: 2,
+  ladderSplitWeeks: 3,         // perception round: 9 h. Matchdays at three a week, then semi and final
+  ladderMatchdaysPerWeek: 3,
+  ladderLowDays: 3,            // Open to Advanced play 3 of the 5 round-robin matchdays; Elite and up play all 5
+  ladderLowDivs: 3,
   wageScale: 0.13,             // weekly wage = (market value - 30)^2.1 * wageScale
   // challengers
   challengersTeams: 8,
-  challengersSplitWeeks: 4,    // single round robin of bo3s, two matchdays a week, in step with the ladder splits
-  challengersMatchdaysPerWeek: 2,
+  challengersSplitWeeks: 3,    // single round robin of bo3s, three matchdays a week, in step with the ladder splits
+  challengersMatchdaysPerWeek: 3,
   // economy (per game week)
   baseFanGrowth: 0.004,
   // development

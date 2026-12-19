@@ -1,7 +1,7 @@
 // Fit the fast match model to the spatial sim: per skill band, a logistic regression of round wins
 // on team stat differences. Output: src/engine/quickfit.json
 import { Rng, clamp } from '../src/engine/rng';
-import { genPlayer, marketValue } from '../src/engine/player';
+import { genPlayer, marketValue, reactOf } from '../src/engine/player';
 import { playMap, DEFAULT_ORDERS, type MatchSide } from '../src/engine/match';
 import { makePatch } from '../src/engine/agents';
 import { MAP_IDS } from '../src/engine/maps/maps';
@@ -11,7 +11,7 @@ import { STAT_KEYS } from '../src/engine/types';
 import type { Player } from '../src/engine/types';
 import { matchupEdge, norm, newProfile, sampleRec, estimate, STYLE_IDS, type StyleBlend } from '../src/engine/style';
 
-const FEATS = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl', 'star'] as const;
+const FEATS = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl', 'star', 'react'] as const;
 const patch = makePatch(1, 1);
 const N = +(process.argv[2] ?? 260);
 const archs = ['fragger', 'support', 'caller', 'anchor', 'flex'] as const;
@@ -53,7 +53,9 @@ function feats(ps: Player[], iglId: string): number[] {
   // concentration: how far the best two stand above the team (one strong player wins chains of duels)
   const mv = ps.map((p) => marketValue(p.stats)).sort((a, b) => b - a);
   const star = (mv[0] + mv[1]) / 2 - mv.reduce((a, b) => a + b, 0) / mv.length;
-  return [m('aim'), m('sense'), m('util'), m('clutch'), m('cons'), m('comms'), (igl.stats.comms + igl.stats.sense) / 2, star];
+  // reaction in stat-point units: 2 ms faster is worth about one point (the sim's compression)
+  const quick = ps.reduce((s, p) => s + (250 - reactOf(p)) / 2, 0) / ps.length;
+  return [m('aim'), m('sense'), m('util'), m('clutch'), m('cons'), m('comms'), (igl.stats.comms + igl.stats.sense) / 2, star, quick];
 }
 function fit(X: number[][], y: number[]): { w: number[]; b: number } {
   const d = X[0].length; const w = new Array(d).fill(0); let b = 0; const lr = 0.002; const l2 = 0.002;

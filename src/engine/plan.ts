@@ -118,7 +118,7 @@ export function tiltChance(f: number): number { return clamp((55 - f) / 70, 0, 0
 export const PLAN_EDGE = {
   // 1000 paired games per option (PACING.md). Shifts under 0.05 are within noise and set to 0.
   jobFits: 0, jobOff: 0,
-  risk: { safe: 0.15, normal: 0, aggressive: 0 } as Record<Risk, number>,
+  risk: { safe: 0.166, normal: 0, aggressive: -0.08 } as Record<Risk, number>,   // at an even lobby; riskEdge() for others
   priority: { kills: 0, round: 0, team: 0 } as Record<Priority, number>,
   money: { follow: 0, force: 0, save: 0 } as Record<MoneyHabit, number>,
   // your own rating (which moves RR): safe +0.10, force -0.04; the rest within noise
@@ -128,9 +128,18 @@ export const PLAN_EDGE = {
   // a warm-up or reaction-drill bonus: no measured win-rate change, +0.015 rating per level
   warmRating: 0.015,
 };
-export function planEdge(me: Player, plan: MatchPlan): number {
+/** Risk depends on the lobby (perception round, 800 paired games at each lobby): d is the enemy five's RR above
+ *  yours in units of 150. Holding angles pays most against weaker aimers (they die peeking you); against a much
+ *  stronger lobby taking the first duel is worth as much, because the first shot is how you beat a better aimer. */
+export function riskEdge(risk: Risk, d: number): number {
+  d = Math.max(-1.5, Math.min(1.5, d));
+  if (risk === 'safe') return PLAN_EDGE.risk.safe - 0.08 * d;
+  if (risk === 'aggressive') return d > 0 ? -0.08 + 0.17 * d : -0.075;
+  return 0;
+}
+export function planEdge(me: Player, plan: MatchPlan, lobbyD = 0): number {
   const fits = JOBS_FOR_ROLE[me.role].includes(plan.job);
-  return (fits ? PLAN_EDGE.jobFits : PLAN_EDGE.jobOff) + PLAN_EDGE.risk[plan.risk] + PLAN_EDGE.priority[plan.priority] + PLAN_EDGE.money[plan.money];
+  return (fits ? PLAN_EDGE.jobFits : PLAN_EDGE.jobOff) + riskEdge(plan.risk, lobbyD) + PLAN_EDGE.priority[plan.priority] + PLAN_EDGE.money[plan.money];
 }
 /** The fast path's rating shift for your own player (measured as above). */
 export function planRatingEdge(plan: MatchPlan, focus: number, warm: number): number {

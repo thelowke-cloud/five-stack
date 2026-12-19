@@ -178,7 +178,7 @@ export const ST = {
   sExec: 1.5, sDrill: 1, sDrillOff: 0, sHabit: 3, sSync: 0.7, sRepeat: 1.0, sExecT: [16, 28] as [number, number], sNoRead: 0.7,
   rDefault: 1.5, rFake: 3, rRead: 1.5, rSwitch: 1.2, rLurk: 0.6, rExecT: [24, 38] as [number, number], rUtilRead: 3, rFine: 0.5,
   // defence
-  tPeek: 0.3, tPeekHold: [28, 42] as [number, number], tVary: 1,
+  tPeek: 0.3, riskOrder: 3, tPeekHold: [28, 42] as [number, number], tVary: 1,
   sStallDist: 7, sStallFar: 18, sLead: 4, sChain: 0, sStallReact: 0.5, sCall: 0, sClear: 1, sDur: 9, sRotSlow: 2, sBurn: 55, sBurnWait: 2.0,
   rStack: 2, rRotFast: -1.5, rMid: 1.0, rGroupDist: 32, rGroupMin: 2, rExecN: 3, rReset: 6, rExecCall: 0, rExecAlways: 0,
   // reads: pre-aiming spots the enemy has been met on before (needs repeats and round time)
@@ -1100,7 +1100,8 @@ export class RoundSim {
     // order by role for entry: duelist first, then initiator, then controller, then sentinel
     const order: Record<Role, number> = { duelist: 0, initiator: 1, controller: 3, sentinel: 2 };
     // your own plan moves you in the order: entry first, then the trade partner; support and anchor go in last
-    const pw = (p: P) => p.inp.plan ? ({ entry: -3, trade: -1.5, support: 2, anchor: 4, lurker: 0 } as const)[p.inp.plan.job] : 0;
+    // risk moves you in the order too: aggressive takes the opening duel, safe goes in behind and trades
+    const pw = (p: P) => p.inp.plan ? ({ entry: -3, trade: -1.5, support: 2, anchor: 4, lurker: 0 } as const)[p.inp.plan.job] + (p.inp.plan.risk === 'aggressive' ? -ST.riskOrder : p.inp.plan.risk === 'safe' ? ST.riskOrder : 0) : 0;
     const sorted = [...atk].sort((a, b) => order[a.inp.role] - order[b.inp.role] + pw(a) - pw(b) + (a.inp.behaviour === 'aggressive' ? -0.5 : 0) - (b.inp.behaviour === 'aggressive' ? -0.5 : 0));
     const planLurker = atk.find((p) => p.inp.plan?.job === 'lurker');
     const lurkP = this.as === 'reads' ? 0.35 + ST.rLurk * this.qa : this.as ? 0.35 * (1 - this.qa) : 0.35;

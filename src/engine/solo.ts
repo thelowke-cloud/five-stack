@@ -32,7 +32,41 @@ export interface RankedOutcome {
 }
 
 /** What you choose before a ranked game. Everything is optional: the last plan and a random map otherwise. */
-export interface RankedOpts { plan?: MatchPlan; played?: boolean; map?: string; agent?: string; duo?: string }
+export interface RankedOpts { plan?: MatchPlan; played?: boolean; map?: string; agent?: string; duo?: string; foeShift?: number }
+
+/** Ranked lobbies pull from the whole free player base near your RR; the enemy five a little either side. */
+function drawLobby(w: World, rng: Rng, foeShift = 0): { mates: string[]; foes: string[] } | null {
+  const me = w.players[w.userPlayerId];
+  const used = new Set<string>([me.id]);
+  const mates = rankedPool(w, me.rr, used, rng, 5); mates.forEach((p) => used.add(p.id));
+  const foes = rankedPool(w, me.rr + foeShift + rng.gauss(0, 40), used, rng, 5);
+  if (mates.length < 4 || foes.length < 5) return null;
+  return { mates: mates.map((p) => p.id), foes: foes.map((p) => p.id) };
+}
+/** The next lobby: drawn once and kept until you play, so what the plan page shows is what you get. */
+export function nextLobby(w: World): { mates: string[]; foes: string[] } | null {
+  const ok = (id: string) => { const p = w.players[id]; return !!p && !p.retired && !p.contract; };
+  const n = w.solo.next;
+  if (n && n.mates.length >= 4 && n.foes.length >= 5 && [...n.mates, ...n.foes].every(ok)) return n;
+  const rng = rngOf(w);
+  const lob = drawLobby(w, rng);
+  saveRng(w, rng);
+  if (lob) w.solo.next = lob;
+  return lob;
+}
+/** What the plan page shows about the next lobby: its average rank, and how the enemy five compare with you. */
+export interface LobbyInfo { avgRr: number; myRr: number; foeRr: number; rank: string; aimGap: number }
+export function lobbyInfo(w: World): LobbyInfo | null {
+  const lob = nextLobby(w);
+  if (!lob) return null;
+  const me = w.players[w.userPlayerId];
+  const all = [...lob.mates, ...lob.foes].map((id) => w.players[id]);
+  const foes = lob.foes.map((id) => w.players[id]);
+  const avgRr = Math.round(all.reduce((s, p) => s + p.rr, 0) / all.length);
+  const foeRr = Math.round(foes.reduce((s, p) => s + p.rr, 0) / foes.length);
+  const aimGap = Math.round(foes.reduce((s, p) => s + p.stats.aim, 0) / foes.length - me.stats.aim);
+  return { avgRr, myRr: me.rr, foeRr, rank: rankName(avgRr), aimGap };
+}
 
 export function playRanked(w: World, now: number, opts: RankedOpts = {}): RankedOutcome | null {
   const prep = prepareRanked(w, now, opts);
@@ -76,18 +110,20 @@ export function reactionResult(w: World, bestMs: number, falseStarts = 0): numbe
 /** A ranked game in two halves, so the match itself can be simulated elsewhere (a worker) in between. */
 export interface RankedPrep { A: MatchSide; B: MatchSide; ctx: MatchCtx; quick: () => MatchResult; finish: (res: MatchResult) => RankedOutcome }
 export function prepareRanked(w: World, now: number, opts: RankedOpts = {}): RankedPrep | null {
+  const pre = opts.foeShift === undefined ? nextLobby(w) : null;
   const rng = rngOf(w);
   const me = w.players[w.userPlayerId];
   const focus = focusOf(w, now);
   const plan = opts.plan ?? currentPlan(w);
   w.solo.plan = plan;
   const played = !!opts.played;
-  // ranked lobbies pull from the whole player base, including players on ladder teams
-  const used = new Set<string>([me.id]);
+  // the lobby drawn ahead (what the plan page showed); a duo partner takes the place of one random mate
   const duo = opts.duo && w.solo.contacts.includes(opts.duo) && w.players[opts.duo] && !w.players[opts.duo].retired ? w.players[opts.duo] : null;
-  if (duo) used.add(duo.id);
-  const mates = [...(duo ? [duo] : []), ...rankedPool(w, me.rr, used, rng, duo ? 3 : 4)]; mates.forEach((p) => used.add(p.id));
-  const foes = rankedPool(w, me.rr + rng.gauss(0, 40), used, rng, 5);
+  const lob = pre ?? (opts.foeShift !== undefined ? drawLobby(w, rng, opts.foeShift) : null);
+  w.solo.next = undefined;
+  if (!lob) return null;
+  const foes = lob.foes.map((id) => w.players[id]).filter((p) => p && p.id !== duo?.id);
+  const mates = [...(duo ? [duo] : []), ...lob.mates.map((id) => w.players[id]).filter((p) => p && p.id !== duo?.id)].slice(0, 4);
   if (mates.length < 4 || foes.length < 5) return null;
   // how you behave in lobbies changes how a random five plays together; a duo partner helps a little
   const lobby = w.solo.lobby ?? 'quiet';
@@ -186,9 +222,11 @@ function quickTally(line: { k: number; d: number; rounds: number; rating: number
 function quickRankedResult(w: World, mine: Player[], foes: Player[], rng: Rng, pl: NonNullable<MatchSide['plan']>): MatchResult {
   // focus and the plan: the shifts measured in the full sim (plan.ts PLAN_EDGE), on the logit and on your rating
   const f = (ps: Player[]) => ['aim', 'sense', 'util', 'clutch', 'cons', 'comms'].map((k) => ps.reduce((s, p) => s + (p.stats as unknown as Record<string, number>)[k], 0) / ps.length);
-  const fa = [...f(mine), Math.max(...mine.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0], fb = [...f(foes), Math.max(...foes.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0];
+  const quick = (ps: Player[]) => ps.reduce((s, p) => s + (250 - reactOf(p, w.week)) / 2, 0) / ps.length;
+  const fa = [...f(mine), Math.max(...mine.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0, quick(mine)], fb = [...f(foes), Math.max(...foes.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0, quick(foes)];
   const wt = quickWeights((fa[0] + fb[0]) / 2);
-  let z = rng.gauss(0, MAP_NOISE) + planEdge(mine[0], pl.plan) + focusEdge(pl.focus);
+  const lobbyD = (foes.reduce((s, p) => s + p.rr, 0) / foes.length - mine[0].rr) / 150;
+  let z = rng.gauss(0, MAP_NOISE) + planEdge(mine[0], pl.plan, lobbyD) + focusEdge(pl.focus);
   for (let i = 0; i < wt.length; i++) z += wt[i] * gapFeature(fa[i] - fb[i]);
   const p = 1 / (1 + Math.exp(-z));
   let a = 0, b = 0; while (a < 13 && b < 13) { if (rng.chance(p)) a++; else b++; }

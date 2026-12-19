@@ -3,7 +3,7 @@
 import type { App, Screen } from '../app';
 import { esc, icon, toast, off } from '../dom';
 import { userPlayer } from '../../engine/game';
-import { prepareRanked, finishRanked, currentPlan, warmUp, reactionResult, reviewOptions, applyReview, REACT_TEST, type RankedOpts } from '../../engine/solo';
+import { prepareRanked, finishRanked, currentPlan, warmUp, reactionResult, reviewOptions, applyReview, lobbyInfo, REACT_TEST, type RankedOpts } from '../../engine/solo';
 import { reactOf } from '../../engine/player';
 import { MOVE_NAME, MOVE_HOW, JOB_NAME, JOB_HOW, RISK_NAME, PRIORITY_NAME, MONEY_NAME, JOBS_FOR_ROLE, focusOf, focusWord, planLabel, type MatchPlan, type Job } from '../../engine/plan';
 import { AGENTS, agentsForRole } from '../../engine/agents';
@@ -79,10 +79,19 @@ function options(app: App, d: Draft): Opt[] {
   ];
   return all.filter((o) => !o.lock || isOpen(w, o.lock));
 }
-const RISK_HOW: Record<string, string> = { safe: 'Hold angles, wait for them', normal: 'Take the fights that come', aggressive: 'Take the first duel' };
+const RISK_HOW: Record<string, string> = { safe: 'Hold angles: weaker aimers die peeking you', normal: 'Take the fights that come', aggressive: 'Take the first duel: how you beat better aimers' };
 function mapRecord(app: App, m: string): string {
   const h = app.w!.solo.history.filter((x) => x.map === m);
   return h.length ? `Your last ${Math.min(10, h.length)}: ${h.slice(-10).filter((x) => x.win).length}-${h.slice(-10).filter((x) => !x.win).length}` : '';
+}
+/** The next lobby, before you queue: its average rank, how the enemy aims against you,
+ *  and your recent record on the chosen map. What decides the right risk, in words. */
+function lobbyLine(app: App, map: string): string {
+  const L = lobbyInfo(app.w!);
+  if (!L) return '';
+  const aim = L.aimGap <= -4 ? 'they aim worse than you' : L.aimGap >= 4 ? 'they aim better than you' : 'about your aim';
+  const rec = map ? mapRecord(app, map) : '';
+  return `<div class="ps-line dim" data-testid="lobby-line">Lobby ${esc(L.rank)} · ${aim}${rec ? ` · ${esc(cap(map))}: ${esc(rec.replace(/^Your last \d+: /, ''))}` : ''}</div>`;
 }
 let sheetFor: string | null = null;
 
@@ -97,6 +106,7 @@ const planView: Screen = {
     return `${pageHead('Ranked game')}
       <div class="plan-summary" data-testid="plan-summary">
         <div class="ps-line"><b>${esc(planLabel(d.plan))}</b><span class="dim"> · focus ${f}</span></div>
+        ${lobbyLine(app, d.map)}
         <div class="chips">${s.plan ? '<button class="chip" data-act="planLast" data-testid="plan-last">Same as last time</button>' : ''}${isOpen(w, 'presets') ? presets.map((p, i) => `<button class="chip" data-act="planPreset" data-arg="${i}">${esc(planLabel(p))}</button>`).join('') + `<button class="chip ghost" data-act="planSave" ${off(presets.length >= 4, 'Four presets at most')}>Save preset</button>` : ''}</div>
         ${f < 50 ? '<div class="why-off">Low focus: you play worse and may start tilted.</div>' : ''}
       </div>

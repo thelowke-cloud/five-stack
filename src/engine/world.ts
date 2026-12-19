@@ -72,6 +72,7 @@ export interface SoloState {
   reviewFor?: string;        // detail id waiting for a post-game review
   autoplay?: boolean;        // last mode used
   cardColour?: string;       // your player card colour (unlocked on the track)
+  next?: { mates: string[]; foes: string[] };  // the next ranked lobby, drawn ahead so the plan page can show it
 }
 
 export interface Ledger { prize: number; wages: number; sponsor: number; merch: number; staff: number; facilities: number; transfers: number; stipend: number; skins: number }

@@ -1,12 +1,13 @@
 // Solo-queue policies for the balance bots: how a player uses focus, plans, drills and the lobby.
 //   random:   any plan, any drill, plays a random number of games whatever its focus, no breaks
-//   sensible: a job that suits the role, normal risk, follows the money; stops when focus runs low,
+//   sensible: a job that suits the role, risk by the lobby line (safe, or aggressive into better aimers), follows
+//             the money; stops when focus runs low,
 //             takes a break once, drills its weakest stats, calls shots in lobbies, reviews played games
 //   expert:   sensible, plus the measured best plan options, a warm-up, stops on a win once focus fades,
 //             a weekly focus on its weakest stat, duos with its best contact
 // mode: 'auto' always Autopilot, 'play' always Play it (1.5x growth, more play time per game).
-import { playRanked, drill, playPug, attendTryout, warmUp, reactionResult, reviewOptions, applyReview, DRILLS } from '../src/engine/solo';
-import { focusOf, takeBreak, defaultPlan, JOBS_FOR_ROLE, PLAN_EDGE, type MatchPlan, type Job, type Risk, type Priority, type MoneyHabit } from '../src/engine/plan';
+import { playRanked, lobbyInfo, drill, playPug, attendTryout, warmUp, reactionResult, reviewOptions, applyReview, DRILLS } from '../src/engine/solo';
+import { focusOf, takeBreak, defaultPlan, riskEdge, JOBS_FOR_ROLE, PLAN_EDGE, type MatchPlan, type Job, type Risk, type Priority, type MoneyHabit } from '../src/engine/plan';
 import { isOpen } from '../src/engine/unlocks';
 import { overall } from '../src/engine/player';
 import { MIN } from '../src/engine/clock';
@@ -27,8 +28,13 @@ export function planFor(w: World, choice: Choice, rng: Rng): MatchPlan {
     return { job: rng.pick(jobs), risk: rng.pick(['safe', 'normal', 'aggressive'] as Risk[]), priority: rng.pick(['kills', 'round', 'team'] as Priority[]), money: rng.pick(['follow', 'force', 'save'] as MoneyHabit[]), siteAtk: rng.pick([null, 'A', 'B'] as const), siteDef: rng.pick([null, 'A', 'B'] as const) };
   }
   const p = defaultPlan(me.role);
+  // the lobby line on the plan page: sensible reads the words, expert weighs the measured edges
+  const L = lobbyInfo(w);
+  if (choice === 'sensible' && L) p.risk = L.aimGap >= 4 ? 'aggressive' : 'safe';
   if (choice === 'expert') {
-    p.risk = bestOf(PLAN_EDGE.risk); p.priority = bestOf(PLAN_EDGE.priority); p.money = bestOf(PLAN_EDGE.money);
+    const d = L ? (L.foeRr - L.myRr) / 150 : 0;
+    p.risk = (['safe', 'normal', 'aggressive'] as Risk[]).reduce((a, r) => (riskEdge(r, d) > riskEdge(a, d) ? r : a), 'safe' as Risk);
+    p.priority = bestOf(PLAN_EDGE.priority); p.money = bestOf(PLAN_EDGE.money);
     // the job that trains the weakest stat among the ones that suit the role
     const trains: Record<Job, StatKey> = { entry: 'aim', trade: 'comms', anchor: 'cons', lurker: 'sense', support: 'util' };
     const ok = JOBS_FOR_ROLE[me.role];

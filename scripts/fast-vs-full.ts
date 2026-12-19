@@ -1,4 +1,5 @@
 // What the fast model predicts for the skill-curve rows, to set beside the full sim (scripts/skill-curve.ts).
+import { reactFromAim } from '../src/engine/player';
 import { quickWeights, quickStyleWeights, mapWinOf } from '../src/engine/game';
 import { gapFeature } from '../src/engine/match';
 import { matchupEdge } from '../src/engine/style';
@@ -23,7 +24,9 @@ for (const [a, b] of [['structure', 'tempo'], ['tempo', 'reads'], ['reads', 'str
 }
 for (const d of [4, 8, 15]) for (const [a, b] of [['tempo', 'structure'], ['reads', 'tempo'], ['structure', 'reads']]) {
   const w = quickWeights(lvl + d / 2);
-  const z = w.reduce((s, x, i) => s + x * (i < 7 ? gapFeature(d) : 0), 0) + quickStyleWeights(lvl)[0] * matchupEdge(st(a), q, st(b), q);
+  // +d on every stat also brings the reaction d points of aim imply (in point units, 2 ms a point)
+  const rq = (reactFromAim(lvl) - reactFromAim(lvl + d)) / 2;
+  const z = w.reduce((s, x, i) => s + x * (i < 7 ? gapFeature(d) : i === 8 ? gapFeature(rq) : 0), 0) + quickStyleWeights(lvl)[0] * matchupEdge(st(a), q, st(b), q);
   console.log(`+${d} ${a} into ${b}`.padEnd(30), pct(mapWinOf(z)));
 }
 for (const l of [45, 55, 65]) for (const [k, i] of [['aim', 0], ['util', 2], ['sense', 1]] as [string, number][]) {

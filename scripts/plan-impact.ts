@@ -24,6 +24,7 @@ export const VARIANTS: Variant[] = [
   { name: 'focus:50', f: (r) => defaultPlan(r), focus: 50 },
   { name: 'focus:30', f: (r) => defaultPlan(r), focus: 30 },
   { name: 'warm:2', f: (r) => defaultPlan(r), warm: 2 },
+  { name: 'job:lurker', f: (r) => ({ ...defaultPlan(r), job: 'lurker' }) },
 ];
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 
@@ -36,7 +37,7 @@ function run(variant: number, n: number, seed: string): { wins: number; games: n
   for (let i = 0; i < n; i++) {
     me.stats = { ...stats0 }; me.rr = 900; me.form = 0; me.fatigue = 0;
     w.solo.focus = VARIANTS[variant].focus ?? 100; w.solo.focusAt = now; w.solo.warmup = VARIANTS[variant].warm ?? 0; w.solo.endedOnWin = false; w.solo.placementsLeft = 0;
-    const r = playRanked(w, now, { plan: VARIANTS[variant].f(me.role), played: false });
+    const r = playRanked(w, now, { plan: VARIANTS[variant].f(me.role), played: false, ...(process.env.SHIFT ? { foeShift: +process.env.SHIFT } : {}) });
     now += 60 * 60_000;
     if (!r) continue;
     games++; if (r.win) wins++; rating += r.rating;

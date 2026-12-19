@@ -2,7 +2,7 @@
 // Everything is driven by an injected clock value passed in as `now`.
 import { Rng, clamp } from './rng';
 import { PACING, TIER_LEVEL, type TierKey } from './pacing';
-import { starChemistry, genPlayer, overall, developWeek, weeklyRecovery, ageOf, wageAsk, IMMORTAL3_RR, rankTier, rankName, absenceChance, marketValue } from './player';
+import { starChemistry, genPlayer, overall, developWeek, weeklyRecovery, ageOf, wageAsk, IMMORTAL3_RR, rankTier, rankName, absenceChance, marketValue, reactOf } from './player';
 import { makeOrgName, makePersonName, REGIONS } from './names';
 import { makePatch, AGENT_BY_ID } from './agents';
 import { MAP_IDS } from './maps/maps';
@@ -260,8 +260,9 @@ function startLadderSplit(w: World, rng: Rng) {
     const c = compBase(w, 'ladder', `${tierLabel(tier)} Ladder`, tier, teams, 1);
     c.group = d; c.table = newTable(teams); c.legs = 1; c.playoffTop = 4;
     c.prizes = [700 + 500 * d * d, 300 + 200 * d * d, 120 + 80 * d * d, 120 + 80 * d * d];
-    const days = roundRobin(rng.shuffle([...teams]), 1);
-    days.forEach((day, i) => day.forEach(([a, b]) => addMatch(w, c, a, b, w.week + Math.floor(i / PACING.ladderMatchdaysPerWeek), `Matchday ${i + 1}`, 1, { map: MAP_IDS[(w.week + i) % MAP_IDS.length], offsetH: 0.7 + (i % PACING.ladderMatchdaysPerWeek) * 1.4 })));
+    // the lower divisions play part of the round robin: fewer matches between you and the next division
+    const days = roundRobin(rng.shuffle([...teams]), 1).slice(0, d < PACING.ladderLowDivs ? PACING.ladderLowDays : undefined);
+    days.forEach((day, i) => day.forEach(([a, b]) => addMatch(w, c, a, b, w.week + Math.floor(i / PACING.ladderMatchdaysPerWeek), `Matchday ${i + 1}`, 1, { map: MAP_IDS[(w.week + i) % MAP_IDS.length], offsetH: 0.5 + (i % PACING.ladderMatchdaysPerWeek) * 0.9 })));
     w.comps[c.id] = c;
   }
 }
@@ -278,7 +279,7 @@ function startChallengersSplit(w: World, rng: Rng) {
   c.table = newTable(teams); c.legs = 1;
   c.prizes = [14000, 8000, 5000, 3500, 2500, 2000, 1500, 1500];
   const days = roundRobin(rng.shuffle([...teams]), 1);
-  days.forEach((day, i) => day.forEach(([a, b]) => addMatch(w, c, a, b, w.week + Math.floor(i / PACING.challengersMatchdaysPerWeek), `Matchday ${i + 1}`, 3, { offsetH: 0.9 + (i % PACING.challengersMatchdaysPerWeek) * 1.4 })));
+  days.forEach((day, i) => day.forEach(([a, b]) => addMatch(w, c, a, b, w.week + Math.floor(i / PACING.challengersMatchdaysPerWeek), `Matchday ${i + 1}`, 3, { offsetH: 0.6 + (i % PACING.challengersMatchdaysPerWeek) * 0.9 })));
   w.comps[c.id] = c;
 }
 
@@ -493,6 +494,9 @@ function finishElim(w: World, c: Competition) {
     if (parent) { parent.done = true; }
     // both finalists go up (from TOP_TWO_FROM); below it only the playoff winner
     const ups = pickEligiblePromotion(w, c, d + 1, d >= TOP_TWO_FROM ? 2 : 1);
+    // a team that topped the regular season goes up too, even if the playoff went against it
+    const top = parent?.placements[0];
+    if (top && !ups.includes(top) && (d + 1 < 4 || eligibleTop(w, top))) ups.push(top);
     for (const [k, winner] of ups.entries()) promote(w, c, d, winner, k);
     // the bottom team of Open drops to the amateur pool, an amateur team takes its place
     if (d === 0) refreshOpen(w);
@@ -646,7 +650,7 @@ export function skinSetBonus(w: World): number {
 export function teamFeatures(w: World, orgId: string, map?: string): number[] {
   const o = w.orgs[orgId];
   const st = o ? o.roster.slice(0, 5).map((id) => w.players[id]).filter(Boolean) : [];
-  if (!st.length) return [30, 30, 30, 30, 30, 30, 30, 0];
+  if (!st.length) return [30, 30, 30, 30, 30, 30, 30, 0, 0];
   // the same agent-proficiency cost the full sim applies (off-role agents hurt utility, aim and sense)
   const comp = pickComp(st, w.patch, o!.isUser ? (w as World & { agentPicks?: Record<string, string> }).agentPicks ?? {} : {});
   const prof = new Map(st.map((p, i) => [p.id, profOn(p, comp[i])]));
@@ -667,6 +671,8 @@ export function teamFeatures(w: World, orgId: string, map?: string): number[] {
   f.push(igl ? (igl.stats.comms + igl.stats.sense) / 2 : 30);
   const mv = st.map((p) => marketValue(p.stats)).sort((a, b) => b - a);
   f.push(mv.length >= 2 ? (mv[0] + mv[1]) / 2 - mv.reduce((a, b) => a + b, 0) / mv.length : 0);
+  // reaction, in stat-point units (2 ms faster is about one point); tiredness slows it as in the full sim
+  f.push(st.reduce((s, p) => s + (250 - reactOf(p, w.week) - p.fatigue * 0.35) / 2, 0) / st.length);
   return f;
 }
 
@@ -693,7 +699,7 @@ function mapWinP(p: number): number {
 
 export function quickWeights(level: number): number[] {
   const bands = (QUICKFIT as { bands: { level: number; w: Record<string, number> }[] }).bands;
-  const keys = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl', 'star'];
+  const keys = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl', 'star', 'react'];
   const calib = (QUICKFIT as { calib?: number }).calib ?? 1;
   const vec = (b: { w: Record<string, number> }) => keys.map((k) => (b.w[k] ?? 0) * calib);
   if (level <= bands[0].level) return vec(bands[0]);
