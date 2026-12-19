@@ -40,7 +40,7 @@ and careers can also fail (bankruptcy, getting stuck). Details and numbers below
 - **Trials.** "Offer a trial" signs the prospect at their asking wage right away. There is no trial week.
 - **Map veto and agents.** Auto, or set by the player: a pick and a ban per map in Org, and an agent per player on the player page. You cannot run the veto live, map by map, during a match.
 - **Hidden fast model.** Bot-vs-bot matches use a fast model fitted to the spatial sim (DECISIONS.md). The player's own matches always use the full sim.
-- **Pushing.** Nothing was pushed (see DECISIONS.md). The work is in local commits on `claude/trusting-cannon-1gi3qe`.
+- **Pushing.** Pushed to `claude/trusting-cannon-1gi3qe` on GitHub at your request. That push starts the APK workflow.
 
 ## Get it on a phone in the fewest steps
 **PWA (no store, about 2 minutes).** Build it and serve it on your network:
