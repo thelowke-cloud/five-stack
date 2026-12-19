@@ -6,7 +6,7 @@ import { genPlayer, overall, developWeek, weeklyRecovery, ageOf, wageAsk, IMMORT
 import { makeOrgName, makePersonName, REGIONS } from './names';
 import { makePatch, AGENT_BY_ID } from './agents';
 import { MAP_IDS } from './maps/maps';
-import { playMatch, DEFAULT_ORDERS, type MatchSide, type MatchResult, type LiveHook } from './match';
+import { playMatch, DEFAULT_ORDERS, pickComp, profOn, type MatchSide, type MatchResult, type LiveHook } from './match';
 import { newTable, sortTable, roundRobin, nextElimRound, elimFinished, elimPlacements, type Competition, type MatchRec, type CompKind } from './comps';
 import { emptyLedger, type World, type FeedItem, type Moment } from './world';
 import type { Org, Player, OrgStyle } from './types';
@@ -577,8 +577,13 @@ export function teamFeatures(w: World, orgId: string, map?: string): number[] {
   const o = w.orgs[orgId];
   const st = o ? o.roster.slice(0, 5).map((id) => w.players[id]).filter(Boolean) : [];
   if (!st.length) return [30, 30, 30, 30, 30, 30, 30, 0];
+  // the same agent-proficiency cost the full sim applies (off-role agents hurt utility, aim and sense)
+  const comp = pickComp(st, w.patch, o!.isUser ? (w as World & { agentPicks?: Record<string, string> }).agentPicks ?? {} : {});
+  const prof = new Map(st.map((p, i) => [p.id, profOn(p, comp[i])]));
   const adj = (p: Player, k: keyof Player['stats']) => {
+    const pr = prof.get(p.id) ?? 0.5;
     let v = p.stats[k] + p.form * 0.6 + (p.morale - 50) / 10 * (k === 'aim' ? 0.6 : k === 'cons' ? 0.8 : 0.3);
+    v -= (1 - pr) * (({ util: 26, aim: 6, sense: 6 } as Record<string, number>)[k] ?? 0);
     v -= p.fatigue * ({ aim: 0.12, cons: 0.15, sense: 0.08, comms: 0.06, util: 0.06, clutch: 0 } as Record<string, number>)[k];
     if (map && (k === 'util' || k === 'sense')) v += ((o!.mapPrefs[map] ?? 0.3) - 0.5) * (k === 'util' ? 16 : 10);
     return v;
