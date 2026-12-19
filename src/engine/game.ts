@@ -8,7 +8,7 @@ import { makePatch, AGENT_BY_ID } from './agents';
 import { MAP_IDS } from './maps/maps';
 import { gapFeature, playMatch, DEFAULT_ORDERS, pickComp, profOn, type MatchSide, type MatchResult, type LiveHook, type MatchCtx } from './match';
 import { newTable, sortTable, roundRobin, nextElimRound, elimFinished, elimPlacements, type Competition, type MatchRec, type CompKind } from './comps';
-import { emptyLedger, type World, type FeedItem, type Moment } from './world';
+import { emptyLedger, SAVE_VERSION, type World, type FeedItem, type Moment } from './world';
 import type { Org, Player, OrgStyle } from './types';
 import { traitNum } from './traits';
 import { onWeekDrama } from './drama';
@@ -109,7 +109,7 @@ export function pickIgl(w: World, org: Org): string | null {
 export function createWorld(seed: string, now: number, handle: string): World {
   const rng = new Rng(`world:${seed}`);
   const w: World = {
-    version: 4, seed, epoch: now, now, week: 0, season: 1, patch: makePatch(1, rng.nextU32()),
+    version: SAVE_VERSION, seed, epoch: now, now, week: 0, season: 1, patch: makePatch(1, rng.nextU32()),
     players: {}, orgs: {}, comps: {}, matches: {}, details: {}, userPlayerId: '', userOrgId: null, rivalOrgId: '', stage: 'solo',
     solo: { focus: 100, focusAt: now, trainingUntil: 0, trainingStat: null, rankedGames: 0, wins: 0, placementsLeft: PACING.placementGames, contacts: [], history: [], tryoutOffers: [], playTimeSec: 0 },
     track: newTrack(),

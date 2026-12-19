@@ -5,7 +5,7 @@ import { playOf } from '../../engine/playbook';
 import { blendName } from '../../engine/style';
 import { esc, icon, money, mono, sparkline, toast } from '../dom';
 import { userOrg, userPlayer, tierLabel } from '../../engine/game';
-import { overall, ageOf, formWord, rankName, wageAsk } from '../../engine/player';
+import { overall, ageOf, formWord, rankName, wageAsk, reactOf } from '../../engine/player';
 import { setLineup, setIgl, offerContract, releaseFromUser, askingWage, bidForPlayer } from '../../engine/roster';
 import { statBars, traitChips, cap, playerRow } from '../helpers';
 import { AGENT_BY_ID } from '../../engine/agents';
@@ -52,6 +52,7 @@ const playerView: Screen = {
     const ask = askingWage(w, p.id);
     return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>${esc(p.handle)}</h1></div>
       <div class="panel"><div class="row between"><div class="row">${mono(p.handle, p.isUser ? (w.solo.cardColour ?? '#C8F250') : '#A3ACB8', true)}<div><div style="font-weight:600">${esc(p.handle)}</div><div class="dim" style="font-size:12px">${cap(p.role)} · ${Math.floor(ageOf(p, w.week))} · ${esc(rankName(p.peakRr))} peak</div><div class="dim" style="font-size:12px">${org ? esc(org.name) : 'Free agent'} · ${Math.round(overall(p.stats))} overall</div></div></div><div class="center">${sparkline(p.formHistory.slice(-12), 90, 30, '#C8F250', 1)}<div class="dim" style="font-size:11px">form</div></div></div>
+      <div class="react-line" data-testid="player-react"><span class="dim">Reaction</span>${mine || p.isUser ? `<b class="num">${Math.round(reactOf(p, w.week))} ms</b>${p.isUser && p.reactBest ? `<span class="dim">best test ${p.reactBest} ms</span>` : ''}` : `<b class="num">${Math.round(reactOf(p, w.week) / 10 - 2) * 10}–${Math.round(reactOf(p, w.week) / 10 + 2) * 10} ms</b><span class="dim">scout for more</span>`}</div>
       <div class="mt">${statBars(p)}</div><div class="mt">${traitChips(p, known)}</div></div>
       ${p.isUser && w.stage === 'solo' && coloursOpen(w).length > 1 ? `<div class="panel"><h2><span>Card colour</span><span class="dim">${coloursOpen(w).length} open</span></h2><div class="swatches">${coloursOpen(w).map((c) => `<button class="swatch ${c === (w.solo.cardColour ?? '#C8F250') ? 'on' : ''}" style="background:${c}" data-act="cardColour" data-arg="${c}" aria-label="colour ${c}"></button>`).join('')}</div></div>` : ''}
       <div class="panel"><h2><span>Agents</span>${mine ? `<span class="dim">${(w as typeof w & { agentPicks?: Record<string, string> }).agentPicks?.[p.id] ? 'chosen' : 'auto'}</span>` : ''}</h2>${p.agents.map((a) => { const chosen = (w as typeof w & { agentPicks?: Record<string, string> }).agentPicks?.[p.id] === a.agent; return `<div class="kv"><span>${esc(AGENT_BY_ID[a.agent]?.name ?? a.agent)} <span class="dim">${esc(AGENT_BY_ID[a.agent]?.role ?? '')}</span></span><span class="row"><span class="n">${Math.round(a.prof * 100)}%</span>${mine ? `<button class="btn small ${chosen ? 'primary' : ''}" data-act="pickAgent" data-arg="${p.id}|${a.agent}">${chosen ? 'Playing' : 'Play'}</button>` : ''}</span></div>`; }).join('')}</div>

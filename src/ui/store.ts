@@ -1,4 +1,5 @@
 // Save to IndexedDB with a version number and a migration path. Export and import a save file.
+import { reactOf } from '../engine/player';
 import { SAVE_VERSION, type World, emptyLedger } from '../engine/world';
 
 const DB = 'five-stack';
@@ -66,6 +67,11 @@ export function migrate(raw: Record<string, unknown>): World {
     // Org playbooks are created on first use from the org's tier; only the new containers are set here.
     w.reviews ??= {}; w.scrims ??= []; w.relations ??= {};
     v = 4;
+  }
+  if (v < 5) {
+    // v5 (perception round): every player gets a reaction time, derived from current aim and age
+    for (const p of Object.values(w.players)) reactOf(p, w.week);
+    v = 5;
   }
   w.version = SAVE_VERSION;
   return w;

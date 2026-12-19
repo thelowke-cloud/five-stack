@@ -5,6 +5,7 @@ import { simulateRound, newMemory, STYLE_IDS, type SimPlayerIn, type TeamIn, typ
 import { AGENT_BY_ID, agentsForRole, type Patch, type AbilityKind } from './agents';
 import type { Player, Stats, StatDelta, Side } from './types';
 import { STAT_KEYS } from './types';
+import { reactOf } from './player';
 import { traitMods, TRAIT_BY_ID, traitNum, traitBehaviour } from './traits';
 import type { RoundEvent } from './events';
 import { focusPenalty, newTally as newPlanTally, type MatchPlan, type ClutchMode, type PlanTally } from './plan';
@@ -310,6 +311,14 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
   const meanOf = (ps: Player[]) => Object.fromEntries(STAT_KEYS.map((k) => [k, ps.reduce((a, p) => a + p.stats[k], 0) / Math.max(1, ps.length)])) as unknown as Stats;
   const ref = meanOf([...starters[0], ...starters[1]]);
   const teamRef = [meanOf(starters[0]), meanOf(starters[1])];
+  // reaction gaps shrink the same way (2 ms of reaction is about one point of aim at the middle levels)
+  const rMean = (ps: Player[]) => ps.reduce((a, p) => a + reactOf(p, ctx.week), 0) / Math.max(1, ps.length);
+  const rRef = rMean([...starters[0], ...starters[1]]), rTeam = [rMean(starters[0]), rMean(starters[1])];
+  const serverReact = (p: Player, ti: number) => {
+    if (SKILL.gap === 1 && !SKILL.curve) return reactOf(p, ctx.week);
+    const dt = rTeam[ti] - rRef, di = reactOf(p, ctx.week) - rTeam[ti];
+    return rRef + dt * Math.min(1, SKILL.gap + SKILL.curve * Math.abs(dt) / 2) + di * SKILL.indiv;
+  };
   const comps: [string[], string[]] = [pickComp(starters[0], ctx.patch, A.forcedAgents, compPref(A)), pickComp(starters[1], ctx.patch, B.forcedAgents, compPref(B))];
   const live = new Map<string, Live>();
   for (const t of starters) for (const p of t) live.set(p.id, { tilt: 0, conf: 0, credits: 800, loadout: 0, armor: 0, kept: false });
@@ -457,6 +466,8 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
         const eff = effStats(p, me, ctx, L, map, sideOf(ti), situ, rng, matchForm.get(p.id) ?? 0, serverStats(p, ref, teamRef[ti]));
         const isPlan = !!pl && ti === planSide && p.id === pl.playerId;
         if (isPlan) for (const [k, d] of Object.entries(focusPenalty(pl!.focus))) (eff as Record<string, number>)[k] = clamp((eff as Record<string, number>)[k] + (d ?? 0), 1, 100);
+        // reaction today: tired, tilted or unfocused players are slower; confidence and a warm-up help a little
+        const reactMs = serverReact(p, ti) + p.fatigue * 0.35 + L.tilt * 0.25 - L.conf * 2 + (isPlan ? Math.max(0, 70 - pl!.focus) * 0.5 : 0);
         const kit = AGENT_BY_ID[agent].kit;
         const util: Partial<Record<AbilityKind, number>> = {};
         const kinds = Object.keys(kit) as AbilityKind[];
@@ -467,7 +478,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
           else util[k] = idx === 0 ? Math.min(1, n) : 0;
         });
         return {
-          id: p.id, name: p.handle, role: AGENT_BY_ID[agent].role, agent, traits: p.traits, eff,
+          id: p.id, name: p.handle, role: AGENT_BY_ID[agent].role, agent, traits: p.traits, eff, react: clamp(reactMs, 110, 320) / 1000,
           ctx: { clutch: traitMods(p.traits, 'clutch'), postplant: traitMods(p.traits, 'postplant'), retake: traitMods(p.traits, 'retake'), firstDuel: traitMods(p.traits, 'firstDuel') },
           loadout: L.loadout, armor: L.armor, util, potency: ctx.patch.potency[agent] ?? 1, behaviour: traitBehaviour(p.traits) ?? (me.lurker === p.id ? 'lurker' : undefined),
           ...(isPlan && planNow ? { plan: planNow, clutch: calls?.clutch } : {}),

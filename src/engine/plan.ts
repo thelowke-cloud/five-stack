@@ -87,7 +87,7 @@ export function focusOf(w: World, now: number): number {
   s.focus ??= FOCUS.max; s.focusAt ??= now;
   const mins = (now - s.focusAt) / 60_000;
   if (mins > 0) { s.focus = Math.min(FOCUS.max, s.focus + mins * FOCUS.recoverPerMin); s.focusAt = now; }
-  if (mins > FOCUS.sessionGapMin) { s.breaks = 0; s.drills = 0; if (s.lastWin) s.endedOnWin = true; }
+  if (mins > FOCUS.sessionGapMin) { s.breaks = 0; s.drills = 0; s.reactTests = 0; if (s.lastWin) s.endedOnWin = true; }
   return s.focus;
 }
 export function spendFocus(w: World, now: number, n: number) { focusOf(w, now); w.solo.focus = Math.max(0, (w.solo.focus ?? 100) - n); w.solo.focusAt = now; }

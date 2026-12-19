@@ -308,3 +308,22 @@ Decisions made without being able to ask. Newest at the bottom of each section.
 - **Best shot-caller**: the caller of the team with the most wins in the season, weighed by their comms and sense.
 - **Finals and milestones** (a grand final, your first team match, a won playoff semi-final) keep one key round a
   map in their own archive, capped at 12 rounds, so they never use pin slots.
+
+### Part 1: reaction time
+- **Reaction is generated from what aim used to imply** (the old duel curve, 140 + 550 e^(-aim/22) ms) plus talent
+  noise (sd 11 ms, entry players 4 ms faster on average) and age. The average player at each level reacts as before,
+  so average results do not move; the duel now reads reaction from the player, and aim only decides how fast and how
+  well the shots land.
+- **The skill-gap shrink applies to reaction too** (2 ms of reaction counts as one point of a stat gap), so a team's
+  reaction edge flattens like its stat edges.
+- **Today's reaction**: +0.35 ms per point of fatigue, +0.25 per point of tilt, -2 per point of confidence (a warm-up
+  gives confidence), and +0.5 ms per point of focus under 70 for your own player.
+- **Age**: young players sharpen toward a hidden floor (1.5 ms a year until 21); from 23 it slows 3 ms a year, from 26
+  8 ms a year. Aim now declines at half the old rate and game sense grows a little faster.
+- **The reaction test** is timed on pointer-down (the click path added a paint). Best of five; a false start does not
+  count and two of them cap the bonus at 1. Under 230 ms gives a start bonus of 2, under 300 ms 1. Each test also takes
+  0.3 ms off your player's reaction (less each time in a session, never past the floor).
+- **Market value** adds 0.16 per ms faster than aim implies for entry players (duelists), 0.08 for others.
+- **Scout reports** show reaction as a range that narrows with each look; the player page shows exact ms for your own
+  players and a 40 ms band for others.
+- Save version 5: old saves get reaction from aim and age on load.

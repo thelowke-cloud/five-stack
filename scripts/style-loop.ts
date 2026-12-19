@@ -3,7 +3,7 @@
 //   EDGES=1        round-edge matrix only (tuning)       ONLY=a,b   rows whose name contains a or b
 //   ST='{...}'     override style tuning constants      DIAG=1     per atk/def style counters
 import { Rng, clamp } from '../src/engine/rng';
-import { genPlayer } from '../src/engine/player';
+import { genPlayer, reactOf, reactFromAim } from '../src/engine/player';
 import { playMap, DEFAULT_ORDERS, roundTap, type MatchSide } from '../src/engine/match';
 import { makePatch } from '../src/engine/agents';
 import { MAP_IDS } from '../src/engine/maps/maps';
@@ -25,7 +25,13 @@ function roster(rng: Rng, lvl: number): Player[] {
   return archs.map((a) => { const p = genPlayer(rng, { level: lvl, age: 22, week: 0, archetype: a, taken, spread: 6 }); p.traits = []; return p; });
 }
 function clone(ps: Player[], tag: string, delta = 0, stat?: string): Player[] {
-  return ps.map((p) => { const c = JSON.parse(JSON.stringify(p)) as Player; c.id = tag + p.id; for (const k of STAT_KEYS) if (!stat || k === stat) c.stats[k] = clamp(c.stats[k] + delta, 1, 99); return c; });
+  return ps.map((p) => {
+    const c = JSON.parse(JSON.stringify(p)) as Player; c.id = tag + p.id;
+    // "d points better" means every stat, and the reaction d points of aim used to imply
+    if (!stat || stat === 'react') c.react = reactOf(p) + reactFromAim(p.stats.aim + delta) - reactFromAim(p.stats.aim);
+    for (const k of STAT_KEYS) if ((!stat || k === stat) && stat !== 'react') c.stats[k] = clamp(c.stats[k] + delta, 1, 99);
+    return c;
+  });
 }
 type Side = MatchSide & { prof: Profile };
 function side(ps: Player[], name: string, blend: StyleBlend, q: number, rng: Rng): Side {

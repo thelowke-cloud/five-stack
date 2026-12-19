@@ -59,7 +59,7 @@ export function soloSession(w: World, now: number, rng: Rng, choice: Choice, mod
     const nd = choice === 'random' ? rng.int(0, 3) : 2;
     for (let i = 0; i < nd; i++) { drill(w, choice === 'random' ? rng.pick(STATS) : weakest(w), t); tick(60); }
   }
-  if (choice === 'expert' && isOpen(w, 'warmup')) { if (rng.chance(0.5)) reactionResult(w, 330); else warmUp(w, t); tick(40); }
+  if (choice === 'expert' && isOpen(w, 'warmup')) { if (rng.chance(0.5)) reactionResult(w, 260); else warmUp(w, t); tick(40); }
   const maxGames = opts.captain ? 4 : choice === 'random' ? 16 : 12;
   let broke = false;
   for (let g = 0; g < maxGames; g++) {

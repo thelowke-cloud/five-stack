@@ -28,6 +28,9 @@ export interface Player {
   region: string;         // scouting region
   birthWeek: number;      // absolute game week when born (age = (week - birthWeek)/WEEKS_PER_YEAR)
   stats: Stats;
+  react?: number;         // reaction time in ms (about 140 fastest to 260 slowest); see player.ts reactOf
+  reactFloor?: number;    // hidden: the fastest this player can ever be
+  reactBest?: number;     // the user's personal best on the reaction test (ms)
   potential: number;      // hidden ceiling for stat average (1..100)
   role: Role;
   agents: AgentProf[];

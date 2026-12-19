@@ -3,7 +3,7 @@ import { Rng, clamp } from './rng';
 import type { World } from './world';
 import type { Player, StatKey } from './types';
 import { PACING } from './pacing';
-import { overall, rankName, rankTier, IMMORTAL3_RR, levelForRR, wageAsk } from './player';
+import { overall, rankName, rankTier, IMMORTAL3_RR, levelForRR, wageAsk, reactOf } from './player';
 import { gapFeature, playMatch, DEFAULT_ORDERS, type MatchSide, type MatchResult, type MatchCtx } from './match';
 import { MAP_IDS } from './maps/maps';
 import { feed, moment, nid, rngOf, saveRng, pickIgl, weekStart, quickWeights, MAP_NOISE } from './game';
@@ -55,9 +55,21 @@ export function warmUp(w: World, now: number): boolean {
   return true;
 }
 /** The quick reaction drill: a fast average gives a start bonus for the next game. */
-export function reactionResult(w: World, avgMs: number): number {
-  const b = avgMs < 290 ? 2 : avgMs < 400 ? 1 : 0;
+/** The reaction test: your real best of five taps. A fast best gives a small start bonus for the next game (capped
+ *  at 2, and at 1 after two false starts); every test also sharpens your player's reaction a little, never past their
+ *  hidden floor, less each time in one session. Returns the bonus. */
+export const REACT_TEST = { two: 230, one: 300, trainMs: 0.3 };
+export function reactionResult(w: World, bestMs: number, falseStarts = 0): number {
+  let b = bestMs < REACT_TEST.two ? 2 : bestMs < REACT_TEST.one ? 1 : 0;
+  if (falseStarts >= 2) b = Math.min(b, 1);
   w.solo.warmup = Math.max(w.solo.warmup ?? 0, b);
+  const me = w.players[w.userPlayerId];
+  if (me) {
+    me.reactBest = Math.min(me.reactBest ?? 9999, Math.round(bestMs));
+    const n = w.solo.reactTests ?? 0;
+    me.react = Math.max(me.reactFloor ?? 135, reactOf(me, w.week) - REACT_TEST.trainMs / (1 + n * 0.5));
+    w.solo.reactTests = n + 1;
+  }
   return b;
 }
 

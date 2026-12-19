@@ -191,7 +191,7 @@ const trainView: Screen = {
         <div class="grid2">${(Object.keys(DRILLS) as StatKey[]).map((k) => `<button class="btn small ${s.weekFocus === k ? 'on' : ''}" data-act="train" data-arg="${k}" data-testid="drill-${k}">${esc(DRILLS[k].name)}<span class="bsub">${esc(STAT_LABEL[k])}${s.weekFocus === k ? ' · focus' : ''}</span></button>`).join('')}</div></div>
       <div class="panel"><h2><span>Weekly focus</span>${isOpen(w, 'weekly') ? '' : `<span class="dim">${icon('lock', 'ic s')}</span>`}</h2>
         ${isOpen(w, 'weekly') ? `<div class="seg wrap">${(Object.keys(DRILLS) as StatKey[]).map((k) => `<button class="${s.weekFocus === k ? 'on' : ''}" data-act="weekFocus" data-arg="${k}">${esc(STAT_LABEL[k])}</button>`).join('')}</div><div class="dim" style="font-size:12px;margin-top:6px">Drills on this stat count 30% more.</div>` : `<div class="why-off">${esc(lockReason(w, 'weekly'))}</div>`}</div>
-      <div class="panel"><div class="btns">${isOpen(w, 'warmup') ? '<button class="btn" data-act="open" data-arg="reaction">Reaction drill<span class="bsub">A better start next game</span></button>' : ''}<button class="btn" data-act="takeBreak">Take a break</button></div></div>
+      <div class="panel"><div class="btns">${isOpen(w, 'warmup') ? '<button class="btn" data-act="open" data-arg="reaction">Reaction test<span class="bsub">Best of five, a better start next game</span></button>' : ''}<button class="btn" data-act="takeBreak">Take a break</button></div></div>
       <div class="panel"><h2><span>${esc(me.handle)}</span><span class="dim">${Math.round(overall(me.stats))} overall</span></h2>${statBars(me, { gains: (app as App & { gains?: Partial<Record<StatKey, number>> }).gains })}</div>`;
   },
 };

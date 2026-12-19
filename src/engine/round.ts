@@ -18,6 +18,7 @@ export interface SimPlayerIn {
   agent: string;
   traits: string[];
   eff: Stats;
+  react?: number;           // reaction time in seconds (Part 1, perception round); old callers: from aim
   ctx: { clutch: StatDelta; postplant: StatDelta; retake: StatDelta; firstDuel: StatDelta; };
   loadout: 0 | 1 | 2 | 3;   // pistol, eco upgrade, force, full
   armor: number;            // 0, 25, 50
@@ -450,7 +451,8 @@ export class RoundSim {
     const a = this.m.nodes[p.node], b = this.m.nodes[q.node];
     const dir = Math.atan2(b.y - a.y, b.x - a.x);
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
-    let reaction = T.reactFloor + T.reactSpan * Math.exp(-aim / T.reactScale) - (sense - 50) * T.senseReact;
+    // reaction is its own stat now (who starts shooting first); aim decides how fast and how well the shots land
+    let reaction = (p.inp.react ?? T.reactFloor + T.reactSpan * Math.exp(-aim / T.reactScale)) - (sense - 50) * T.senseReact;
     let turn = (angDiff(p.face, dir) / Math.PI) * Math.max(0.08, T.turnBase - sense * T.turnSense);
     // last alive or outnumbered: the clutch stat takes over
     const mine = this.aliveOf(p.side), theirs = this.aliveOf(p.side === 'atk' ? 'def' : 'atk');

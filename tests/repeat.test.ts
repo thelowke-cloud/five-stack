@@ -16,7 +16,7 @@ describe('text repetition', () => {
     const mk = (name: string, lvl: number): MatchSide => {
       const players = (['fragger', 'support', 'caller', 'anchor', 'flex'] as const).map((a) => genPlayer(rng, { level: lvl, age: 21, week: 0, archetype: a, taken }));
       players[0].traits = ['pistol_tilt'];
-      return { orgId: name, name, tag: name.slice(0, 3).toUpperCase(), players, bench: [], iglId: players[2].id, mapSkill: Object.fromEntries(MAP_IDS.map((m) => [m, 0.5])), tendency: {}, prep: 0, orders: DEFAULT_ORDERS, skinBonus: 0, chemistry: 0, analyst: 0, coach: 0 };
+      return { orgId: name, name, tag: name.startsWith('Opp') ? `O${name.slice(3)}` : name.slice(0, 3).toUpperCase(), players, bench: [], iglId: players[2].id, mapSkill: Object.fromEntries(MAP_IDS.map((m) => [m, 0.5])), tendency: {}, prep: 0, orders: DEFAULT_ORDERS, skinBonus: 0, chemistry: 0, analyst: 0, coach: 0 };
     };
     const me = mk('Home', 60);
     const mem = newMemory(20000);
@@ -41,6 +41,7 @@ describe('text repetition', () => {
       });
     }
     expect(total).toBeGreaterThan(2000);
+    if (dupes.length) console.log("DUPES", dupes.slice(0, 5));
     expect(dupes.slice(0, 10)).toEqual([]);
   });
 });

@@ -3,7 +3,8 @@
 import type { App, Screen } from '../app';
 import { esc, icon, toast, off } from '../dom';
 import { userPlayer } from '../../engine/game';
-import { prepareRanked, finishRanked, currentPlan, warmUp, reactionResult, reviewOptions, applyReview, type RankedOpts } from '../../engine/solo';
+import { prepareRanked, finishRanked, currentPlan, warmUp, reactionResult, reviewOptions, applyReview, REACT_TEST, type RankedOpts } from '../../engine/solo';
+import { reactOf } from '../../engine/player';
 import { JOB_NAME, JOB_HOW, RISK_NAME, PRIORITY_NAME, MONEY_NAME, JOBS_FOR_ROLE, focusOf, focusWord, planLabel, type MatchPlan, type Job } from '../../engine/plan';
 import { AGENTS, agentsForRole } from '../../engine/agents';
 import { MAP_IDS } from '../../engine/maps/maps';
@@ -157,38 +158,48 @@ export async function queueRanked(app: App, opts: RankedOpts) {
 void finishRanked;
 
 // ---------------------------------------------------------------- the reaction drill
-interface Rx { trial: number; ms: number[]; state: 'idle' | 'wait' | 'go' | 'early' | 'done'; goAt: number; timer: number }
+interface Rx { trial: number; ms: number[]; state: 'idle' | 'wait' | 'go' | 'early' | 'done'; goAt: number; timer: number; falseStarts: number; bonus: number }
 let rx: Rx | null = null;
 const TRIALS = 5;
+/** The reaction test: wait for lime, tap. Best of five. A tap before the signal is a false start and does not count;
+ *  two of them cap the bonus. Timed on pointer-down, not on click, so the result is your real reaction. */
 const reactionView: Screen = {
   render(app) {
-    rx ??= { trial: 0, ms: [], state: 'idle', goAt: 0, timer: 0 };
-    const avg = rx.ms.length ? Math.round(rx.ms.reduce((a, b) => a + b, 0) / rx.ms.length) : 0;
-    const msg = { idle: 'Tap to start. Tap again the moment the pad turns lime.', wait: 'Wait for it.', go: 'Now.', early: 'Too early. Tap to try that one again.', done: `Average ${avg} ms.` }[rx.state];
-    const bonus = app.w!.solo.warmup ?? 0;
-    return `${pageHead('Reaction drill')}
-      <div class="panel"><div class="dim" style="font-size:13px">${TRIALS} taps. Under 400 ms on average gives a better start next game; under 290 ms a bit more.</div></div>
-      <button class="rx-pad ${rx.state}" data-act="rxTap" data-testid="rx-pad"><span>${esc(msg)}</span><span class="dim">${rx.ms.map((m) => `${m}`).join(' · ')}</span></button>
-      ${rx.state === 'done' ? `<div class="panel"><div>${bonus > 0 ? `<span class="lime">Start bonus ${bonus}</span> for the next ranked game.` : 'No bonus this time.'}</div><div class="btns mt"><button class="btn" data-act="rxAgain">Again</button><button class="btn primary" data-act="back">Done</button></div></div>` : ''}`;
+    rx ??= { trial: 0, ms: [], state: 'idle', goAt: 0, timer: 0, falseStarts: 0, bonus: 0 };
+    const best = rx.ms.length ? Math.min(...rx.ms) : 0;
+    const me = userPlayer(app.w!);
+    const msg = { idle: rx.trial ? `Tap for try ${rx.trial + 1} of ${TRIALS}.` : 'Tap to start, then tap the moment the pad turns lime.', wait: 'Wait for it.', go: 'Now.', early: 'False start. Tap to try that one again.', done: `Best ${best} ms.` }[rx.state];
+    return `${pageHead('Reaction test')}
+      <div class="panel"><div class="dim" style="font-size:13px">Best of ${TRIALS}. Under ${REACT_TEST.one} ms: a better start next game; under ${REACT_TEST.two} ms: a bit more. Early taps count against you.</div>
+        <div class="row between mt" style="font-size:13px"><span>Your player <b class="num">${Math.round(reactOf(me, app.w!.week))} ms</b></span><span class="dim">${me.reactBest ? `your best test ${me.reactBest} ms` : 'no test yet'}</span></div></div>
+      <div class="rx-pad ${rx.state}" data-testid="rx-pad" role="button" tabindex="0"><span>${esc(msg)}</span><span class="dim">${rx.ms.join(' · ')}${rx.falseStarts ? ` · ${rx.falseStarts} false start${rx.falseStarts > 1 ? 's' : ''}` : ''}</span></div>
+      ${rx.state === 'done' ? `<div class="panel" data-testid="rx-done"><div>${rx.bonus > 0 ? `<span class="lime">Start bonus ${rx.bonus}</span> for the next ranked game.` : 'No bonus this time.'}</div><div class="btns mt"><button class="btn" data-act="rxAgain">Again</button><button class="btn primary" data-act="back">Done</button></div></div>` : ''}`;
+  },
+  mount(app) {
+    const pad = app.root.querySelector<HTMLElement>('.rx-pad'); if (!pad || !rx) return;
+    pad.onpointerdown = (e) => {
+      const t = e.timeStamp || performance.now();
+      if (!rx) return;
+      const show = (st: Rx['state']) => { rx!.state = st; app.render(); };
+      if (rx.state === 'idle' || rx.state === 'early') {
+        show('wait');
+        clearTimeout(rx.timer);
+        rx.timer = window.setTimeout(() => {
+          if (!rx || rx.state !== 'wait') return;
+          rx.state = 'go';
+          const p = app.root.querySelector('.rx-pad'); p?.classList.remove('wait'); p?.classList.add('go'); const s0 = p?.querySelector('span'); if (s0) s0.textContent = 'Now.';
+          requestAnimationFrame(() => { if (rx) rx.goAt = performance.now(); });   // the frame the lime is painted
+        }, 900 + Math.random() * 1600);
+      } else if (rx.state === 'wait') { clearTimeout(rx.timer); rx.falseStarts++; show('early'); }
+      else if (rx.state === 'go' && rx.goAt) {
+        rx.ms.push(Math.max(60, Math.round(t - rx.goAt))); rx.trial++; rx.goAt = 0;
+        if (rx.trial >= TRIALS) { rx.bonus = reactionResult(app.w!, Math.min(...rx.ms), rx.falseStarts); if (rx.bonus > 0) feedback('reward'); app.save(); show('done'); }
+        else show('idle');
+      }
+    };
   },
   unmount() { if (rx) clearTimeout(rx.timer); },
   actions: {
-    rxTap: (app, _a, el) => {
-      if (!rx) return;
-      const pad = el.closest('.rx-pad') as HTMLElement | null;
-      const set = (st: Rx['state']) => { rx!.state = st; app.render(); };
-      if (rx.state === 'idle' || rx.state === 'early') {
-        set('wait');
-        clearTimeout(rx.timer);
-        rx.timer = window.setTimeout(() => { if (!rx || rx.state !== 'wait') return; rx.goAt = performance.now(); rx.state = 'go'; const p = app.root.querySelector('.rx-pad'); p?.classList.remove('wait'); p?.classList.add('go'); const t = p?.querySelector('span'); if (t) t.textContent = 'Now.'; }, 900 + Math.random() * 1600);
-      } else if (rx.state === 'wait') { clearTimeout(rx.timer); set('early'); }
-      else if (rx.state === 'go') {
-        rx.ms.push(Math.round(performance.now() - rx.goAt)); rx.trial++;
-        if (rx.trial >= TRIALS) { const avg = rx.ms.reduce((a, b) => a + b, 0) / rx.ms.length; const b = reactionResult(app.w!, avg); if (b > 0) feedback('reward'); app.save(); set('done'); }
-        else set('idle');
-      }
-      void pad;
-    },
     rxAgain: (app) => { rx = null; app.render(); },
   },
 };

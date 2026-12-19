@@ -4,7 +4,7 @@ import type { Competition, MatchRec } from './comps';
 import type { Patch } from './agents';
 import type { StandingOrders, MatchResult } from './match';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export type CareerStage = 'solo' | 'captain' | 'owner';
 
@@ -22,6 +22,7 @@ export interface Prospect {
   foundAt: number;
   looks: number;           // times scouted
   ranges: Record<StatKey, StatRange>;
+  react?: StatRange;          // reaction time in ms, a range until scouted well
   potLo: number; potHi: number;  // 0..6 tiles: D C B A S S+
   shownTraits: string[];
   hiddenCount: number;
@@ -58,6 +59,7 @@ export interface SoloState {
   focusAt?: number;
   breaks?: number;           // breaks taken this session (each gives less)
   drills?: number;           // drills done this session (each gives less)
+  reactTests?: number;       // reaction tests this session
   weekFocus?: StatKey;       // the stat you drill this week: drills on it count 30% more
   lastWin?: boolean;
   endedOnWin?: boolean;      // the last session ended on a win: a small edge next time

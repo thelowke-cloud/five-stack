@@ -1,4 +1,5 @@
 // Scouting: trips, uncertain reports that narrow with each look, rivals watching the same prospects.
+import { reactOf } from './player';
 import { Rng, clamp } from './rng';
 import type { World, Prospect, Scout, StatRange } from './world';
 import type { Player, StatKey } from './types';
@@ -46,13 +47,17 @@ function makeReport(w: World, s: Scout, p: Player, rng: Rng, prev?: Prospect): P
       if (ranges[k].hi < p.stats[k]) ranges[k].hi = Math.round(p.stats[k]);
     } else ranges[k] = unseen.includes(k) ? { lo: 0, hi: 0, seen: false } : rangeFor(p.stats[k], width, rng);
   }
+  // reaction in ms: about 2.5 ms of range per point of stat width, narrowing with each look
+  const rt = reactOf(p, w.week), rw = width * 2.5;
+  const rlo = Math.round(rt - rng.range(0.2, 0.8) * rw), rhi = Math.round(rlo + rw);
+  const react: StatRange = prev?.react ? { lo: Math.max(prev.react.lo, Math.min(rlo, Math.round(rt))), hi: Math.min(prev.react.hi, Math.max(rhi, Math.round(rt))), seen: true } : { lo: Math.min(rlo, Math.round(rt)), hi: Math.max(rhi, Math.round(rt)), seen: true };
   const t = potTile(p.potential);
   const spread = looks >= 3 ? 0 : looks === 2 ? 1 : s.skill > 60 ? 1 : 2;
   const potLo = clamp(t - rng.int(0, spread), 0, 5), potHi = clamp(t + rng.int(0, spread), 0, 5);
   const shown = p.traits.filter((id) => prev?.shownTraits.includes(id) || !rng.chance((TRAIT_BY_ID[id]?.hidden ?? 0.5) * (1 - s.skill / 160) / looks));
   const rare = p.potential >= 87 || isOddGem(p);
   return {
-    playerId: p.id, scoutId: s.id, foundAt: prev?.foundAt ?? w.now, looks, ranges, potLo, potHi, shownTraits: shown, hiddenCount: p.traits.length - shown.length,
+    playerId: p.id, scoutId: s.id, foundAt: prev?.foundAt ?? w.now, looks, ranges, react, potLo, potHi, shownTraits: shown, hiddenCount: p.traits.length - shown.length,
     note: scoutNote(s, p, w.week, rng, looks), rare, watchers: prev?.watchers ?? [], rescoutAt: 0, status: prev?.status ?? 'open', askWage: wageAsk(p, w.week),
   };
 }

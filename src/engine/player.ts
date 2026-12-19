@@ -41,6 +41,25 @@ export function rollTraits(rng: Rng, n: number, exclude: string[] = []): string[
 
 export interface GenOpts { level: number; age: number; week: number; region?: string; archetype?: Archetype; taken: Set<string>; spread?: number }
 
+// ------------------------------------------------------------------ reaction time
+/** Reaction time, mostly talent. Before this stat existed the duel derived reaction from aim with this curve, so
+ *  generation (and old saves) start from it: the average player at a level reacts as before. */
+export const REACT = { floor: 140, span: 550, scale: 22, min: 135, max: 280, sd: 11, peakTo: 21, slowFrom: 23, fastFrom: 26, slowPerYear: 3, fastPerYear: 8 };
+export function reactFromAim(aim: number): number { return REACT.floor + REACT.span * Math.exp(-aim / REACT.scale); }
+/** Extra milliseconds from age: nothing up to 23, then slowly, then faster after 26. */
+export function reactAge(age: number): number {
+  return Math.max(0, Math.min(age, REACT.fastFrom) - REACT.slowFrom) * REACT.slowPerYear + Math.max(0, age - REACT.fastFrom) * REACT.fastPerYear;
+}
+/** A player's reaction time in ms. Old saves derive it from aim and age the first time it is asked. */
+export function reactOf(p: Player, week?: number): number {
+  if (p.react === undefined) {
+    const age = week === undefined ? 21 : ageOf(p, week);
+    p.react = clamp(Math.round(reactFromAim(p.stats.aim) + reactAge(age)), REACT.min, REACT.max);
+    p.reactFloor = Math.max(REACT.min, p.react - 12);
+  }
+  return p.react;
+}
+
 export function genPlayer(rng: Rng, o: GenOpts): Player {
   const region = o.region ? REGION_BY_ID[o.region] : rng.weighted(REGIONS, REGIONS.map((r) => r.depth));
   let arch: Archetype = o.archetype ?? rng.weighted<Archetype>(['fragger', 'support', 'caller', 'anchor', 'flex'], [3, 2.2, 1.2, 1.6, 2]);
@@ -69,8 +88,11 @@ export function genPlayer(rng: Rng, o: GenOpts): Player {
   const id = `p${rng.nextU32().toString(36)}${o.taken.size.toString(36)}`;
   const birthWeek = Math.round(o.week - o.age * PACING.weeksPerSeason);
   const rr = rrForLevel(o.level) + rng.gauss(0, 60);
+  // reaction: what aim used to imply, plus talent noise and age; entry players skew a little faster
+  const react = clamp(Math.round(reactFromAim(stats.aim) + rng.gauss(role === 'duelist' ? -4 : 0, REACT.sd) + reactAge(o.age)), REACT.min, REACT.max);
+  const reactFloor = Math.max(REACT.min, react - Math.round(rng.range(4, 18)));
   return {
-    id, handle: makeHandle(rng, o.taken), lang: region.lang, region: region.id, birthWeek, stats, potential, role, agents, traits, revealed: [],
+    id, handle: makeHandle(rng, o.taken), lang: region.lang, region: region.id, birthWeek, stats, react, reactFloor, potential, role, agents, traits, revealed: [],
     form: 0, formHistory: [], morale: 60, fatigue: 0, contract: null, rr, peakRr: rr, peakDiv: -1, fame: 0, friends: [], matches: 0, kills: 0, deaths: 0,
     joinedWeek: o.week, benchWeeks: 0, bestMap: traits.includes('map_specialist') ? rng.pick(['saltworks', 'kiln', 'longreach', 'bellhouse', 'quarry']) : undefined,
   };
@@ -117,14 +139,18 @@ export function developWeek(p: Player, rng: Rng, d: DevInput): Partial<Stats> {
       out[k] = (out[k] ?? 0) + g;
     }
   }
-  // decline: reactions go first
+  // reaction goes first: a young player sharpens toward their floor, then it slows from 23, faster after 26
+  const r = reactOf(p, d.week);
+  if (a <= REACT.peakTo) p.react = Math.max(p.reactFloor ?? REACT.min, r - 1.5 / W);
+  else p.react = Math.min(REACT.max, r + ((a > REACT.fastFrom ? REACT.fastPerYear : a > REACT.slowFrom ? REACT.slowPerYear : 0) / W) * rng.range(0.6, 1.4));
+  // aim holds longer; game sense keeps growing
   if (a > PACING.declineStartAge) {
     const yrs = a - PACING.declineStartAge;
     const dec = (PACING.declinePerSeason / W) * (1 + yrs * 0.6);
-    out.aim = (out.aim ?? 0) - dec * rng.range(0.7, 1.3);
-    out.clutch = (out.clutch ?? 0) - dec * 0.4;
-    out.cons = (out.cons ?? 0) - dec * 0.2;
-    out.sense = (out.sense ?? 0) + dec * 0.15; // reads the game better, shoots worse
+    out.aim = (out.aim ?? 0) - dec * 0.5 * rng.range(0.7, 1.3);
+    out.clutch = (out.clutch ?? 0) - dec * 0.3;
+    out.cons = (out.cons ?? 0) - dec * 0.15;
+    out.sense = (out.sense ?? 0) + dec * 0.2;
   }
   for (const k of STAT_KEYS) if (out[k]) p.stats[k] = clamp(p.stats[k] + out[k]!, 1, 99);
   return out;
@@ -148,8 +174,12 @@ export function formWord(p: Player, tilt = 0): 'hot' | 'wild' | 'ok' | 'tilted' 
 }
 
 /** What the market pays for: weighted toward what wins rounds (aim and game sense). */
-export function marketValue(s: Stats): number {
-  return (s.aim * 2.6 + s.sense * 1.4 + s.util * 0.5 + s.clutch * 0.5 + s.comms * 0.5 + s.cons * 0.5) / 6.0;
+export function marketValue(s: Stats, p?: Player): number {
+  const base = (s.aim * 2.6 + s.sense * 1.4 + s.util * 0.5 + s.clutch * 0.5 + s.comms * 0.5 + s.cons * 0.5) / 6.0;
+  if (!p) return base;
+  // reaction is priced in against what aim would imply: most for entry players
+  const edge = (reactFromAim(s.aim) - reactOf(p)) * (p.role === 'duelist' ? 0.16 : 0.08);
+  return base + edge;
 }
 
 export const STAR_WAGE = { from: 65, perPoint: 0.02 };
@@ -165,7 +195,7 @@ export function starChemistry(starters: Player[]): number {
 }
 
 export function wageAsk(p: Player, week: number): number {
-  const ov = marketValue(p.stats);
+  const ov = marketValue(p.stats, p);
   const age = ageOf(p, week);
   // stars cost more than their stats: 2% more per point of market value above 65 (round 3)
   const star = 1 + Math.max(0, ov - STAR_WAGE.from) * STAR_WAGE.perPoint;
