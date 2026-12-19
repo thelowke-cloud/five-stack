@@ -8,7 +8,7 @@ import { playMatch } from './match';
 import { MAP_IDS } from './maps/maps';
 import { STAT_KEYS, type Player } from './types';
 import { TRAIT_BY_ID } from './traits';
-import { offerContract } from './roster';
+import { offerContract, askingWage } from './roster';
 import { wageAsk, overall } from './player';
 
 export const TRIAL_SESSIONS = 3;
@@ -79,7 +79,7 @@ export function endTrial(w: World, playerId: string, sign: boolean): { ok: boole
   const p = w.players[playerId];
   if (!pr || !p) return { ok: false, reason: 'Not available.' };
   if (sign) {
-    const r = offerContract(w, playerId, Math.max(pr.askWage, wageAsk(p, w.week)));
+    const r = offerContract(w, playerId, Math.max(pr.askWage, askingWage(w, playerId)));
     if (!r.ok) return r;
     pr.status = 'signed';
   } else pr.status = 'open';

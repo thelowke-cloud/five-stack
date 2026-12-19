@@ -129,3 +129,48 @@ Decisions made without being able to ask. Newest at the bottom of each section.
 - **Balance policies are style-aware.**
   - Each policy runs the book that suits how it recruits: aim plays Tempo, deep plays Structure, balanced plays Reads, and stars picks the style its roster fits best and counters a clear read of the opponent.
   - All policies review the next opponent and spend the remaining prep slots practising, or resting when tired.
+
+### Part 2: rewarding ladder
+
+- **Both finalists go up from Contender and Invite.** Lower divisions still send only the playoff winner. I tried also promoting both finalists from Elite: the climb was no faster within noise, so I kept to the brief. The switch is `TOP_TWO_FROM` in `game.ts`.
+- **Challengers splits now run in step with the ladder.** They are 4 weeks long, with two matchdays a week. The bottom two swap with the waiting Invite promotions at every split end, so an Invite promotion waits at most one split (12 hours) instead of up to 21.
+- **The promotion track says exactly what is needed.**
+  - "Win k of your last n to be sure of the playoff" is computed from the table. k is the smallest number of wins after which no more than three other teams can still finish level or above.
+  - During the playoff it reads "Win the semi-final to go up" (Contender and Invite) or "Win the semi-final and the final to go up".
+  - It only reads the current division's competitions: an Invite team waiting for Challengers still plays Invite.
+- **Always something to play.** When the team has nothing due in the next two hours, Home offers a quick cup: four teams within one tier, bo1, first match in ten minutes, small prizes. A scrim link sits next to it.
+- **One unlock per division, the next one shown on the track.**
+  - Open: playbook and prep slots.
+  - Intermediate: scrims.
+  - Advanced: hiring an analyst.
+  - Elite: the half-time style call in live matches.
+  - Contender: building the bootcamp.
+  - Invite: one more sponsor slot.
+  - Challengers: circuit qualifiers (already the rule).
+  - Unlocks follow the highest division reached, so a relegation does not take them away.
+- **Wins pay.**
+  - The league pays a win bonus for league and circuit matches: $150 in Open, rising to $2,500 on the circuit, ×1.5 for a bo3.
+  - From the third win in a row there is a streak bonus: +15% per extra win, capped at +50%.
+  - Cups pay only their prizes. Paying win bonuses in quick cups made money explode about tenfold.
+  - Sponsor offers were scaled to 40% of their old size. Together these put sponsors at about a third of income (BALANCE.md).
+- **Losses teach.**
+  - After a close loss to a stronger team, each starter gains 0.15–0.6 in their weakest of aim, game sense, utility and comms, up to their potential.
+  - Close means the last map lost by 3 rounds or fewer, or a series that went the distance. Stronger means the opponent's fast-model power is at least a point higher.
+  - The result screen shows each player's gain.
+- **A promotion is an event.** The full-screen moment shows the badge, a count-up of the playoff prize and the new fans (40 × (division + 2)²), the new division's strongest two teams plus the rival if it is there, and the unlock. Playoff finals were already held for live viewing; brackets were already drawn as brackets.
+- **Org tab:** trophy shelf, a career timeline (promotions, trophies and milestones), the 12 milestones with their small rewards (cash, fans, chemistry or familiarity), and the unlock list.
+
+### Part 3: fixes
+
+- **Toasts live in a 44 px strip at the top that pushes the whole app down while it shows.**
+  - Every full-screen layer (overlay, sheet, moment) starts below the strip.
+  - A floating toast always sits on something. A strip that moves the content cannot.
+  - A new toast replaces the old one rather than stacking.
+- **Trials are three off-the-books sessions.**
+  - The trialist plays instead of the weakest non-user starter against a team within one tier.
+  - Each session narrows every stat range to about half its width around the truth and shows a hidden trait three times in four.
+  - A watching org can sign the player during the trial: a weekly chance that grows with the number of watchers and the player's potential.
+  - At most two trials at a time.
+  - Signing uses the real asking wage. A unit test caught that the old trial button offered the base wage, which good players refused.
+- **3-of-5 rule.** The circuit points rule moved into an exported function (`applyThreeOfFive`) so it can be unit-tested. The behaviour is unchanged.
+- **Live-call test.** The live viewer's state is exposed as a test hook (`__fs.live()`). The test compares every round already shown before and after each call.

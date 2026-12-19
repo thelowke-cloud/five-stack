@@ -249,8 +249,8 @@ if (!isMainThread) {
     const wk = new Worker(new URL(import.meta.url), { workerData: { jobs: chunk, days, full } });
     wk.on('message', (m: { ok?: CareerResult; err?: string }) => {
       done++;
-      if (m.ok) results.push(m.ok); else console.error(m.err);
-      if (done % 50 === 0) console.log(`${done}/${jobs.length} careers, ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+      if (m.ok) { results.push(m.ok); mkdirSync('scratch', { recursive: true }); writeFileSync(out + '.partial', JSON.stringify(results)); } else console.error(m.err);
+      if (done % (full ? 5 : 50) === 0) console.log(`${done}/${jobs.length} careers, ${((Date.now() - t0) / 1000).toFixed(0)}s`);
     });
     wk.on('exit', () => resolve());
     wk.on('error', (e) => { console.error(e); resolve(); });

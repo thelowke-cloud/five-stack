@@ -5,7 +5,7 @@ Backlog of everything agreed so far, split into rounds. Each round is one Claude
 ## Round 1 — done
 Engine, spatial round sim, map viewer, ladder, Challengers, top circuit, scouting, three career stages, text, PWA and APK.
 
-## Round 2 — prompt written (`five-stack-round-2-prompt.md`)
+## Round 2 — done (see REPORT.md; one target missed: utility is worth well under half of aim)
 - Three play styles in a loop: Tempo, Structure, Reads.
 - Preparation: prep slots, VOD review with probability ranges, scrims.
 - Rewarding ladder: faster promotion, promotion track, an unlock per division, promotion events, wins pay.

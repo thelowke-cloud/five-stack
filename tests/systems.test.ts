@@ -256,3 +256,44 @@ describe('saves', () => {
     expect(Object.values(m.orgs).filter((o) => o.roster.length).every((o) => !!o.play)).toBe(true);
   });
 });
+
+describe('trials', () => {
+  it('sessions narrow the report and can show hidden traits; then sign or release; a watching rival can sign mid-trial', async () => {
+    const { startTrial, trialSession, endTrial, trialsWeek, TRIAL_SESSIONS } = await import('../src/engine/trials');
+    const w = withTeam('trial');
+    const o = userOrg(w)!; o.money = 1e6;
+    let now = T0;
+    sendScout(w, w.scouts[0].id, REGIONS[1].id, now);
+    now += PACING.scoutTripMs + 1000; scoutingTick(w, now);
+    const pr = w.prospects.find((x) => !w.players[x.playerId].contract)!;
+    expect(pr).toBeTruthy();
+    const p = w.players[pr.playerId];
+    p.traits = ['nervous', 'grinder']; pr.shownTraits = []; pr.hiddenCount = 2;
+    const width = (x: typeof pr) => Object.values(x.ranges).filter((r) => r.seen).reduce((a, r) => a + r.hi - r.lo, 0);
+    const w0 = width(pr);
+    expect(startTrial(w, p.id, now).ok).toBe(true);
+    expect(pr.status).toBe('trial');
+    for (let i = 0; i < TRIAL_SESSIONS; i++) expect(trialSession(w, p.id, now)).toBeTruthy();
+    expect(trialSession(w, p.id, now)).toBeNull();
+    expect(width(pr)).toBeLessThan(w0);
+    expect(pr.shownTraits.length).toBeGreaterThan(0);
+    for (const [k, r] of Object.entries(pr.ranges)) { const v = (p.stats as Record<string, number>)[k]; expect(r.lo).toBeLessThanOrEqual(Math.ceil(v)); expect(r.hi).toBeGreaterThanOrEqual(Math.floor(v)); }
+    expect(endTrial(w, p.id, true).ok).toBe(true);
+    expect(p.contract?.orgId).toBe(o.id);
+    // a second prospect: released after the trial goes back to the list
+    const pr2 = w.prospects.find((x) => x.status === 'open' && !w.players[x.playerId].contract);
+    if (pr2) {
+      startTrial(w, pr2.playerId, now);
+      endTrial(w, pr2.playerId, false);
+      expect(pr2.status).toBe('open');
+      // a rival watching can sign the player while the trial runs
+      startTrial(w, pr2.playerId, now);
+      const rival = Object.values(w.orgs).find((x) => x.isRival)!;
+      pr2.watchers = [rival.id, rival.id, rival.id, rival.id, rival.id];
+      let lost = false;
+      for (let k = 0; k < 40 && !lost; k++) { trialsWeek(w, new Rng('tw' + k)); lost = pr2.status === 'lost'; }
+      expect(lost).toBe(true);
+      expect(w.players[pr2.playerId].contract?.orgId).toBe(rival.id);
+    }
+  });
+});
