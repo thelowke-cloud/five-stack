@@ -106,6 +106,10 @@ export interface World {
   stats: { incomeBySource: Ledger; gamesPlayed: number };
   practiceFocus: Record<string, number>;  // map -> practice weight
   trainingFocus: StatKey | null;
+  reviews?: Record<string, string[]>;      // opponent org id -> reviewed record keys
+  prep?: { key: string; used: string[] };  // prep slots spent for the next match
+  scrims?: { at: number; week: number; opp: string; won: boolean; score: string; hidden: boolean; detail?: string }[];
+  relations?: Record<string, number>;      // org id -> relationship (-10..10), for scrim requests
 }
 
 export function emptyLedger(): Ledger { return { prize: 0, wages: 0, sponsor: 0, merch: 0, staff: 0, facilities: 0, transfers: 0, stipend: 0, skins: 0 }; }

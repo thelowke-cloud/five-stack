@@ -20,6 +20,8 @@ import QUICKFIT from './quickfit.json';
 import { retirementCheck, dropSkin } from './career';
 import { maybeTryoutOffer, finishTraining } from './solo';
 import { scoutingTick } from './scouting';
+import { playOf, sideStyle, readOf, recordMatch, weeklyPlaybook, patchDrift, prepLevel } from './playbook';
+import { matchupEdge, styleQ, teamFit } from './style';
 
 export const LADDER: TierKey[] = ['open', 'intermediate', 'advanced', 'elite', 'contender', 'invite'];
 export const STAGE_OF: Record<CompKind, number> = { ladder: 0, ranked: 0, online: 0.05, mixed: 0.2, challengers: 0.25, qualifier: 0.35, invitational: 0.4, cup: 0.5, kickoff: 0.55, masters: 0.75, champions: 0.95 };
@@ -97,7 +99,7 @@ export function pickIgl(w: World, org: Org): string | null {
 export function createWorld(seed: string, now: number, handle: string): World {
   const rng = new Rng(`world:${seed}`);
   const w: World = {
-    version: 3, seed, epoch: now, now, week: 0, season: 1, patch: makePatch(1, rng.nextU32()),
+    version: 4, seed, epoch: now, now, week: 0, season: 1, patch: makePatch(1, rng.nextU32()),
     players: {}, orgs: {}, comps: {}, matches: {}, details: {}, userPlayerId: '', userOrgId: null, rivalOrgId: '', stage: 'solo',
     solo: { energy: PACING.energyMax, energyAt: now, trainingUntil: 0, trainingStat: null, rankedGames: 0, wins: 0, placementsLeft: PACING.placementGames, contacts: [], history: [], tryoutOffers: [], playTimeSec: 0 },
     feed: [], feedSeq: 1, cards: [], cardLog: [], scouts: [], prospects: [], staff: [], sponsors: [], skins: [], facilities: { bootcamp: 0, gaming: 0, analysis: 0 },
@@ -147,6 +149,7 @@ export function createWorld(seed: string, now: number, handle: string): World {
   // first season
   setupSeason(w, 1);
   w.ladderMap = MAP_IDS[0];
+  for (const o of Object.values(w.orgs)) playOf(w, o);
   return w;
 }
 
@@ -174,6 +177,7 @@ export function setupSeason(w: World, season: number) {
     w.patch = makePatch(season, rng.nextU32());
     feed(w, 'patch', { season, buffs: w.patch.notes.filter((n) => n.delta > 0).map((n) => AGENT_BY_ID[n.agent].name).join(', '), nerfs: w.patch.notes.filter((n) => n.delta < 0).map((n) => AGENT_BY_ID[n.agent].name).join(', ') }, { important: true });
     for (const o of Object.values(w.orgs)) { o.circuitPoints = 0; o.pointsCore = []; }
+    patchDrift(w, rng);
   }
   saveRng(w, rng);
 }
@@ -554,13 +558,21 @@ export function orgSide(w: World, org: Org, oppId: string | null, matchId?: stri
   const chem = teamChemistry(w, org, starters);
   const analyst = org.isUser ? (w.staff.find((s) => s.role === 'analyst')?.skill ?? 0) / 100 : clamp((org.rep - 30) / 80, 0, 0.8);
   const coach = org.isUser ? (w.staff.find((s) => s.role === 'coach')?.skill ?? 0) / 100 : clamp((org.rep - 30) / 90, 0, 0.7);
-  const prep = org.isUser ? (matchId ? w.studied[matchId] ?? 0 : 0) : clamp(analyst * 0.8 + (oppId ? 0.1 : 0), 0, 0.85);
+  // the playbook: style, real habits (what the sim plays from) and what prep says about the opponent
+  const book = playOf(w, org);
+  const { style } = sideStyle(w, org, starters);
+  const read = readOf(w, org, oppId);
+  const prep = read ? read.conf : 0;
   const tendency: MatchSide['tendency'] = {};
-  const r = new Rng(`tend:${org.id}:${org.igl ?? ''}`);
-  for (const m of MAP_IDS) tendency[m] = { siteA: clamp(0.5 + r.gauss(0, 0.22), 0.1, 0.9), stackA: clamp(0.5 + r.gauss(0, 0.2), 0.1, 0.9) };
+  for (const m of MAP_IDS) tendency[m] = { siteA: book.prof.siteA[m] ?? 0.5, stackA: 0.5 };
+  const botOrders = { ...DEFAULT_ORDERS, pace: clamp(Math.round(book.prof.pace * 1.4) / 2, -1, 1), ecoDiscipline: book.prof.save };
   const skinBonus = org.isUser ? Math.min(0.05, w.skins.filter((s) => s.equipped).reduce((s, k) => s + k.bonus, 0) + skinSetBonus(w)) : 0;
   const mapSkill = { ...org.mapPrefs };
-  return { orgId: org.id, name: org.name, tag: org.tag, players: starters, bench, iglId: org.igl, mapSkill, tendency, prep, orders: org.isUser ? w.orders : DEFAULT_ORDERS, skinBonus, chemistry: chem, analyst, coach, forcedAgents: org.isUser ? (w as World & { agentPicks?: Record<string, string> }).agentPicks ?? {} : undefined };
+  return {
+    orgId: org.id, name: org.name, tag: org.tag, players: starters, bench, iglId: org.igl, mapSkill, tendency, prep, orders: org.isUser ? w.orders : botOrders, skinBonus, chemistry: chem, analyst, coach,
+    forcedAgents: org.isUser ? (w as World & { agentPicks?: Record<string, string> }).agentPicks ?? {} : undefined,
+    style, lurker: book.prof.lurker, adapt: !org.isUser && book.adapt, read, fav: book.prof.fav,
+  };
 }
 
 export function skinSetBonus(w: World): number {
@@ -623,11 +635,24 @@ export function teamPowerQuick(w: World, orgId: string, map?: string): number {
   return f.reduce((s, x, i) => s + x * Math.max(0, wt[i]), 0) / norm;
 }
 
+/** Style and preparation in the fast model: the matchup edge of the two playbooks as they would be
+ *  executed (fit x familiarity), and how much each side knows about the other. Weights from fit-quick. */
+export function styleTerm(w: World, aId: string, bId: string): number {
+  const A = w.orgs[aId], B = w.orgs[bId];
+  if (!A || !B) return 0;
+  const sa = A.roster.slice(0, 5).map((id) => w.players[id]).filter(Boolean), sb = B.roster.slice(0, 5).map((id) => w.players[id]).filter(Boolean);
+  const pa = playOf(w, A), pb = playOf(w, B);
+  const qa = styleQ(teamFit(sa, A.igl), pa.fam), qb = styleQ(teamFit(sb, B.igl), pb.fam);
+  const fit = QUICKFIT as { style?: number; prep?: number };
+  return (fit.style ?? 0) * matchupEdge(pa.blend, qa, pb.blend, qb) + (fit.prep ?? 0) * (prepLevel(w, A, bId) - prepLevel(w, B, aId));
+}
+
 /** Fast match model for bot-vs-bot games: per-round logistic on fitted feature weights. */
-export function quickMatch(w: World, m: MatchRec, rng: Rng): { winner: 0 | 1; maps: [number, number][] } {
+export function quickMatch(w: World, m: MatchRec, rng: Rng): { winner: 0 | 1; maps: [number, number][]; names: string[] } {
   const need = Math.ceil(m.bo / 2);
   const won: [number, number] = [0, 0];
   const maps: [number, number][] = [];
+  const names: string[] = [];
   const pool = m.map ? [m.map] : rng.shuffle([...MAP_IDS]);
   let k = 0;
   while (won[0] < need && won[1] < need) {
@@ -637,6 +662,7 @@ export function quickMatch(w: World, m: MatchRec, rng: Rng): { winner: 0 | 1; ma
     const wt = quickWeights(lvl);
     let z = 0;
     for (let i = 0; i < wt.length; i++) z += wt[i] * (fa[i] - fb[i]);
+    z += styleTerm(w, m.a!, m.b!);
     z += rng.gauss(0, 0.18); // today's form
     const p = 1 / (1 + Math.exp(-z));
     const sc: [number, number] = [0, 0];
@@ -648,10 +674,10 @@ export function quickMatch(w: World, m: MatchRec, rng: Rng): { winner: 0 | 1; ma
       if (n > 24 && Math.abs(sc[0] - sc[1]) >= 2 && n % 2 === 0) break;
       if (n > 60) break;
     }
-    maps.push(sc);
+    maps.push(sc); names.push(map);
     won[sc[0] > sc[1] ? 0 : 1]++;
   }
-  return { winner: won[0] > won[1] ? 0 : 1, maps };
+  return { winner: won[0] > won[1] ? 0 : 1, maps, names };
 }
 
 // ------------------------------------------------------------------------------- playing matches
@@ -682,9 +708,11 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
   let detail: MatchResult | null = null;
   let winner: 0 | 1;
   let maps: [number, number][];
+  let fullMaps: MatchResult['maps'] | null = null;
+  let quickMapNames: string[] = [];
   if (user && w.flags.quickSim && !opts.result) {
     const q = quickMatch(w, m, rng);
-    winner = q.winner; maps = q.maps;
+    winner = q.winner; maps = q.maps; quickMapNames = q.names;
     for (const o of [A, B]) for (const id of o.roster.slice(0, 5)) { const p = w.players[id]; if (!p) continue; p.fatigue = clamp(p.fatigue + PACING.fatiguePerMap * maps.length * traitNum(p.traits, 'fatigueGain'), 0, 100); p.matches++; const rating = clamp(1 + rng.gauss(0, 0.2) + ((o === A) === (winner === 0) ? 0.08 : -0.08), 0.3, 2); p.formHistory.push(+rating.toFixed(2)); if (p.formHistory.length > 12) p.formHistory.shift(); p.form = clamp(p.form * 0.8 + (rating - 1) * 8, -10, 10); }
   } else if (user) {
     // the user's team is always team 0 in the stored detail
@@ -699,10 +727,11 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
     const d = playMatch(sa, sb, { bo: m.bo, stage, lan: !!c?.lan, fixedMap: m.map, patch: w.patch, seed: `${w.seed}:${m.id}`, log: false, week: w.week });
     winner = d.winner;
     maps = d.maps.map((x) => x.score);
+    fullMaps = d.maps;
     applyPlayerLines(w, d, [A, B]);
   } else {
     const q = quickMatch(w, m, rng);
-    winner = q.winner; maps = q.maps;
+    winner = q.winner; maps = q.maps; quickMapNames = q.names;
     // fatigue and form drift for bot players
     for (const o of [A, B]) for (const id of o.roster.slice(0, 5)) {
       const p = w.players[id]; if (!p) continue;
@@ -713,6 +742,12 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
       p.form = clamp(p.form * 0.8 + (rating - 1) * 8, -10, 10);
     }
   }
+  // what each team played goes into its records (full-sim maps exactly, fast-model maps sampled from the profile)
+  if (detail) {
+    const flip = m.b === w.userOrgId;
+    recordMatch(w, m.id, flip ? m.b : m.a, flip ? m.a : m.b, detail.winner, detail.maps.map((mp) => ({ map: mp.map, score: mp.score, full: mp })), rng);
+  } else if (fullMaps) recordMatch(w, m.id, m.a, m.b, winner, fullMaps.map((mp) => ({ map: mp.map, score: mp.score, full: mp })), rng);
+  else recordMatch(w, m.id, m.a, m.b, winner, maps.map((sc, i) => ({ map: quickMapNames[i] ?? m.map ?? MAP_IDS[i % MAP_IDS.length], score: sc })), rng);
   saveRng(w, rng);
   m.played = true;
   m.winner = winner === 0 ? m.a : m.b;
@@ -850,6 +885,7 @@ function weekly(w: World, rng: Rng) {
   scoutingWeek(w, rng);
   econWeek(w, rng);
   onWeekDrama(w, rng);
+  weeklyPlaybook(w, rng);
   retirementCheck(w);
   maybeTryoutOffer(w, rng);
   if (userOrg) { w.fanHistory.push(userOrg.fans); w.moneyHistory.push(userOrg.money); if (w.fanHistory.length > 60) w.fanHistory.shift(); if (w.moneyHistory.length > 60) w.moneyHistory.shift(); }

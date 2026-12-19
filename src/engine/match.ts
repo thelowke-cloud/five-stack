@@ -1,7 +1,7 @@
 // Match simulation: veto, agent comps, economy, rounds (spatial sim), timeouts, tilt and momentum.
 import { Rng, clamp } from './rng';
 import { getMap, MAP_IDS } from './maps/maps';
-import { simulateRound, newMemory, type SimPlayerIn, type TeamIn, type TeamMemory, type RoundResult } from './round';
+import { simulateRound, newMemory, STYLE_IDS, type SimPlayerIn, type TeamIn, type TeamMemory, type RoundResult, type StyleIn, type StyleId, type StyleBlend } from './round';
 import { AGENT_BY_ID, agentsForRole, type Patch, type AbilityKind } from './agents';
 import type { Player, Stats, StatDelta, Side } from './types';
 import { STAT_KEYS } from './types';
@@ -38,9 +38,16 @@ export interface MatchSide {
   analyst: number;            // 0..1 staff quality that sharpens prep
   coach: number;              // 0..1 improves timeouts and economy calls
   forcedAgents?: Record<string, string>; // player id -> agent the player chose (else auto)
+  style?: StyleIn;            // playstyle blend and execution quality (fit x familiarity)
+  lurker?: string | null;     // who takes the lurks (tendency profile)
+  adapt?: boolean;            // changes style between maps toward what beats the opponent
+  /** What this side's preparation says about the opponent (from reviewed records, never the truth). */
+  read?: { siteA: Record<string, number>; pistolA: number; pistolConf: number; fav: Record<string, 'A' | 'B'>; conf: number };
+  fav?: Record<string, 'A' | 'B'>;   // own favourite execute site per map (tendency profile)
 }
 
 export interface MatchCtx {
+  practice?: boolean; // a scrim: off the books, practice traits apply instead of stage traits
   bo: 1 | 3 | 5;
   stage: number;     // 0..1 pressure
   lan: boolean;
@@ -73,6 +80,19 @@ export interface RoundSummary {
   seed?: string;
   score: [number, number];
   calls: string[];
+  st?: [StyleId | null, StyleId | null]; // style each team played this round [team0, team1]
+  site?: 'A' | 'B' | null;               // where the attack went
+  fc?: number;                           // time of first contact
+}
+
+/** Per-team style counters over a map (what the result screen's "why" line is built from). */
+export interface StyleTally {
+  rounds: Record<StyleId, number>; won: Record<StyleId, number>;   // rounds played and won in each style
+  stall: number; stallHits: number; baited: number; peekKills: number; peekDeaths: number;
+  lurkKills: number; antiExec: number; known: number; reads: number; rushes: number; rushStopped: number;
+}
+export function newTally(): StyleTally {
+  return { rounds: { tempo: 0, structure: 0, reads: 0 }, won: { tempo: 0, structure: 0, reads: 0 }, stall: 0, stallHits: 0, baited: 0, peekKills: 0, peekDeaths: 0, lurkKills: 0, antiExec: 0, known: 0, reads: 0, rushes: 0, rushStopped: 0 };
 }
 
 export interface MapResult {
@@ -85,6 +105,8 @@ export interface MapResult {
   keyRounds: number[];       // indices into rounds
   comps: [string[], string[]];
   firstAtk: 0 | 1;
+  tally?: [StyleTally, StyleTally];
+  blends?: [StyleBlend | null, StyleBlend | null]; // style each team set out with on this map
 }
 
 export interface MatchResult {
@@ -100,6 +122,7 @@ export interface MatchResult {
 export interface LiveCalls {
   timeout?: boolean;
   pace?: number;
+  style?: StyleBlend;   // a half-time adjustment: takes effect from the next half, at a familiarity cost
   sub?: { out: string; in: string };
 }
 export type LiveHook = (state: { map: number; round: number; score: [number, number] }) => LiveCalls | undefined;
@@ -134,14 +157,16 @@ export function veto(a: MatchSide, b: MatchSide, bo: 1 | 3 | 5, rng: Rng): Match
 }
 
 /** Choose agents: each player's best agent for their role on this patch; guarantee smokes. */
-export function pickComp(players: Player[], patch: Patch, forced: Record<string, string> = {}): string[] {
+/** Agent comp. A playbook can ask for a kit (a structured team wants mollies to hold its chokes). */
+export function pickComp(players: Player[], patch: Patch, forced: Record<string, string> = {}, kitPref?: AbilityKind): string[] {
   const used = new Set<string>();
   const comp: string[] = [];
   for (const p of players) {
     const f = forced[p.id];
     if (f && AGENT_BY_ID[f] && !used.has(f)) { used.add(f); comp.push(f); continue; }
     const opts = p.agents.length ? p.agents : agentsForRole(p.role).map((a) => ({ agent: a.id, prof: 0.4 }));
-    const best = [...opts].filter((o) => !used.has(o.agent)).sort((x, y) => y.prof * (patch.potency[y.agent] ?? 1) - x.prof * (patch.potency[x.agent] ?? 1))[0];
+    const val = (o: { agent: string; prof: number }) => o.prof * (patch.potency[o.agent] ?? 1) * (kitPref && (AGENT_BY_ID[o.agent]?.kit[kitPref] ?? 0) > 0 ? 1.35 : 1);
+    const best = [...opts].filter((o) => !used.has(o.agent)).sort((x, y) => val(y) - val(x))[0];
     const ag = best?.agent ?? agentsForRole(p.role).find((a) => !used.has(a.id))?.id ?? 'vesper';
     used.add(ag); comp.push(ag);
   }
@@ -193,7 +218,8 @@ function effStats(p: Player, side: MatchSide, ctx: MatchCtx, live: Live, map: st
   s.aim *= 1 + skin * 0.1; s.cons *= 1 + skin * 0.1;
   // traits
   addDelta(s, traitMods(p.traits, 'always'));
-  addDelta(s, traitMods(p.traits, 'stage'), ctx.stage);
+  if (ctx.practice) addDelta(s, traitMods(p.traits, 'practice'));
+  else addDelta(s, traitMods(p.traits, 'stage'), ctx.stage);
   if (ctx.lan) addDelta(s, traitMods(p.traits, 'lan'));
   if (situ.pistol) addDelta(s, traitMods(p.traits, 'pistol'));
   if (situ.buy === 'eco') addDelta(s, traitMods(p.traits, 'eco'));
@@ -223,11 +249,34 @@ function shotCaller(side: MatchSide, players: Player[], tiltOf: (id: string) => 
 
 // ---------------------------------------------------------------------------- map
 
+const COUNTER: Record<StyleId, StyleId> = { tempo: 'structure', reads: 'tempo', structure: 'reads' };
+/** Between maps: an adaptive team shifts a third of its blend toward the counter of what it just faced,
+ *  and runs those calls a little worse than its own. */
+export function adaptSide(s: MatchSide, opp: StyleTally): MatchSide {
+  if (!s.adapt || !s.style) return s;
+  const tot = STYLE_IDS.reduce((a, k) => a + opp.rounds[k], 0);
+  if (!tot) return s;
+  const main = STYLE_IDS.reduce((a, k) => (opp.rounds[k] > opp.rounds[a] ? k : a), 'tempo' as StyleId);
+  if (opp.rounds[main] / tot < 0.45) return s;
+  const target = COUNTER[main];
+  const b = { ...s.style.blend };
+  for (const k of STYLE_IDS) b[k] = b[k] * 0.67 + (k === target ? 0.33 : 0);
+  const qBy = s.style.qBy ?? { tempo: s.style.q, structure: s.style.q, reads: s.style.q };
+  const by = { ...qBy, [target]: qBy[target] * 0.9 } as StyleBlend;
+  return { ...s, style: { blend: b, q: STYLE_IDS.reduce((a, k) => a + b[k] * by[k], 0), qBy: by } };
+}
+
+/** A team that plays mostly Structure drafts for mollies to hold chokes with. */
+export function compPref(s: MatchSide): AbilityKind | undefined { return s.style && s.style.blend.structure >= 0.5 ? 'molly' : undefined; }
+
+/** Diagnostics hook: scripts can watch every simulated round (null in the game). */
+export const roundTap: { fn: ((r: RoundResult, atkTeam: 0 | 1) => void) | null } = { fn: null };
+
 export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, rng: Rng, firstAtk: 0 | 1, hook?: LiveHook, mapIndex = 0, pickedBy: 0 | 1 | null = null): MapResult {
   const m = getMap(map);
   const sides = [A, B];
   let starters: Player[][] = [A.players.slice(0, 5), B.players.slice(0, 5)];
-  const comps: [string[], string[]] = [pickComp(starters[0], ctx.patch, A.forcedAgents), pickComp(starters[1], ctx.patch, B.forcedAgents)];
+  const comps: [string[], string[]] = [pickComp(starters[0], ctx.patch, A.forcedAgents, compPref(A)), pickComp(starters[1], ctx.patch, B.forcedAgents, compPref(B))];
   const live = new Map<string, Live>();
   for (const t of starters) for (const p of t) live.set(p.id, { tilt: 0, conf: 0, credits: 800, loadout: 0, armor: 0, kept: false });
   // today's form: consistency sets the spread
@@ -241,11 +290,12 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
   // playbook memory: own habits plus what prep says about the opponent
   const mem: [TeamMemory, TeamMemory] = [newMemory(), newMemory()];
   for (const ti of [0, 1] as const) {
-    const me = sides[ti], opp = sides[1 - ti];
-    const tOpp = opp.tendency[map] ?? { siteA: 0.5, stackA: 0.5 };
-    const k = (me.prep * (0.5 + me.analyst * 0.5)) * 6;
-    mem[ti].oppSiteHits = { A: tOpp.siteA * k, B: (1 - tOpp.siteA) * k };
-    mem[ti].oppStack = { A: tOpp.stackA * k * 0.6, B: (1 - tOpp.stackA) * k * 0.6 };
+    const me = sides[ti];
+    // what preparation says about the opponent: estimates from reviewed games, never their real habits
+    const siteA = me.read?.siteA[map] ?? 0.5;
+    const k = me.read ? me.read.conf * (0.5 + me.analyst * 0.5) * 6 : 0;
+    mem[ti].oppSiteHits = { A: siteA * k, B: (1 - siteA) * k };
+    mem[ti].oppStack = { A: 0, B: 0 };
     const tMe = me.tendency[map] ?? { siteA: 0.5, stackA: 0.5 };
     // own habits: lean toward the site they always hit
     (mem[ti] as TeamMemory & { lean?: number }).lean = (tMe.siteA - 0.5) * 2;
@@ -259,6 +309,10 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
   const streak = [0, 0];
   const lossStreak = [0, 0];
   const pace = [A.orders.pace, B.orders.pace];
+  // styles in play (a half-time adjustment swaps the user's from the next half)
+  const styleNow: [StyleIn | undefined, StyleIn | undefined] = [A.style, B.style];
+  let pendingStyle: StyleBlend | null = null;
+  const tally: [StyleTally, StyleTally] = [newTally(), newTally()];
   let rnd = 0;
   const impact = new Map<string, number>();
   const pendingSub: (LiveCalls['sub'] | null)[] = [null, null];
@@ -276,6 +330,15 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     const calls = hook?.({ map: mapIndex, round: rnd, score: [...score] as [number, number] });
     let timeoutBy: 0 | 1 | null = null;
     if (calls?.pace !== undefined) pace[0] = calls.pace;
+    if (calls?.style) pendingStyle = calls.style;
+    if (pendingStyle && (rnd === 13 || (rnd > 24 && (rnd - 25) % 2 === 0))) {
+      // new calls nobody has run in this match yet: executed a little worse than the old ones
+      const cur = styleNow[0];
+      const qBy = cur?.qBy ?? { tempo: 0.5, structure: 0.5, reads: 0.5 };
+      const by = { tempo: qBy.tempo * 0.85, structure: qBy.structure * 0.85, reads: qBy.reads * 0.85 };
+      styleNow[0] = { blend: pendingStyle, q: STYLE_IDS.reduce((a, k2) => a + pendingStyle![k2] * by[k2], 0), qBy: by };
+      pendingStyle = null;
+    }
     if (calls?.sub) pendingSub[0] = calls.sub;
     for (const ti of [0, 1] as const) {
       const sub = pendingSub[ti];
@@ -354,10 +417,16 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
         return {
           id: p.id, name: p.handle, role: AGENT_BY_ID[agent].role, agent, traits: p.traits, eff,
           ctx: { clutch: traitMods(p.traits, 'clutch'), postplant: traitMods(p.traits, 'postplant'), retake: traitMods(p.traits, 'retake'), firstDuel: traitMods(p.traits, 'firstDuel') },
-          loadout: L.loadout, armor: L.armor, util, potency: ctx.patch.potency[agent] ?? 1, behaviour: traitBehaviour(p.traits),
+          loadout: L.loadout, armor: L.armor, util, potency: ctx.patch.potency[agent] ?? 1, behaviour: traitBehaviour(p.traits) ?? (me.lurker === p.id ? 'lurker' : undefined),
         };
       });
-      return { players, igl: shotCaller(me, ps, tiltOf), memory: mem[ti], pace: pace[ti] };
+      const tin: TeamIn = { players, igl: shotCaller(me, ps, tiltOf), memory: mem[ti], pace: pace[ti], style: styleNow[ti] };
+      // counters a review unlocks: stack their pistol site, keep a molly back for their favourite execute
+      if (sideOf(ti) === 'def' && me.read) {
+        if (pistol && me.read.pistolConf >= 0.5) tin.stackFor = me.read.pistolA >= 0.5 ? 'A' : 'B';
+        else if (me.read.conf >= 0.5 && me.read.fav[map]) tin.holdFor = me.read.fav[map];
+      }
+      return tin;
     };
     const atkIn = mkTeam(atkTeam), defIn = mkTeam((1 - atkTeam) as 0 | 1);
     // habits: bias the attack toward the side's favourite site via its memory
@@ -365,7 +434,19 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     const seed = `${ctx.seed}:m${mapIndex}:r${rnd}`;
     const rrng = new Rng(seed);
     const res = simulateRound({ map: m, atk: atkIn, def: defIn, rng: rrng, log: ctx.log, leanA: lean });
+    roundTap.fn?.(res, atkTeam);
     const winTeam: 0 | 1 = res.winner === 'atk' ? atkTeam : ((1 - atkTeam) as 0 | 1);
+    // style tallies for the "why" line
+    {
+      const defTeam = (1 - atkTeam) as 0 | 1;
+      const ta = tally[atkTeam], td = tally[defTeam], c = res.sc;
+      if (res.styles[0]) { ta.rounds[res.styles[0]]++; if (winTeam === atkTeam) ta.won[res.styles[0]]++; }
+      if (res.styles[1]) { td.rounds[res.styles[1]]++; if (winTeam === defTeam) td.won[res.styles[1]]++; }
+      td.stall += c.stallThrown; td.stallHits += c.stallHits; ta.baited += c.baited; td.peekKills += c.peekKills; td.peekDeaths += c.peekDeaths;
+      ta.lurkKills += c.lurkKills; td.antiExec += c.antiExec; if (res.styles[0] === 'reads') ta.known += c.knownSpot; else td.known += c.knownSpot;
+      if (c.readSwitch) ta.reads++;
+      if (res.opening.startsWith('rush')) { ta.rushes++; if (winTeam === defTeam && c.stallHits > 0) ta.rushStopped++; }
+    }
     score[winTeam]++;
     // memory updates
     const opening = res.opening;
@@ -376,6 +457,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     if (res.site) dm.oppSiteHits[res.site] = dm.oppSiteHits[res.site] * 0.85 + 1;
     const setupA = +(res.setup.split('-')[0] ?? 2), setupB = +(res.setup.split('-')[2] ?? 2);
     am.oppStack.A = am.oppStack.A * 0.8 + (setupA - 2) * 0.6; am.oppStack.B = am.oppStack.B * 0.8 + (setupB - 2) * 0.6;
+    for (const mm of mem) if (mm.spots) for (const k in mm.spots) { mm.spots[k] *= 0.85; if (mm.spots[k] < 0.2) delete mm.spots[k]; }
     // per-player lines, economy, tilt
     const allIds = [...atkIn.players.map((p) => p.id), ...defIn.players.map((p) => p.id)];
     const names = [...atkIn.players.map((p) => p.name), ...defIn.players.map((p) => p.name)];
@@ -427,6 +509,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
       n: rnd, winner: winTeam, atkTeam, reason: res.reason, opening: res.opening,
       kills: res.kills.map((k) => ({ t: k.t, killer: allIds[k.killer], victim: allIds[k.victim], trade: k.trade, first: k.first })),
       planted: res.planted, buy: buys, clutch, timeout: timeoutBy, score: [...score] as [number, number], calls: res.calls,
+      st: (atkTeam === 0 ? [res.styles[0], res.styles[1]] : [res.styles[1], res.styles[0]]) as [StyleId | null, StyleId | null], site: res.site, fc: Math.round(res.firstContactT * 10) / 10,
       ...(ctx.log ? { events: res.events, names, ids: allIds, seed } : {}),
     });
     // end conditions
@@ -454,7 +537,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     if (swing <= 1 && r.n > 20) s += 1.5;
     return { i, s };
   }).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.i).sort((a, b) => a - b);
-  return { map, pickedBy, score, winner: score[0] > score[1] ? 0 : 1, rounds, lines: [...lines.values()], keyRounds: keyScore, comps, firstAtk };
+  return { map, pickedBy, score, winner: score[0] > score[1] ? 0 : 1, rounds, lines: [...lines.values()], keyRounds: keyScore, comps, firstAtk, tally, blends: [A.style?.blend ?? null, B.style?.blend ?? null] };
 }
 
 export function playMatch(A: MatchSide, B: MatchSide, ctx: MatchCtx, hook?: LiveHook): MatchResult {
@@ -467,11 +550,14 @@ export function playMatch(A: MatchSide, B: MatchSide, ctx: MatchCtx, hook?: Live
   const need = Math.ceil(ctx.bo / 2);
   const mapScore: [number, number] = [0, 0];
   const maps: MapResult[] = [];
+  let curA = A, curB = B;
   for (let i = 0; i < order.length && mapScore[0] < need && mapScore[1] < need; i++) {
     const firstAtk: 0 | 1 = order[i].by === null ? (rng.chance(0.5) ? 0 : 1) : ((1 - order[i].by!) as 0 | 1);
-    const r = playMap(order[i].map, A, B, ctx, rng.fork(i), firstAtk, hook, i, order[i].by);
+    const r = playMap(order[i].map, curA, curB, ctx, rng.fork(i), firstAtk, hook, i, order[i].by);
     maps.push(r);
     mapScore[r.winner]++;
+    // teams that adapt move toward the style that beats what the opponent just played
+    if (r.tally) { curA = adaptSide(curA, r.tally[1]); curB = adaptSide(curB, r.tally[0]); }
   }
   const agg = new Map<string, PlayerLine>();
   for (const mp of maps) for (const l of mp.lines) {

@@ -61,6 +61,12 @@ export function migrate(raw: Record<string, unknown>): World {
     w.moments ??= []; w.cardLog ??= [];
     v = 3;
   }
+  if (v < 4) {
+    // v4 added playbooks (style, familiarity, tendency profile, match records), reviews and prep slots.
+    // Org playbooks are created on first use from the org's tier; only the new containers are set here.
+    w.reviews ??= {}; w.scrims ??= []; w.relations ??= {};
+    v = 4;
+  }
   w.version = SAVE_VERSION;
   return w;
 }

@@ -4,7 +4,7 @@ import type { StatDelta } from './types';
 // effective stats inside the sim, tilt/morale dynamics, growth, wages or chemistry.
 export type TraitCtx =
   | 'always' | 'stage' | 'clutch' | 'pistol' | 'eco' | 'force' | 'postplant' | 'retake' | 'defense' | 'attack'
-  | 'behind' | 'ahead' | 'overtime' | 'matchpoint' | 'bestMap' | 'otherMap' | 'lan' | 'newTeam' | 'firstDuel';
+  | 'behind' | 'ahead' | 'overtime' | 'matchpoint' | 'bestMap' | 'otherMap' | 'lan' | 'newTeam' | 'firstDuel' | 'practice';
 
 export interface TraitDef {
   id: string;
@@ -81,6 +81,8 @@ export const TRAITS: TraitDef[] = [
   { id: 'shy', name: 'Shy', short: 'Shy', good: -1, rarity: 4, hidden: 0.5, mods: { newTeam: { comms: -10 } } },
   { id: 'nerves_of_lan', name: 'Lives for LAN', short: 'LAN animal', good: 1, rarity: 2, hidden: 0.5, mods: { lan: { aim: 5, clutch: 5 } } },
   { id: 'attack_minded', name: 'Attack minded', short: 'Attacker', good: 0, rarity: 3, hidden: 0.3, mods: { attack: { aim: 4 }, defense: { sense: -4 } } },
+  { id: 'scrim_star', name: 'Scrim star', short: 'Scrim star', good: 0, rarity: 3, hidden: 0.8, mods: { practice: { aim: 7, sense: 4 }, stage: { aim: -6, cons: -5 } } },
+  { id: 'match_day', name: 'Match-day player', short: 'Match day', good: 0, rarity: 3, hidden: 0.8, mods: { practice: { aim: -6, cons: -4 }, stage: { aim: 5, clutch: 4 } } },
   { id: 'patient', name: 'Patient', short: 'Patient', good: 1, rarity: 3, hidden: 0.3, behaviour: 'passive', mods: { defense: { sense: 5 }, clutch: { clutch: 3 } } },
 ];
 export const TRAIT_BY_ID: Record<string, TraitDef> = Object.fromEntries(TRAITS.map((t) => [t.id, t]));

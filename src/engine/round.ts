@@ -31,14 +31,25 @@ export interface TeamMemory {
   oppSiteHits: { A: number; B: number }; // defenders: where attackers went
   oppStack: { A: number; B: number };    // attackers: how many defenders sat on each site
   lastStrat?: string;
+  spots?: Record<number, number>;        // where enemies were met this map (decays each round)
 }
 export function newMemory(): TeamMemory { return { stratScore: {}, oppSiteHits: { A: 0, B: 0 }, oppStack: { A: 0, B: 0 } }; }
+
+export type StyleId = 'tempo' | 'structure' | 'reads';
+export const STYLE_IDS: StyleId[] = ['tempo', 'structure', 'reads'];
+export interface StyleBlend { tempo: number; structure: number; reads: number }
+/** A team's playstyle as the round sim uses it: the blend sets how often each style is played,
+ *  q (0..1) how well it is executed (roster fit times playbook familiarity). */
+export interface StyleIn { blend: StyleBlend; q: number; qBy?: StyleBlend }
 
 export interface TeamIn {
   players: SimPlayerIn[];
   igl: number;        // shot-calling quality 0..100 (already includes comms/sense of the caller)
   memory: TeamMemory;
   pace: number;       // -1 slow .. +1 fast (live call)
+  style?: StyleIn;
+  stackFor?: 'A' | 'B';   // preparation: stack this site (their pistol habit)
+  holdFor?: 'A' | 'B';    // preparation: keep a molly back for their favourite execute
 }
 
 export interface RoundInput {
@@ -49,6 +60,24 @@ export interface RoundInput {
   log: boolean;
   forceStrat?: string;  // for tests: opening id
   leanA?: number;       // attacking habit: -1 always B .. +1 always A
+  forceStyle?: { atk?: StyleId; def?: StyleId };
+}
+
+/** What the styles did this round (counters behind the result screen's "why" line). */
+export interface StyleCounters {
+  stallThrown: number;   // defenders' held utility thrown on a choke
+  stallHits: number;     // attackers stopped or burned by it
+  baited: number;        // held utility spent on a site the attack did not hit
+  stackHit: boolean;     // the attack hit a site the defence had stacked (3+)
+  stackDodged: boolean;  // the attack hit a site the defence had left light (1 or fewer)
+  peekKills: number;     // early picks by defenders pushed forward
+  peekDeaths: number;    // defenders lost while pushed forward
+  lurkKills: number;
+  readSwitch: boolean;   // the caller changed site on what the team saw
+  antiExec: number;      // reads defence: utility thrown onto a grouped execute before it went
+  knownSpot: number;     // duels where a reads team pre-aimed a spot it had met the enemy on before
+  burntAtGo: number;     // held stall utility already spent on the site when the attack went in
+  utilPre: [number, number]; // utility thrown before first contact [atk, def]
 }
 
 export interface KillRec { t: number; killer: number; victim: number; trade: boolean; first: boolean; assist: number[]; util?: boolean }
@@ -70,6 +99,8 @@ export interface RoundResult {
   firstContactT: number;
   utilThrown: number[];   // per player
   utilUseful: number[];   // per player (smoke blocked a sight, flash blinded an enemy, recon revealed)
+  styles: [StyleId | null, StyleId | null];  // [atk, def] style played this round
+  sc: StyleCounters;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -101,7 +132,7 @@ interface P {
   fetching: boolean;
 }
 
-interface ActiveUtil { id: number; u: UtilKind; x: number; y: number; x2: number; y2: number; r: number; until: number; owner: number; side: Side; used: boolean }
+interface ActiveUtil { id: number; u: UtilKind; x: number; y: number; x2: number; y2: number; r: number; until: number; owner: number; side: Side; used: boolean; stall?: boolean; hitBy?: Set<number> }
 
 const DT = 0.2;
 /** Duel and utility tuning (see BALANCE.md for how these were set). */
@@ -109,6 +140,19 @@ export const T = {
   reactFloor: 0.14, reactSpan: 0.55, reactScale: 22, accSpan: 1.0, accScale: 25, utilMid: 62, utilWidth: 6, senseReact: 0.0014, turnBase: 0.6, turnSense: 0.0048, clutchReact: 0.0016,
   accBase: 1.3, accDiv: 320, flashDelay: 0.45, flashRadius: 15, flashBase: 0.3, flashUtil: 1.3, holdBonus: 0.06, revealReact: 0.06,
   calloutReveal: 2.2, spotReveal: 1.6, lapse: 0.0015, rotateDelayPerIgl: 0.085,
+};
+/** Style tuning: how strongly each style's habits show at full execution quality. */
+export const ST = {
+  // attack: opening mix per style
+  tRush: 3, tExecT: [4, 10] as [number, number], tSpacing: 0.7, tGoWait: 0.7, tHabit: 0.9,
+  sExec: 1.5, sHabit: 3, sSync: 0.7, sRepeat: 1.0, sExecT: [16, 28] as [number, number], sNoRead: 0.7,
+  rDefault: 1.5, rFake: 3, rRead: 1.5, rSwitch: 1.2, rLurk: 0.6, rExecT: [24, 38] as [number, number], rUtilRead: 3, rFine: 0.5,
+  // defence
+  tPeek: 0.3, tPeekHold: [20, 32] as [number, number], tVary: 1,
+  sStallDist: 7, sStallFar: 18, sLead: 4, sChain: 0, sStallReact: 0.5, sCall: 0, sClear: 1, sDur: 10, sRotSlow: 2, sBurn: 55, sBurnWait: 2.0,
+  rStack: 2, rRotFast: -1.5, rMid: 1.0, rGroupDist: 32, rGroupMin: 2, rExecN: 3, rReset: 6, rExecCall: 0, rExecAlways: 0,
+  // reads: pre-aiming spots the enemy has been met on before (needs repeats and round time)
+  rKnow: 0.6, rKnowTurn: 0.4, rKnowMin: 2.5, rKnowT: [12, 26] as [number, number],
 };
 const TAU = Math.PI * 2;
 
@@ -162,10 +206,24 @@ export class RoundSim {
   stratType = '';
   retakeGo = false;
   sawSite = { A: 0, B: 0 };
+  // styles
+  as: StyleId | null = null; ds: StyleId | null = null; qa = 0; qd = 0;
+  sc: StyleCounters = { stallThrown: 0, stallHits: 0, baited: 0, stackHit: false, stackDodged: false, peekKills: 0, peekDeaths: 0, lurkKills: 0, readSwitch: false, antiExec: 0, knownSpot: 0, burntAtGo: 0, utilPre: [0, 0] };
+  stallBy = { A: 0, B: 0 };
+  stallLive = { A: -1, B: -1 };
+  setupCount = { A: 0, B: 0, mid: 0 };
 
   constructor(public inp: RoundInput) {
     this.m = inp.map; this.rng = inp.rng; this.log = inp.log; this.n = inp.map.nodes.length;
     this.tac = mapTactics(inp.map);
+    const pick = (s: StyleIn | undefined, f: StyleId | undefined): StyleId | null => {
+      if (f) return f;
+      if (!s) return null;
+      const w = STYLE_IDS.map((k) => Math.max(0, s.blend[k]));
+      return w[0] + w[1] + w[2] > 0 ? this.rng.weighted(STYLE_IDS, w) : null;
+    };
+    this.as = pick(inp.atk.style, inp.forceStyle?.atk); this.qa = this.as ? clamp(inp.atk.style?.qBy?.[this.as] ?? inp.atk.style?.q ?? 1, 0, 1) : 0;
+    this.ds = pick(inp.def.style, inp.forceStyle?.def); this.qd = this.ds ? clamp(inp.def.style?.qBy?.[this.ds] ?? inp.def.style?.q ?? 1, 0, 1) : 0;
   }
 
   // ------------------------------------------------------------------ helpers
@@ -294,7 +352,20 @@ export class RoundSim {
 
   blockedByMolly(p: P): boolean {
     if (!p.path.length || this.utils.length === 0) return false;
-    return !!this.inMolly(p.path[0], p.side);
+    const u = this.inMolly(p.path[0], p.side);
+    if (!u) { (p as P & { blockedSince?: number }).blockedSince = undefined; return false; }
+    const pb = p as P & { blockedSince?: number };
+    if (pb.blockedSince === undefined) pb.blockedSince = this.t;
+    if (u.stall && u.hitBy && !u.hitBy.has(p.i)) { u.hitBy.add(p.i); this.sc.stallHits++; this.markUseful(u); }
+    // a fast team does not wait for the fire to burn out: it runs through and pays for it
+    if (p.side === 'atk' && this.as === 'tempo' && this.t - pb.blockedSince >= ST.sBurnWait * (1.5 - this.qa)) {
+      pb.blockedSince = undefined;
+      p.hp -= ST.sBurn;
+      p.dmgFrom.set(u.owner, this.t);
+      if (p.hp <= 0) { this.killPlayer(this.ps[u.owner], p, this.t, true); return true; }
+      return false;
+    }
+    return true;
   }
 
   anyVisibleEnemy(p: P): boolean {
@@ -377,6 +448,14 @@ export class RoundSim {
     // peeker's advantage: whoever just stepped into the angle sees first
     if (this.t - p.t1 < 0.35 && p.t1 > 0) reaction -= 0.04;
     if (this.t < q.revealedUntil) { turn *= 0.2; reaction -= T.revealReact; }
+    // reads: an enemy standing where this team has met them before is pre-aimed
+    const myStyle = p.side === 'atk' ? this.as : this.ds;
+    if (myStyle === 'reads' && (q.task === 'hold' || q.task === 'stage' || q.task === 'postplant')) {
+      const k = p.team.memory.spots?.[q.node] ?? 0;
+      // reading takes time: early fights (a fast hit) come before the read is made
+      const ready = clamp((this.t - ST.rKnowT[0]) / (ST.rKnowT[1] - ST.rKnowT[0]), 0, 1);
+      if (k >= ST.rKnowMin && ready > 0) { const f = Math.min(1, (k - ST.rKnowMin + 1) / 3) * (p.side === 'atk' ? this.qa : this.qd) * ready; turn *= 1 - ST.rKnowTurn * f; reaction -= T.revealReact * ST.rKnow * f; this.sc.knownSpot++; }
+    }
     // holding an angle you were already watching
     if (p.watch >= 0 && !p.moving && p.task === 'hold' && angDiff(p.face, dir) < 0.5) reaction -= T.holdBonus;
     // moving into a fight: counter-strafe cost
@@ -441,6 +520,7 @@ export class RoundSim {
         q.revealedUntil = Math.max(q.revealedUntil, this.t + T.spotReveal * Math.max(0, this.stat(p, 'comms') - 30) / 40);
         p.path = p.path.length ? p.path : [];
         this.onContact(p, q);
+        const mem = p.team.memory; (mem.spots ??= {})[q.node] = (mem.spots[q.node] ?? 0) + 1;
       }
     }
   }
@@ -481,6 +561,11 @@ export class RoundSim {
     if (victim.flashedBy >= 0 && t < victim.flashedUntil + 1.5 && victim.flashedBy !== killer.i && this.ps[victim.flashedBy].side === killer.side) assist.push(victim.flashedBy);
     const first = this.kills.length === 0;
     this.kills.push({ t, killer: killer.i, victim: victim.i, trade, first, assist, util: byUtil || undefined });
+    if (this.plantedAt < 0) {
+      if (killer.side === 'def' && killer.task === 'peek') this.sc.peekKills++;
+      if (victim.side === 'def' && victim.task === 'peek') this.sc.peekDeaths++;
+      if (killer.side === 'atk' && killer.group === 2) this.sc.lurkKills++;
+    }
     this.emit({ t, k: 'kill', p: killer.i, v: victim.i, trade, first, hs: this.rng.chance(0.25 + killer.inp.eff.aim / 400), util: byUtil ? 'molly' : undefined });
     killer.lastKillT = t;
     // the dead player's last call tells nearby teammates where the shot came from
@@ -505,6 +590,7 @@ export class RoundSim {
     if (!p.alive || !(p.util[kind]! > 0)) return null;
     p.util[kind]! -= 1;
     p.utilThrown++;
+    if (this.firstContactT < 0) this.sc.utilPre[p.side === 'atk' ? 0 : 1]++;
     const util = this.stat(p, 'util');
     const err = this.throwError(util) * (u === 'trap' ? 0.15 : u === 'wall' ? 0.5 : 1);
     const [x, y] = u === 'trap' ? [tx, ty] : this.landPoint(tx, ty, err);
@@ -606,9 +692,16 @@ export class RoundSim {
       keep.push(u);
       if (u.u === 'molly') {
         for (const q of this.ps) {
-          if (!q.alive || q.side === u.side || q.moving) continue;
-          const nd = this.m.nodes[q.node];
-          if (Math.hypot(nd.x - u.x, nd.y - u.y) < u.r) {
+          if (!q.alive || q.side === u.side) continue;
+          // running through fire hurts too (position along the edge being walked)
+          let px: number, py: number;
+          if (q.moving) {
+            const f = this.m.nodes[q.from], to = this.m.nodes[q.to];
+            const k = clamp((this.t - q.t0) / Math.max(0.01, q.t1 - q.t0), 0, 1);
+            px = f.x + (to.x - f.x) * k; py = f.y + (to.y - f.y) * k;
+          } else { const nd = this.m.nodes[q.node]; px = nd.x; py = nd.y; }
+          if (Math.hypot(px - u.x, py - u.y) < u.r) {
+            if (q.moving) { q.hp -= 32 * DT; this.markUseful(u); q.dmgFrom.set(u.owner, this.t); if (u.stall && u.hitBy && !u.hitBy.has(q.i)) { u.hitBy.add(q.i); this.sc.stallHits++; } if (q.hp <= 0) this.killPlayer(this.ps[u.owner], q, this.t, true); continue; }
             q.hp -= 32 * DT;
             this.markUseful(u);
             q.dmgFrom.set(u.owner, this.t);
@@ -634,13 +727,17 @@ export class RoundSim {
     const igl = atk.igl;
     const avgLoad = atk.players.reduce((s, p) => s + p.loadout, 0) / 5;
     const opts: { id: string; w: number }[] = [];
+    const st = this.as, q = this.qa;
+    // style: how much the caller trusts the team's habit vs what it has seen of the defence
+    const habitK = st === 'structure' ? 1 + ST.sHabit * q : st === 'tempo' ? 1 - ST.tHabit * q : st === 'reads' ? 1 - 0.6 * q : 1;
+    const readK = st === 'reads' ? 1 + ST.rRead * q : st === 'structure' ? 1 - 0.6 * q : 1;
     for (const s of ['A', 'B'] as const) {
       const lanes = this.tac.lanes[s];
       // knowledge of defenders: hit the lighter site
       const stackA = mem.oppStack.A, stackB = mem.oppStack.B;
       const light = (s === 'A' ? stackB - stackA : stackA - stackB);
       const habit = (this.inp.leanA ?? 0) * (s === 'A' ? 1 : -1);
-      const siteW = Math.exp(clamp(light, -3, 3) * 0.55 * (igl / 70) + habit * 0.7);
+      const siteW = Math.exp(clamp(light, -3, 3) * 0.55 * (igl / 70) * readK + habit * 0.7 * habitK);
       for (const ln of lanes) {
         const base = ln.score;
         opts.push({ id: `rush:${s}:${ln.id}`, w: base * siteW * (1.5 - igl / 130) * (avgLoad < 2 ? 1.7 : 1) * (1 + atk.pace * 0.6) });
@@ -651,11 +748,21 @@ export class RoundSim {
       opts.push({ id: `fake:${other}>${s}`, w: siteW * Math.pow(igl / 70, 2) * 0.8 * (avgLoad >= 2 ? 1 : 0.3) });
       opts.push({ id: `default:${s}`, w: siteW * (igl / 65) * 1.1 * (1 - atk.pace * 0.5) });
     }
+    // style: the opening mix each style leans on
+    if (st) {
+      const mult: Record<string, number> = st === 'tempo'
+        ? { rush: 1 + ST.tRush * q, exec: 1 + 0.6 * q, split: 1 - 0.6 * q, fake: 1 - 0.85 * q, default: 1 - 0.9 * q }
+        : st === 'structure'
+          ? { rush: 1 - 0.85 * q, exec: 1 + ST.sExec * q, split: 1 + q, fake: 1 - 0.5 * q, default: 1 - 0.8 * q }
+          : { rush: 1 - 0.9 * q, exec: 1 - 0.5 * q, split: 1 - 0.2 * q, fake: 1 + ST.rFake * q, default: 1 + ST.rDefault * q };
+      for (const o of opts) o.w *= mult[o.id.split(':')[0]] ?? 1;
+    }
     // learned scores: repeat what works, drop what doesn't
     for (const o of opts) {
       const sc = mem.stratScore[o.id] ?? 0;
       o.w *= Math.exp(clamp(sc, -2.5, 2.5) * 0.45 * (0.4 + igl / 120));
-      if (mem.lastStrat === o.id) o.w *= 0.55 + (100 - igl) / 200; // good callers vary
+      // good callers vary; a structured team runs its rehearsed execute again
+      if (mem.lastStrat === o.id) o.w *= st === 'structure' ? 1 + ST.sRepeat * q : 0.55 + (100 - igl) / 200;
     }
     const pick = this.inp.forceStrat ?? this.rng.weighted(opts.map((o) => o.id), opts.map((o) => o.w));
     this.opening = pick;
@@ -680,6 +787,10 @@ export class RoundSim {
     if (!this.lanes.length) this.lanes = [lanes[0]];
     const paceShift = -atk.pace * 8;
     this.execT = type === 'rush' ? 0 : type === 'exec' ? this.rng.range(14, 32) + paceShift : type === 'split' ? this.rng.range(18, 34) + paceShift : type === 'fake' ? this.rng.range(24, 38) + paceShift : this.rng.range(32, 50) + paceShift;
+    if (st) {
+      const win = st === 'tempo' ? (type === 'rush' ? null : ST.tExecT) : st === 'structure' ? (type === 'exec' || type === 'split' ? ST.sExecT : null) : (type === 'default' || type === 'fake' ? ST.rExecT : null);
+      if (win) this.execT = this.execT * (1 - q) + (this.rng.range(win[0], win[1]) + paceShift) * q;
+    }
     this.execT = Math.max(0, this.execT);
   }
 
@@ -699,14 +810,16 @@ export class RoundSim {
     // order by role for entry: duelist first, then initiator, then controller, then sentinel
     const order: Record<Role, number> = { duelist: 0, initiator: 1, controller: 3, sentinel: 2 };
     const sorted = [...atk].sort((a, b) => order[a.inp.role] - order[b.inp.role] + (a.inp.behaviour === 'aggressive' ? -0.5 : 0) - (b.inp.behaviour === 'aggressive' ? -0.5 : 0));
-    const lurkerCandidate = atk.find((p) => p.inp.behaviour === 'lurker') ?? (this.stratType !== 'rush' && this.rng.chance(0.35) ? sorted[3] : undefined);
+    const lurkP = this.as === 'reads' ? 0.35 + ST.rLurk * this.qa : this.as ? 0.35 * (1 - this.qa) : 0.35;
+    const lurkerCandidate = (this.as && this.as !== 'reads' && this.qa > 0.5 ? undefined : atk.find((p) => p.inp.behaviour === 'lurker')) ?? (this.stratType !== 'rush' && this.rng.chance(lurkP) ? sorted[3] : undefined);
+    const spaceK = this.as === 'tempo' ? 1 - ST.tSpacing * this.qa : this.as === 'structure' ? 1 - 0.25 * this.qa : 1;
     const comms = atk.reduce((s, p) => s + this.stat(p, 'comms'), 0) / 5;
     let k = 0;
     const carrier = sorted.find((p) => p.inp.role !== 'duelist' && p !== lurkerCandidate) ?? sorted[sorted.length - 1];
     carrier.spikeCarrier = true;
     this.emit({ t: 0, k: 'pickup', p: carrier.i });
     for (const p of sorted) {
-      const spacing = 1.0 + Math.abs(this.rng.normal()) * (100 - comms) / 28;
+      const spacing = (1.0 + Math.abs(this.rng.normal()) * (100 - comms) / 28) * spaceK;
       if (p === lurkerCandidate && this.stratType !== 'rush') {
         p.group = 2;
         const other = this.tac.lanes[this.altSite];
@@ -758,11 +871,14 @@ export class RoundSim {
     if (!this.lanes.length || this.lanes[0].site !== site) this.lanes = [this.rng.weighted(lanes, lanes.map((l) => l.score))];
     this.emit({ t: this.t, k: 'call', side: 'atk', c: 'go', site });
     this.calls.push(`atk:go:${site}`);
+    this.sc.burntAtGo = this.stallBy[site];
     const atk = this.ps.filter((p) => p.side === 'atk' && p.alive);
     const comms = atk.reduce((s, p) => s + this.stat(p, 'comms'), 0) / Math.max(1, atk.length);
     // utility before the go: controller smokes the holds, initiator reveals, sentinel walls
     // the standard spots: where defenders who watch this door actually stand (teams know the common angles)
     const lane0 = this.lanes[0];
+    const sync = this.as === 'structure' ? 1 - ST.sSync * this.qa : 1;
+    const goWait = this.as === 'tempo' ? 1 - ST.tGoWait * this.qa : 1;
     const occupied = this.ps.filter((q) => q.alive && q.side === 'def' && !q.moving && (this.tac.inSite[site][q.node] || this.tac.distToSite[site][q.node] < 5) && this.m.sight[q.node * this.n + lane0.door]).map((q) => q.node);
     const holds = occupied.length ? [...occupied, ...this.tac.smokeSpots[site]] : this.tac.smokeSpots[site];
     let delay = 0;
@@ -775,12 +891,12 @@ export class RoundSim {
         continue;
       }
       const lane = this.lanes.length > 1 && p.group <= 1 ? this.lanes[p.group % this.lanes.length] : this.lanes[0];
-      const timingErr = Math.abs(this.rng.normal()) * (100 - this.stat(p, 'comms')) / 40;
+      const timingErr = Math.abs(this.rng.normal()) * (100 - this.stat(p, 'comms')) / 40 * sync;
       if (p.inp.util.smoke && holds.length) {
         for (let s = 0; s < Math.min(p.inp.util.smoke ?? 0, 2); s++) {
           const h = holds[s % holds.length];
           const [sx, sy] = this.tac.ctDoors[site].includes(h) ? [this.m.nodes[h].x, this.m.nodes[h].y] : this.tac.smokePoint(h, lane.door);
-          this.schedule(this.t + 0.3 + s * 0.4 + this.rng.range(-0.5, 0.5) * (100 - comms) / 50, () => this.throwUtil(p, 'smoke', sx, sy));
+          this.schedule(this.t + 0.3 + s * 0.4 + this.rng.range(-0.5, 0.5) * (100 - comms) / 50 * sync, () => this.throwUtil(p, 'smoke', sx, sy));
         }
       }
       if ((p.util.molly ?? 0) > 0 && this.tac.holds[site].length) {
@@ -799,10 +915,22 @@ export class RoundSim {
       }
       const order = (p as P & { order?: number }).order ?? 0;
       const spacing = (p as P & { spacing?: number }).spacing ?? 1.3;
-      p.waitUntil = this.t + 1.2 + order * spacing + timingErr;
+      p.waitUntil = this.t + 1.2 * goWait + order * spacing + timingErr;
       delay = Math.max(delay, order);
       const dest = p.spikeCarrier ? lane.plant : this.rng.pick(this.tac.siteEntryHolds[site]);
       this.setPath(p, dest, 'exec', { via: [lane.door], speed: RUN_SPEED });
+    }
+  }
+
+  /** Structure: before the execute, utility clears the forward spots defenders like to push to. */
+  clearForward() {
+    if (this.executed) return;
+    const spots = this.tac.peeks[this.site].slice(0, 2);
+    for (const pk of spots) {
+      const nd = this.m.nodes[pk.node];
+      const thrower = this.ps.find((p) => p.alive && p.side === 'atk' && !p.fetching && p.group !== 2 && ((p.util.molly ?? 0) > 0 || (p.util.flash ?? 0) > 0) && this.dist(p.node, pk.node) < 26);
+      if (!thrower) continue;
+      this.throwUtil(thrower, (thrower.util.molly ?? 0) > 0 ? 'molly' : 'flash', nd.x, nd.y);
     }
   }
 
@@ -834,7 +962,7 @@ export class RoundSim {
     // timed to pop as the entry steps through the door; poor comms gets the timing wrong
     const a = this.m.nodes[p.node];
     const travel = Math.hypot(d.x - a.x, d.y - a.y) / Math.max(p.speed, WALK_SPEED);
-    const err = this.rng.normal() * (100 - (this.stat(p, 'comms') + this.stat(flasher, 'util')) / 2) / 120;
+    const err = this.rng.normal() * (100 - (this.stat(p, 'comms') + this.stat(flasher, 'util')) / 2) / 120 * (this.as === 'structure' ? 1 - ST.sSync * this.qa : 1);
     const pause = 0.5;
     p.waitUntil = Math.max(p.waitUntil, this.t + pause);
     this.schedule(this.t + pause + Math.max(0.05, travel * 0.85 + err), () => { if (flasher.alive) this.throwUtil(flasher, 'flash', tx, ty); });
@@ -846,7 +974,13 @@ export class RoundSim {
     const mem = this.inp.def.memory;
     const igl = this.inp.def.igl;
     // read of the attackers: stack the site they keep hitting (good callers read harder)
-    const lean = clamp((mem.oppSiteHits.A - mem.oppSiteHits.B) * Math.pow(igl / 100, 1.5) * 0.8, -2, 2);
+    let lean = clamp((mem.oppSiteHits.A - mem.oppSiteHits.B) * Math.pow(igl / 100, 1.5) * 0.8, -2, 2);
+    const ds = this.ds, qd = this.qd;
+    if (this.inp.def.stackFor) lean = this.inp.def.stackFor === 'A' ? 2.5 : -2.5;
+    // reads: the caller predicts the next site from what this match has shown and stacks it;
+    // structure: the rehearsed setup stays put whatever the attack has done
+    if (ds === 'reads') lean = clamp(lean * (1 + ST.rStack * qd), -3, 3);
+    else if (ds === 'structure') lean *= 1 - 0.8 * qd;
     const setups: { id: string; a: number; mid: number; b: number; w: number }[] = [
       { id: '2-1-2', a: 2, mid: 1, b: 2, w: 3 },
       { id: '3-0-2', a: 3, mid: 0, b: 2, w: 1 + Math.max(0, lean) * 2 },
@@ -856,8 +990,11 @@ export class RoundSim {
       { id: '1-2-2', a: 1, mid: 2, b: 2, w: 0.6 },
       { id: '2-2-1', a: 2, mid: 2, b: 1, w: 0.6 },
     ];
+    if (ds === 'structure') for (const x of setups) x.w *= x.id === '2-1-2' || x.id === '3-0-2' || x.id === '2-0-3' ? 1 + 2 * qd : 1 - 0.8 * qd;
+    if (ds === 'reads') for (const x of setups) if (x.mid >= 2) x.w *= 1 + ST.rMid * qd * Math.max(0, 1 - Math.abs(lean) / 1.5);
     const s = this.rng.weighted(setups, setups.map((x) => x.w));
     this.setup = s.id;
+    this.setupCount = { A: s.a, B: s.b, mid: s.mid };
     // assign: sentinels anchor, duelists to mid/aggressive, rest fill
     const pool = [...def];
     const take = (pred: (p: P) => boolean) => { const i = pool.findIndex(pred); return i >= 0 ? pool.splice(i, 1)[0] : pool.shift(); };
@@ -866,9 +1003,22 @@ export class RoundSim {
     for (let i = 0; i < s.b; i++) slots.push('B');
     for (let i = 0; i < s.mid; i++) slots.push('mid');
     const used = new Set<number>();
+    // structure: each site gets an anchor who carries a molly for the choke
+    if (ds === 'structure') {
+      const mol = pool.filter((q) => (q.util.molly ?? 0) > 0);
+      const rest = pool.filter((q) => !((q.util.molly ?? 0) > 0));
+      const firstA = slots.indexOf('A'), firstB = slots.indexOf('B');
+      const order: P[] = new Array(slots.length);
+      const m0 = mol.shift(), m1 = mol.shift();
+      if (firstA >= 0 && m0) order[firstA] = m0; else if (m0) rest.unshift(m0);
+      if (firstB >= 0 && m1) order[firstB] = m1; else if (m1) rest.unshift(m1);
+      const left = [...mol, ...rest];
+      for (let i = 0; i < order.length; i++) if (!order[i]) order[i] = left.shift()!;
+      pool.length = 0; pool.push(...order.filter(Boolean));
+    }
     for (const slot of slots) {
       let p: P;
-      const got = slot === 'mid' ? take((q) => q.inp.role === 'duelist' || q.inp.behaviour === 'aggressive') : take((q) => q.inp.role === 'sentinel' || q.inp.behaviour === 'passive');
+      const got = ds === 'structure' ? pool.shift() : slot === 'mid' ? take((q) => q.inp.role === 'duelist' || q.inp.behaviour === 'aggressive') : take((q) => q.inp.role === 'sentinel' || q.inp.behaviour === 'passive');
       if (!got) break;
       p = got;
       (p as P & { slot?: string }).slot = slot;
@@ -877,23 +1027,33 @@ export class RoundSim {
       const list = avail.length ? avail : cands;
       // positioning quality: high game sense picks the better angles
       const sense = this.stat(p, 'sense');
-      const pickW = list.map((c, idx) => Math.exp(-idx * (sense / 60)) * (1 + this.rng.next() * 0.3));
+      // tempo varies its spots round to round; structure takes its rehearsed best spot every time
+      const sharp = ds === 'tempo' ? 1 - ST.tVary * qd : ds === 'structure' ? 1 + 0.5 * qd : 1;
+      const pickW = list.map((c, idx) => Math.exp(-idx * (sense / 60) * sharp) * (1 + this.rng.next() * 0.3));
       const h = this.rng.weighted(list, pickW);
       used.add(h.node);
       // aggressive players take an early peek outside the site first
-      if (slot !== 'mid' && (p.inp.behaviour === 'aggressive' ? this.rng.chance(0.6) : p.inp.role === 'duelist' && this.rng.chance(0.15)) && this.tac.peeks[slot].length) {
+      // tempo: everyone but the anchors pushes forward for an early pick
+      const peekP = p.inp.behaviour === 'aggressive' ? 0.6 : p.inp.role === 'duelist' ? 0.15 : 0;
+      const wantPeek = ds === 'tempo' ? this.rng.chance(Math.max(peekP, p.inp.role === 'sentinel' ? 0.1 * qd : ST.tPeek * qd)) : ds === 'structure' ? this.rng.chance(peekP * (1 - 0.8 * qd)) : this.rng.chance(peekP);
+      if (slot !== 'mid' && wantPeek && this.tac.peeks[slot].length) {
         const pk = this.rng.pick(this.tac.peeks[slot]);
         this.setPath(p, pk.node, 'peek', { speed: RUN_SPEED });
         p.watch = pk.watch;
         (p as P & { home?: number; homeWatch?: number }).home = h.node;
         (p as P & { homeWatch?: number }).homeWatch = h.watch;
-        this.schedule(this.rng.range(14, 24), () => {
+        (p as P & { peeker?: boolean }).peeker = true;
+        const hold = ds === 'tempo' ? this.rng.range(14 + (ST.tPeekHold[0] - 14) * qd, 24 + (ST.tPeekHold[1] - 24) * qd) : this.rng.range(14, 24);
+        this.schedule(hold, () => {
           if (p.alive && p.target < 0 && p.task === 'peek') { this.setPath(p, h.node, 'fallback', { speed: RUN_SPEED }); p.watch = h.watch; }
         });
       } else {
         this.setPath(p, h.node, 'hold', { speed: RUN_SPEED });
         p.watch = h.watch;
       }
+      // structure: anchors keep a molly back for the choke instead of spending it on first contact
+      if (ds === 'structure' && slot !== 'mid' && (p.util.molly ?? 0) > 0 && this.rng.chance(0.4 + 0.6 * qd)) (p as P & { stall?: 'A' | 'B' }).stall = slot;
+      if (slot !== 'mid' && this.inp.def.holdFor === slot && (p.util.molly ?? 0) > 0 && !(p as P & { stall?: string }).stall && ![...def].some((o) => (o as P & { stall?: string }).stall === slot)) (p as P & { stall?: 'A' | 'B' }).stall = slot;
       // sentinels arm traps on the doors of their site
       if (slot !== 'mid' && (p.util.trap ?? 0) > 0) {
         const doors = this.tac.doors[slot];
@@ -921,6 +1081,15 @@ export class RoundSim {
     this.defRotatedTo = site;
     this.emit({ t: this.t, k: 'call', side: 'def', c: reason, site });
     this.calls.push(`def:${reason}:${site}`);
+    // reads: the lurker waits for exactly this, and walks into the back of the rotation
+    if (this.as === 'reads' && this.plantedAt < 0 && this.rng.chance(this.qa)) {
+      const left = site === 'A' ? 'B' : 'A';
+      const lurker = this.ps.find((q) => q.alive && q.side === 'atk' && q.group === 2 && q.target < 0);
+      if (lurker && this.tac.ctDoors[left].length) {
+        this.setPath(lurker, this.tac.ctDoors[left][0], 'lurk', { speed: RUN_SPEED });
+        this.calls.push(`atk:lurk:${left}`);
+      }
+    }
     const defs = this.ps.filter((p) => p.side === 'def' && p.alive);
     let stay = this.inp.def.igl > 55 && this.rng.chance(0.6) ? 1 : 0; // good callers leave one behind
     for (const p of defs) {
@@ -948,13 +1117,13 @@ export class RoundSim {
 
   afterKill(killer: P, victim: P, t: number) {
     // a defender who gets a pick and has good sense falls back a node to avoid the trade
-    if (killer.side === 'def' && killer.alive && killer.task !== 'retake' && this.plantedAt < 0) {
+    if (killer.side === 'def' && killer.alive && !killer.moving && killer.task !== 'retake' && this.plantedAt < 0) {
       if (this.rng.chance(this.stat(killer, 'sense') / 150)) {
         const back = this.m.walk[killer.node].filter((j) => this.tac.distToSite.A[j] + this.tac.distToSite.B[j] < this.tac.distToSite.A[killer.node] + this.tac.distToSite.B[killer.node] + 2 && !this.ps.some((o) => o.alive && o.side === 'atk' && !o.moving && this.m.sight[j * this.n + o.node]));
         if (back.length) { killer.path = [back[0], killer.node]; killer.waitUntil = t + 0.2; }
       }
     }
-    if (killer.side === 'atk' && killer.alive && (killer.util.dash ?? 0) > 0 && killer.inp.role === 'duelist') {
+    if (killer.side === 'atk' && killer.alive && !killer.moving && (killer.util.dash ?? 0) > 0 && killer.inp.role === 'duelist') {
       // dash to the next node on the path or a safe neighbour
       const safe = this.m.walk[killer.node].filter((j) => !this.ps.some((o) => o.alive && o.side === 'def' && !o.moving && this.m.sight[j * this.n + o.node]));
       if (safe.length) {
@@ -1163,12 +1332,17 @@ export class RoundSim {
       // the shot-caller's read: what the team has seen of the defence decides where the go goes
       const igl = this.inp.atk.igl;
       let s: 'A' | 'B' = this.site;
-      const readChance = this.stratType === 'default' ? igl / 100 : clamp((igl - 30) / 55, 0, 0.95);
+      let readChance = this.stratType === 'default' ? igl / 100 : clamp((igl - 30) / 55, 0, 0.95);
+      if (this.as === 'reads') readChance = clamp(readChance * (1 + ST.rSwitch * this.qa), 0, 0.97);
+      else if (this.as === 'structure') readChance *= 1 - ST.sNoRead * this.qa;
+      else if (this.as === 'tempo') readChance *= 1 - 0.5 * this.qa;
       if (this.rng.chance(readChance)) {
-        const nA = this.defNear('A'), nB = this.defNear('B');
-        if (Math.abs(nA - nB) >= 1) s = nA < nB ? 'A' : 'B';
+        // reads also count the defence's utility already burnt on each site
+        const burnt = this.as === 'reads' ? ST.rUtilRead * this.qa : 0;
+        const nA = this.defNear('A') - burnt * this.stallBy.A, nB = this.defNear('B') - burnt * this.stallBy.B;
+        if (Math.abs(nA - nB) >= (this.as === 'reads' ? 1 - ST.rFine * this.qa : 1)) s = nA < nB ? 'A' : 'B';
       }
-      if (s !== this.site) this.calls.push(`atk:read:${s}`);
+      if (s !== this.site) { this.calls.push(`atk:read:${s}`); this.sc.readSwitch = true; }
       this.goExecute(s);
     }
     if (this.stratType === 'rush' && !this.executed) {
@@ -1191,20 +1365,27 @@ export class RoundSim {
       for (const s of ['A', 'B'] as const) {
         const thr = this.defThreat[s] + this.sawSite[s] * 0.8;
         const igl = this.inp.def.igl;
-        const need = 2.2 + igl / 40;  // good callers wait for real info
+        let need = 2.2 + igl / 40;  // good callers wait for real info
+        if (this.ds === 'structure') need *= 1 + ST.sRotSlow * this.qd;
+        else if (this.ds === 'reads') need = Math.max(1.2, need - ST.rRotFast * this.qd);
         if (thr >= need && this.defRotatedTo !== s && this.pendingRotate !== s) {
           this.pendingRotate = s;
-          this.defRotateAt = this.t + 0.8 + (100 - igl) * T.rotateDelayPerIgl + Math.abs(this.rng.normal()) * 0.8;
+          this.defRotateAt = this.t + (0.8 + (100 - igl) * T.rotateDelayPerIgl + Math.abs(this.rng.normal()) * 0.8) * (this.ds === 'reads' ? 1 - 0.5 * this.qd : 1);
         }
       }
       if (this.pendingRotate && this.t >= this.defRotateAt) { this.defRotate(this.pendingRotate, 'rotate'); this.pendingRotate = null; }
       // decay info
       this.defThreat.A *= 0.995; this.defThreat.B *= 0.995;
     }
+    // structure: anchors burn the choke as soon as attackers are heard close to it
+    if ((this.ds === 'structure' || this.inp.def.holdFor) && this.plantedAt < 0) this.stallCheck();
+    // reads: a caller who saw the team group up for an execute hits the group before it goes
+    if (this.ds === 'reads' && this.plantedAt < 0 && !this.executed) this.readExecCheck();
     // defenders: delay utility on first contact at a door
     // (molly/smoke the door they see attackers coming through)
     for (const p of this.ps) {
       if (!p.alive || p.side !== 'def' || p.target < 0) continue;
+      if ((p as P & { stall?: string }).stall) continue;
       const q = this.ps[p.target];
       if (!q.alive) continue;
       if ((p.util.molly ?? 0) > 0 && this.plantedAt < 0 && this.rng.chance(0.08)) {
@@ -1222,6 +1403,85 @@ export class RoundSim {
     // entry flash checks
     for (const p of this.ps) if (p.alive && !p.moving && p.task === 'exec' && p.path.length && this.t >= p.waitUntil - 0.05 && !(p as P & { flashed?: boolean }).flashed) {
       if (this.m.nodes[p.path[0]].door) { (p as P & { flashed?: boolean }).flashed = true; this.entryFlash(p); }
+    }
+  }
+
+  /** Held stall utility: when an attacker is close to a site's door, the anchor holding a molly
+   *  burns that door. Thrown at whatever comes first, so a fake or a default poke can bait it. */
+  stallCheck() {
+    for (const p of this.ps) {
+      const site = (p as P & { stall?: 'A' | 'B' }).stall;
+      if (!site || !p.alive || !((p.util.molly ?? 0) > 0) || (p as P & { stallAt?: number }).stallAt !== undefined) continue;
+      // one fire at a time on a site: the next anchor keeps theirs until this one burns out
+      if (ST.sChain && this.stallLive[site] > this.t) continue;
+      let best: { door: number; d: number } | null = null;
+      for (const q of this.ps) {
+        if (!q.alive || q.side !== 'atk' || this.tac.inSite[site][q.node]) continue;
+        const ds = this.tac.distToSite[site][q.node];
+        if (ds > ST.sStallFar) continue;
+        // a push on its way in (the run is loud), or anyone close to a door
+        const pushing = q.task === 'exec' && q.path.length > 0;
+        const seen = q.revealedUntil > this.t || this.ps.some((d) => d.alive && d.side === 'def' && d.target === q.i);
+        let door = -1, dd = Infinity;
+        for (const ln of this.tac.lanes[site]) { const d = this.m.dist[q.node * this.n + ln.door]; if (d < dd) { dd = d; door = ln.door; } }
+        if (!(dd < ST.sStallDist || ((pushing || seen) && dd < ST.sStallFar))) continue;
+        // burn the way they are coming: a node a few steps ahead on their path, else the door
+        let aim = door;
+        if (pushing) for (const nd of q.path) { const d = this.dist(q.node, nd); if (d >= ST.sLead || nd === door) { aim = nd; break; } }
+        if (!best || dd < best.d) best = { door: aim, d: dd };
+      }
+      if (!best) continue;
+      const door = best.door;
+      const react = ST.sStallReact + (1 - this.qd) * 1.5 + this.rng.range(0, 0.4);
+      (p as P & { stallAt?: number }).stallAt = this.t + react;
+      this.stallLive[site] = this.t + react + ST.sDur * 0.8;
+      this.schedule(this.t + react, () => {
+        if (!p.alive || this.plantedAt >= 0) return;
+        const nd = this.m.nodes[door];
+        const u = this.throwUtil(p, 'molly', nd.x, nd.y, { dur: ST.sDur });
+        if (u) {
+          u.stall = true; u.hitBy = new Set(); this.sc.stallThrown++; this.stallBy[site]++;
+          // the rehearsed answer: util on the choke, then everyone rotates to it
+          this.defThreat[site] += ST.sCall * this.qd;
+          this.emit({ t: this.t, k: 'call', side: 'def', c: 'stall', site });
+        }
+      });
+    }
+  }
+
+  antiExecDone = { A: false, B: false };
+  /** Reads: attackers waiting together at a site's stage are a tell. The caller throws what the
+   *  team has onto the group (a lineup, no sight needed) and pulls the team toward that site. */
+  readExecCheck() {
+    for (const s of ['A', 'B'] as const) {
+      if (this.antiExecDone[s]) continue;
+      const group = this.ps.filter((q) => q.alive && q.side === 'atk' && !q.moving && q.task === 'stage' && this.tac.distToSite[s][q.node] < ST.rGroupDist && !this.tac.inSite[s][q.node]);
+      if (group.length < ST.rGroupMin) continue;
+      // hearing a group is not knowing: the better the read of this attack, the likelier the call
+      const mem = this.inp.def.memory;
+      const pred = s === 'A' ? mem.oppSiteHits.A - mem.oppSiteHits.B : mem.oppSiteHits.B - mem.oppSiteHits.A;
+      const chance = ST.rExecAlways ? 1 : this.qd * clamp(0.7 + pred * 0.2, 0.4, 1) * clamp(this.inp.def.igl / 60, 0.5, 1.2);
+      this.antiExecDone[s] = true;
+      if (!this.rng.chance(chance)) continue;
+      const cx = group.reduce((a, q) => a + this.m.nodes[q.node].x, 0) / group.length, cy = group.reduce((a, q) => a + this.m.nodes[q.node].y, 0) / group.length;
+      let thrown = 0;
+      for (const d of this.ps) {
+        if (!d.alive || d.side !== 'def' || thrown >= ST.rExecN) continue;
+        const kind: UtilKind | null = (d.util.molly ?? 0) > 0 ? 'molly' : (d.util.flash ?? 0) > 0 && this.dist(d.node, group[0].node) < 22 ? 'flash' : null;
+        if (!kind) continue;
+        this.schedule(this.t + 0.4 + this.rng.range(0, 0.6), () => {
+          if (!d.alive || this.executed) return;
+          if (this.throwUtil(d, kind, cx, cy)) {
+            this.sc.antiExec++;
+            // a scripted execute that gets hit before it goes has to reset: the timing is gone
+            if (this.as === 'structure') this.execT = Math.max(this.execT, this.t + ST.rReset * (0.5 + 0.5 * this.qd));
+          }
+        });
+        thrown++;
+      }
+      this.defThreat[s] += ST.rExecCall;
+      this.emit({ t: this.t, k: 'call', side: 'def', c: 'read', site: s });
+      this.calls.push(`def:read:${s}`);
     }
   }
 
@@ -1256,8 +1516,16 @@ export class RoundSim {
       }
       if (cp >= 0) clutch = { p: cp, vs, won: winner === side };
     }
+    const hit = this.plantedAt >= 0 ? this.site : (this.executed ? this.site : null);
+    if (hit) {
+      const other = hit === 'A' ? 'B' : 'A';
+      this.sc.baited = this.stallBy[other];
+      this.sc.stackHit = this.setupCount[hit] >= 3;
+      this.sc.stackDodged = this.setupCount[hit] <= 1;
+    }
     this.result = {
-      winner, reason, duration: this.t, opening: this.opening, site: this.plantedAt >= 0 ? this.site : (this.executed ? this.site : null), setup: this.setup,
+      styles: [this.as, this.ds], sc: this.sc,
+      winner, reason, duration: this.t, opening: this.opening, site: hit, setup: this.setup,
       kills: this.kills, planted: this.plantedAt >= 0, planter: this.planter, defuser: this.defuser, survivors, clutch,
       events: this.ev, calls: this.calls, firstContactT: this.firstContactT,
       utilThrown: this.ps.map((p) => p.utilThrown), utilUseful: this.ps.map((p) => p.utilUseful),
@@ -1281,6 +1549,7 @@ export class RoundSim {
     this.chooseOpening();
     this.planAttack();
     this.earlySmokes();
+    if (this.as === 'structure' && (this.stratType === 'exec' || this.stratType === 'split') && this.rng.chance(ST.sClear * this.qa)) this.schedule(Math.max(1, this.execT - this.rng.range(3, 5)), () => this.clearForward());
     this.planDefense();
     const maxT = ROUND_TIME + SPIKE_TIME + 5;
     while (!this.result && this.t < maxT) {

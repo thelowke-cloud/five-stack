@@ -76,6 +76,7 @@ export interface Org {
   mapPrefs: Record<string, number>; // practice level per map 0..1
   staff: string[];
   facilities: Record<string, number>;
+  play?: import('./style').PlayState;   // playstyle, familiarity, tendency profile, match records
 }
 
 export type OrgStyle = 'aim' | 'balanced' | 'deep' | 'stars' | 'youth';
