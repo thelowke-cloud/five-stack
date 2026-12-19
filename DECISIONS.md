@@ -327,3 +327,31 @@ Decisions made without being able to ask. Newest at the bottom of each section.
 - **Scout reports** show reaction as a range that narrows with each look; the player page shows exact ms for your own
   players and a 40 ms band for others.
 - Save version 5: old saves get reaction from aim and age on load.
+
+### Parts 2 to 4: cones, positioning, sound (in the existing round sim)
+- **Cones gate noticing, not sight.** `acquire()` keeps its sight test and adds the view test: a clear cone of
+  +-50 degrees, a peripheral band to +-80 degrees that costs a notice delay (0.12 s, less with game sense), nothing
+  behind. Turning is still the existing turn term in `ttk()`, now only ever for an enemy already noticed.
+- **When a fight starts.** Movers stay untargetable on an edge (as before); they stop at a node when someone
+  notices: they see an enemy in view, or a still enemy has them in view (caught). A player caught looking away
+  turns toward the shooter after 0.15 s plus up to 0.3 s for low game sense, which is usually too late.
+- **Where players look** is decided by the sim and logged as face events with a reason: corner checks on arrival
+  (game sense picks the held spot first and keeps it in view longer), holders' glances at their second entry,
+  turns to sounds and to teammates' calls, the flank watch after a rotation, and turning back to the angle.
+  A glance adds to the view until its end time (`u`) without moving the facing.
+- **Holders keep their angle.** Early versions turned holders toward every sound; sharp players then left their
+  angles more and died from outside their view more often, the opposite of the brief. A holder now pre-aims the
+  entry the sound is coming through, keeps the angle more the sharper they are, and only answers calls about
+  their own site.
+- **Positioning without a stat**: `spots.ts` marks every node's exposure, cover, common spots (holds, peeks, smoke
+  spots) and off-angles. Common spots are pre-aimed when clearing; off-angles surprise; moving in the open is
+  punished; crossfires are set up when the defence has the comms; one burst can take two players standing together.
+- **Sound** has radii (run 14, dash 18, utility where it lands 16, plant and defuse 20, gunfire 34; walking none).
+  A listener in range learns an area and a direction (error shrinks with game sense) and may turn; defenders
+  feed what they hear into rotations (weighted by comms). The stall now needs the anchor to hear or see the push,
+  the execute read needs the group to have been heard, and a fake works by being heard. A defence remembers fakes
+  that pulled a rotation; Reads teams discount them hardest.
+- **Logs**: footsteps ride on move events (`loud`), other sounds are logged, hearing is logged with the real
+  source, glances are logged only when they look outside the movement cone. Stored matches grew; the save keeps
+  full logs for the last 4 matches (was 5) and the budget is 2.8 MB for stored matches, 4 MB for the save.
+- **Movement** is one new plan choice (team pace, run, mixed, quiet), unlocked on the track at 25 points.

@@ -77,7 +77,7 @@ describe('history, rankings, awards, records', () => {
     // the whole save: every log for the last 5 matches, one key round a map for the next 10, then none
     const { pruneDetails } = await import('../src/engine/game');
     pruneDetails(w);
-    expect(JSON.stringify(w.details).length).toBeLessThan(2.2 * 1024 * 1024);
-    expect(JSON.stringify(w).length).toBeLessThan(3.5 * 1024 * 1024);
+    expect(JSON.stringify(w.details).length).toBeLessThan(2.8 * 1024 * 1024);   // perception round: facing and sound in the logs
+    expect(JSON.stringify(w).length).toBeLessThan(4 * 1024 * 1024);
   });
 });

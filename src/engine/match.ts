@@ -103,6 +103,9 @@ export function newTally(): StyleTally {
   return { rounds: { tempo: 0, structure: 0, reads: 0 }, won: { tempo: 0, structure: 0, reads: 0 }, stall: 0, stallHits: 0, baited: 0, peekKills: 0, peekDeaths: 0, lurkKills: 0, antiExec: 0, known: 0, reads: 0, rushes: 0, rushStopped: 0 };
 }
 
+/** Positioning counts for one team on one map (from the round sim's perception counts). */
+export interface PercTeam { untraded: number; outCone: number; offAngle: number; crossfire: number; caughtOpen: number; flank: number; soundTurns: number; doubles: number; deaths: number; kills: number }
+export const newPercTeam = (): PercTeam => ({ untraded: 0, outCone: 0, offAngle: 0, crossfire: 0, caughtOpen: 0, flank: 0, soundTurns: 0, doubles: 0, deaths: 0, kills: 0 });
 export interface MapResult {
   map: string;
   pickedBy: 0 | 1 | null;
@@ -115,6 +118,7 @@ export interface MapResult {
   firstAtk: 0 | 1;
   tally?: [StyleTally, StyleTally];
   planTally?: PlanTally;        // what your own plan did on this map
+  perc?: [PercTeam, PercTeam];  // positioning and perception counts per team (index 0 = team A)
   blends?: [StyleBlend | null, StyleBlend | null]; // style each team set out with on this map
 }
 
@@ -328,6 +332,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
   let planNow: MatchPlan | null = pl?.plan ?? null;
   let pendingPlan: MatchPlan | null = null;
   const planTally = newPlanTally();
+  const perc: [PercTeam, PercTeam] = [newPercTeam(), newPercTeam()];
   if (pl) { const L = live.get(pl.playerId); if (L) { L.conf = Math.min(3, pl.warmup); if (pl.tiltStart) L.tilt = 25; } }
   // today's form: consistency sets the spread
   const matchForm = new Map<string, number>();
@@ -529,6 +534,12 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
       ta.lurkKills += c.lurkKills; td.antiExec += c.antiExec; if (res.styles[0] === 'reads') ta.known += c.knownSpot; else td.known += c.knownSpot;
       if (c.readSwitch) ta.reads++;
       if (res.opening.startsWith('rush')) { ta.rushes++; if (winTeam === defTeam && c.stallHits > 0) ta.rushStopped++; }
+      // positioning: the sim counts by side, the map by team
+      if (res.perc) for (const [side, ti] of [[0, atkTeam], [1, defTeam]] as [0 | 1, 0 | 1][]) {
+        const pt = perc[ti];
+        for (const k of Object.keys(res.perc) as (keyof typeof res.perc)[]) (pt as unknown as Record<string, number>)[k] += res.perc[k][side];
+      }
+      for (const k of res.kills) { if (k.util) continue; const kt = (k.killer < 5) === (atkTeam === 0) ? 0 : 1; perc[kt].kills++; perc[1 - kt].deaths++; }
       // utility that won rounds without a duel
       const u5 = c.util5;
       if (u5) {
@@ -630,7 +641,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     if (swing <= 1 && r.n > 20) s += 1.5;
     return { i, s };
   }).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.i).sort((a, b) => a - b);
-  return { map, pickedBy, score, winner: score[0] > score[1] ? 0 : 1, rounds, lines: [...lines.values()], keyRounds: keyScore, comps, firstAtk, tally, ...(pl ? { planTally } : {}), blends: [A.style?.blend ?? null, B.style?.blend ?? null] };
+  return { map, pickedBy, score, winner: score[0] > score[1] ? 0 : 1, rounds, lines: [...lines.values()], keyRounds: keyScore, comps, firstAtk, tally, perc, ...(pl ? { planTally } : {}), blends: [A.style?.blend ?? null, B.style?.blend ?? null] };
 }
 
 export function playMatch(A: MatchSide, B: MatchSide, ctx: MatchCtx, hook?: LiveHook): MatchResult {

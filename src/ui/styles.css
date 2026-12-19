@@ -377,3 +377,4 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .opt-choices .choice .dim { font-size: 12px; }
 .react-line { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; font-size: 13px; }
 .react-line b { font-size: 16px; }
+.pos-chips { margin: 4px 0 8px; flex-wrap: wrap; overflow: visible; }

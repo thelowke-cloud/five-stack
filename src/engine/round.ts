@@ -7,8 +7,9 @@ import { Rng, clamp } from './rng';
 import type { AbilityKind } from './agents';
 import type { Role, Stats, StatDelta, Side } from './types';
 import {
-  type RoundEvent, type UtilKind, ROUND_TIME, SPIKE_TIME, PLANT_TIME, DEFUSE_TIME, RUN_SPEED, WALK_SPEED, DASH_SPEED,
+  type RoundEvent, type UtilKind, type SoundKind, ROUND_TIME, SPIKE_TIME, PLANT_TIME, DEFUSE_TIME, RUN_SPEED, WALK_SPEED, DASH_SPEED,
 } from './events';
+import { spotsOf, type Spots } from './spots';
 import { mapTactics, type Lane, type MapTactics } from './tactics';
 
 export interface SimPlayerIn {
@@ -35,6 +36,7 @@ export interface TeamMemory {
   oppStack: { A: number; B: number };    // attackers: how many defenders sat on each site
   lastStrat?: string;
   spots?: Record<number, number>;        // where enemies were met this map (decays each round)
+  fakesBitten?: number;                  // defenders: fakes this map that pulled a rotation
 }
 export function newMemory(): TeamMemory { return { stratScore: {}, oppSiteHits: { A: 0, B: 0 }, oppStack: { A: 0, B: 0 } }; }
 
@@ -109,6 +111,7 @@ export interface RoundResult {
   clutchT: number; clutchP: number;   // when your own player became the last alive with 2+ enemies left
   clutchMode: import('./plan').ClutchMode | null;
   sc: StyleCounters;
+  perc: PercCounts;            // positioning and perception counts, indexed [atk, def] by the side they concern
 }
 
 // ---------------------------------------------------------------------------------------
@@ -127,7 +130,7 @@ interface P {
   watch: number;          // node index this player is watching while holding (-1 none)
   target: number; fireAt: number;
   blindUntil: number; revealedUntil: number; stunUntil: number;
-  lastKillT: number;
+  lastKillT: number; lastVictimNode: number;
   group: number;          // 0 main, 1 second group, 2 lurker
   util: Partial<Record<AbilityKind, number>>;
   dmgFrom: Map<number, number>;
@@ -138,6 +141,10 @@ interface P {
   firstDuelDone: boolean;
   resume: { dest: number; task: Task } | null;
   fetching: boolean;
+  // perception (cones and sound)
+  checkDir: number; checkUntil: number;   // a corner checked on arrival (part of the view until checkUntil)
+  lastNoise: number; revertAt: number;   // last footstep noise; when a holder turns back to their angle
+  heardPush: number;                     // last time this player heard the attack near their site
 }
 
 interface ActiveUtil { id: number; u: UtilKind; x: number; y: number; x2: number; y2: number; r: number; until: number; owner: number; side: Side; used: boolean; stall?: boolean; hitBy?: Set<number> }
@@ -152,6 +159,14 @@ export const T = {
 /** Style tuning: how strongly each style's habits show at full execution quality. */
 /** Utility that wins rounds without a duel (round 3). Each scales with the thrower's utility quality. */
 export const UT = { syncBase: 0.05, syncSpan: 0.9, cover: 0.12, coverT: 5, noSync: 0.04, stallPlant: 1, denyDur: 12, tempoSync: 0, sightSmoke: 1, corner: 1, on: 1 };
+/** Vision cones (perception round). Angles are half-widths: a clear cone of 100 degrees, a peripheral band to 160. */
+export const VIS = { clear: (50 * Math.PI) / 180, peri: (80 * Math.PI) / 180, periDelay: 0.12, periSense: 0.002, turnShot: 0.15, turnShotSense: 0.003,
+  preaim: 0.5, preaimReact: 0.015, offTurn: 0.08, offReact: 0.02, openReact: 0.02, checkT: 0.6, double: 0.45, on: 1 };
+/** Sound: radius in map units by action. Walking makes none. Hearing gives an area and a direction, not a position. */
+export const SND = { run: 14, dash: 18, util: 16, plant: 20, defuse: 20, shot: 34, every: 0.9, err: 9, turnBase: 0.3, revert: 2.5,
+  threatRun: 0.5, threatUtil: 2.0, fakeMem: 0.6, fakeMemReads: 0.3, heardFor: 2.5, groupFor: 8, on: 1 };
+export interface PercCounts { untraded: [number, number]; outCone: [number, number]; offAngle: [number, number]; crossfire: [number, number]; caughtOpen: [number, number]; flank: [number, number]; soundTurns: [number, number]; doubles: [number, number] }
+export const newPerc = (): PercCounts => ({ untraded: [0, 0], outCone: [0, 0], offAngle: [0, 0], crossfire: [0, 0], caughtOpen: [0, 0], flank: [0, 0], soundTurns: [0, 0], doubles: [0, 0] });
 export const ST = {
   // attack: opening mix per style
   tRush: 3, tExecT: [4, 10] as [number, number], tSpacing: 0.7, tGoWait: 0.7, tHabit: 0.9,
@@ -222,11 +237,18 @@ export class RoundSim {
   stallBy = { A: 0, B: 0 };
   planSave = -1; clutchT = -1; clutchP = -1; clutchMode: import('./plan').ClutchMode | null = null;
   stallLive = { A: -1, B: -1 };
+  spots!: Spots;
+  perc: PercCounts = newPerc();
+  sounds: { id: number; p: number; x: number; y: number; r: number; s: SoundKind; t: number; fake: boolean }[] = [];
+  soundSeq = 1;
+  heardGroup = { A: new Map<number, number>(), B: new Map<number, number>() };   // attacker -> last time heard near the site
+  fakeBit = false;
   setupCount = { A: 0, B: 0, mid: 0 };
 
   constructor(public inp: RoundInput) {
     this.m = inp.map; this.rng = inp.rng; this.log = inp.log; this.n = inp.map.nodes.length;
     this.tac = mapTactics(inp.map);
+    this.spots = spotsOf(inp.map);
     const pick = (s: StyleIn | undefined, f: StyleId | undefined): StyleId | null => {
       if (f) return f;
       if (!s) return null;
@@ -332,10 +354,18 @@ export class RoundSim {
     const nx = p.path.shift()!;
     const a = this.m.nodes[p.node], b = this.m.nodes[nx];
     const len = Math.hypot(a.x - b.x, a.y - b.y);
+    // your movement choice: quiet always walks, mixed walks near the sites; Reads walks its approach
+    const mv = p.inp.plan?.move;
+    const nearSite = Math.min(this.tac.distToSite.A[nx], this.tac.distToSite.B[nx]) < 18;
+    if (p.speed <= RUN_SPEED * 1.1 && p.speed > WALK_SPEED && (mv === 'quiet' || (mv === 'mixed' && nearSite) || (!mv && p.side === 'atk' && this.as === 'reads' && !this.executed && nearSite && this.rng.chance(this.qa)))) p.speed = WALK_SPEED;
+    else if ((mv === 'run' && p.speed < RUN_SPEED) || (mv === 'mixed' && !nearSite && p.speed === WALK_SPEED)) p.speed = RUN_SPEED;
+    // running is loud, walking is silent
+    let loud = false;
+    if (SND.on && p.speed > WALK_SPEED * 1.2 && t0 - p.lastNoise >= SND.every) { p.lastNoise = t0; loud = true; this.noise(p, p.speed > RUN_SPEED * 1.5 ? 'dash' : 'run', a.x, a.y, t0, false, true); }
     p.moving = true; p.from = p.node; p.to = nx; p.t0 = t0; p.t1 = t0 + len / p.speed; p.dash = p.speed > RUN_SPEED * 1.5;
     p.face = Math.atan2(b.y - a.y, b.x - a.x);
     this.dirty = true;
-    this.emit({ t: t0, k: 'move', p: p.i, from: p.node, to: nx, t1: p.t1, dash: p.dash || undefined });
+    this.emit({ t: t0, k: 'move', p: p.i, from: p.node, to: nx, t1: p.t1, dash: p.dash || undefined, loud: loud ? 1 : undefined });
   }
 
   canMove(p: P): boolean {
@@ -354,11 +384,12 @@ export class RoundSim {
           p.speed = Math.min(p.speed, RUN_SPEED * 1.1);
           this.onArrive(p, arriveT);
           if (!p.alive) break;
-          // continue if nothing in view and path remains
-          if (p.path.length && this.canMove(p) && !this.anyVisibleEnemy(p) && !this.blockedByMolly(p)) this.startEdge(p, arriveT);
+          if (p.path.length) this.checkCorner(p, arriveT);
+          // continue unless someone noticed: p sees an enemy in view, or is caught in a still enemy's view
+          if (p.path.length && this.canMove(p) && !(VIS.on ? this.contact(p) : this.anyVisibleEnemy(p)) && !this.blockedByMolly(p)) this.startEdge(p, arriveT);
         }
       } else if (p.path.length && this.canMove(p) && !this.blockedByMolly(p)) {
-        if (!this.anyVisibleEnemy(p)) this.startEdge(p, this.t);
+        if (!(VIS.on ? this.contact(p) : this.anyVisibleEnemy(p))) this.startEdge(p, this.t);
       }
     }
   }
@@ -380,6 +411,162 @@ export class RoundSim {
     }
     return true;
   }
+
+  // ------------------------------------------------------------------ perception: cones
+  dirTo(a: number, b: number): number { const A = this.m.nodes[a], B = this.m.nodes[b]; return Math.atan2(B.y - A.y, B.x - A.x); }
+  /** How far off p's view q stands: the smaller of the facing and a corner just checked. */
+  viewAng(p: P, q: P): number {
+    const dir = this.dirTo(p.node, q.moving ? q.to : q.node);
+    let d = angDiff(p.face, dir);
+    if (p.checkUntil >= this.t) d = Math.min(d, angDiff(p.checkDir, dir));
+    return d;
+  }
+  inView(p: P, q: P): boolean { return !VIS.on || this.viewAng(p, q) <= VIS.peri; }
+  /** A fight starts when someone notices: p sees an enemy in their view, or a still enemy has p in theirs. */
+  contact(p: P): boolean {
+    for (const q of this.ps) {
+      if (!q.alive || q.side === p.side || q.moving) continue;
+      if (!this.sightClear(p.node, q.node)) continue;
+      if (this.inView(p, q) || this.inView(q, p)) return true;
+    }
+    return false;
+  }
+  /** p has spotted q and says so: each teammate who could help (in range, not fighting, q outside their view)
+   *  hears the call with a chance set by p's comms, and turns toward it after a short delay. */
+  callOut(p: P, q: P) {
+    const comms = this.stat(p, 'comms');
+    const chance = clamp((comms - 25) / 70, 0, 0.95) * (p.inp.plan?.priority === 'team' ? 1.2 : 1);
+    for (const o of this.ps) {
+      if (o === p || !o.alive || o.side !== p.side || o.moving || o.target >= 0 || o.planting >= 0 || o.defusing >= 0) continue;
+      if (this.dist(o.node, q.node) > 26 || this.inView(o, q) || !this.rng.chance(chance)) continue;
+      // a holder only leaves the angle for a call about their own site
+      if (o.watch >= 0) { const s0 = this.siteOfNode(o.node) ?? this.nearSite(o.node); if (!s0 || (this.siteOfNode(q.node) !== s0 && this.tac.distToSite[s0][q.node] > 8)) continue; }
+      const oo = o, qq = q;
+      this.schedule(this.t + 0.25 + (100 - comms) / 250, () => {
+        if (oo.alive && qq.alive && !oo.moving && oo.target < 0 && !this.inView(oo, qq)) { this.setFace(oo, this.dirTo(oo.node, qq.moving ? qq.to : qq.node), 'call'); if (oo.watch >= 0) oo.revertAt = this.t + SND.revert; }
+      });
+    }
+  }
+  setFace(p: P, ang: number, why?: 'check' | 'sound' | 'shot' | 'flank' | 'back' | 'call') {
+    ang = Math.round(ang * 100) / 100;
+    p.face = ang;
+    this.dirty = true;
+    this.emit({ t: this.t, k: 'face', p: p.i, ang, why });
+  }
+  /** On arrival a mover checks a corner: a known spot in sight ahead. Good game sense checks the right one first,
+   *  and keeps it in view a little longer (it checks more of them). */
+  checkCorner(p: P, t: number) {
+    if (!VIS.on) return;
+    const a = this.m.nodes[p.node];
+    const cands: number[] = [];
+    for (const c of this.spots.commonList) {
+      if (c === p.node || !this.m.sight[p.node * this.n + c]) continue;
+      const b = this.m.nodes[c];
+      const d = Math.hypot(b.x - a.x, b.y - a.y);
+      if (d > 28 || d < 2) continue;
+      if (angDiff(p.face, Math.atan2(b.y - a.y, b.x - a.x)) > 2.1) continue;   // not behind
+      cands.push(c);
+    }
+    if (!cands.length) return;
+    const sense = this.stat(p, 'sense');
+    const held = cands.filter((c) => this.ps.some((q) => q.alive && q.side !== p.side && !q.moving && q.node === c));
+    const pick = held.length && this.rng.chance(0.2 + sense / 140) ? held[0] : this.rng.pick(cands);
+    p.checkDir = this.dirTo(p.node, pick);
+    p.checkUntil = t + VIS.checkT * (0.6 + sense / 100);
+    // logged only when it looks outside the way they are moving (otherwise the cone already covers it)
+    if (this.log && angDiff(p.checkDir, p.face) > VIS.clear) this.emit({ t, k: 'face', p: p.i, ang: Math.round(p.checkDir * 100) / 100, why: 'check', u: Math.round(p.checkUntil * 1000) / 1000 });
+  }
+
+  // ------------------------------------------------------------------ perception: sound
+  posOf(p: P): [number, number] {
+    if (!p.moving) { const nd = this.m.nodes[p.node]; return [nd.x, nd.y]; }
+    const f = this.m.nodes[p.from], to = this.m.nodes[p.to];
+    const k = clamp((this.t - p.t0) / Math.max(0.01, p.t1 - p.t0), 0, 1);
+    return [f.x + (to.x - f.x) * k, f.y + (to.y - f.y) * k];
+  }
+  noise(p: P, s: SoundKind, x: number, y: number, t: number, fake = false, onMove = false) {
+    if (!SND.on) return;
+    const r = SND[s];
+    const id = this.soundSeq++;
+    this.sounds.push({ id, p: p.i, x, y, r, s, t, fake });
+    // footsteps ride on their move event (loud: 1); everything else is logged as a sound
+    if (this.log && !onMove) this.emit({ t, k: 'sound', id, p: p.i, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, r, s });
+  }
+  /** Who heard what this tick, and what they did about it. Through walls: only the radius counts. */
+  processSounds() {
+    if (!this.sounds.length) return;
+    const batch = this.sounds; this.sounds = [];
+    for (const snd of batch) {
+      const src = this.ps[snd.p];
+      for (const L of this.ps) {
+        if (!L.alive || L.side === src.side) continue;
+        const [lx, ly] = this.posOf(L);
+        if (Math.hypot(lx - snd.x, ly - snd.y) > snd.r) continue;
+        const sense = this.stat(L, 'sense');
+        // an area and a direction, not a position: better game sense reads more from the same sound
+        const err = SND.err * (100 - sense) / 100;
+        const ex = snd.x + this.rng.normal() * err, ey = snd.y + this.rng.normal() * err;
+        const near = this.nearSiteXY(ex, ey);
+        if (L.side === 'def' && src.side === 'atk' && near && (snd.s === 'run' || snd.s === 'dash' || snd.s === 'util')) {
+          // the call to the team: how much it moves the defence depends on comms; fakes heard before count for less
+          const mem = this.inp.def.memory;
+          const bitten = mem.fakesBitten ?? 0;
+          const fakeDisc = snd.s === 'util' ? Math.pow(this.ds === 'reads' ? SND.fakeMemReads : SND.fakeMem, bitten) : 1;
+          const w = (snd.s === 'util' ? SND.threatUtil : SND.threatRun) * (0.5 + this.stat(L, 'comms') / 200) * fakeDisc;
+          if (this.plantedAt < 0) this.defThreat[near] += w / Math.max(1, this.aliveOf('def'));
+          this.heardGroup[near].set(src.i, snd.t);
+          if ((L as P & { stall?: 'A' | 'B' }).stall === near) L.heardPush = snd.t;
+        }
+        // turning to it: a still player not already in a fight. A holder does not leave the angle for the noise:
+        // they pre-aim the entry it will come through (good game sense picks the right one); others face the sound
+        if (snd.s !== 'plant' && !L.moving && L.target < 0 && L.planting < 0 && L.defusing < 0) {
+          const [px, py] = this.posOf(L);
+          let dir = Math.atan2(ey - py, ex - px);
+          if (L.watch >= 0) {
+            const site = this.siteOfNode(L.node) ?? this.nearSite(L.node);
+            const doors = site ? [...this.tac.doors[site], ...this.tac.ctDoors[site]].filter((d) => d !== L.node && this.m.sight[L.node * this.n + d]) : [];
+            if (!doors.length) continue;
+            const byDist = doors.map((d) => ({ d, k: Math.hypot(this.m.nodes[d].x - ex, this.m.nodes[d].y - ey) })).sort((x, y) => x.k - y.k);
+            const door = this.rng.chance(0.4 + sense / 170) ? byDist[0].d : this.rng.pick(doors);
+            dir = this.dirTo(L.node, door);
+          }
+          // a sharp holder keeps the angle unless the sound says the entry has changed; others turn more readily
+          const turnP = L.watch >= 0 ? clamp(0.7 - sense / 140, 0.1, 0.6) : SND.turnBase + sense / 150;
+          if (angDiff(L.face, dir) > VIS.clear && this.rng.chance(turnP)) {
+            this.setFace(L, dir, 'sound');
+            if (this.log) this.emit({ t: this.t, k: 'heard', p: L.i, id: snd.id, x: Math.round(ex * 10) / 10, y: Math.round(ey * 10) / 10, sx: Math.round(snd.x * 100) / 100, sy: Math.round(snd.y * 100) / 100, r: snd.r });
+            this.perc.soundTurns[L.side === 'atk' ? 0 : 1]++;
+            if (L.watch >= 0) L.revertAt = this.t + SND.revert;
+          }
+        }
+      }
+    }
+  }
+  /** Holders with more than one entry in sight glance at the other one now and then, keeping their angle: game
+   *  sense decides how often (the holder's version of checking corners). */
+  holderGlances() {
+    if (!VIS.on || Math.round(this.t * 5) % 10 !== 0) return;   // every two seconds
+    for (const p of this.ps) {
+      if (!p.alive || p.moving || p.target >= 0 || p.watch < 0 || p.checkUntil >= this.t || p.planting >= 0 || p.defusing >= 0) continue;
+      if (!this.rng.chance(clamp((this.stat(p, 'sense') - 20) / 110, 0, 0.7))) continue;
+      const site = this.siteOfNode(p.node) ?? this.nearSite(p.node);
+      if (!site) continue;
+      const doors = [...this.tac.doors[site], ...this.tac.ctDoors[site]].filter((d) => d !== p.watch && d !== p.node && this.m.sight[p.node * this.n + d] && angDiff(p.face, this.dirTo(p.node, d)) > VIS.clear);
+      if (!doors.length) continue;
+      p.checkDir = this.dirTo(p.node, this.rng.pick(doors));
+      p.checkUntil = this.t + 1.2;
+      if (this.log) this.emit({ t: this.t, k: 'face', p: p.i, ang: Math.round(p.checkDir * 100) / 100, why: 'check', u: Math.round(p.checkUntil * 1000) / 1000 });
+    }
+  }
+  /** A holder who turned to a sound and found nothing goes back to their angle. */
+  revertFaces() {
+    for (const p of this.ps) {
+      if (p.revertAt < 0 || this.t < p.revertAt) continue;
+      p.revertAt = -1;
+      if (p.alive && !p.moving && p.target < 0 && p.watch >= 0) this.setFace(p, this.dirTo(p.node, p.watch), 'back');
+    }
+  }
+  nearSiteXY(x: number, y: number): 'A' | 'B' | null { return this.nearSite(this.nearestNode(x, y)); }
 
   anyVisibleEnemy(p: P): boolean {
     for (const q of this.ps) {
@@ -457,8 +644,13 @@ export class RoundSim {
     // last alive or outnumbered: the clutch stat takes over
     const mine = this.aliveOf(p.side), theirs = this.aliveOf(p.side === 'atk' ? 'def' : 'atk');
     if (mine === 1 || mine < theirs) reaction -= (this.stat(p, 'clutch') - 50) * T.clutchReact;
-    // attackers clearing a site pre-aim the common spots
-    if (p.side === 'atk' && (p.task === 'exec' || p.task === 'lurk')) turn *= 1 - sense / 150;
+    // common spots are pre-aimed by anyone clearing; an off-angle surprises; caught moving in the open is punished
+    if (VIS.on) {
+      const clearing = p.task === 'exec' || p.task === 'lurk' || p.task === 'hunt' || p.task === 'retake' || p.task === 'rotate' || p.task === 'fetch';
+      if (clearing && this.spots.common[q.node]) { turn *= 1 - VIS.preaim * sense / 100; reaction -= VIS.preaimReact * sense / 100; }
+      if (this.spots.off[q.node]) { turn += VIS.offTurn; reaction += VIS.offReact; }
+      if (this.spots.open[q.node] && (q.task === 'rotate' || q.task === 'fallback' || q.task === 'hunt' || q.task === 'fetch')) reaction -= VIS.openReact;
+    } else if (p.side === 'atk' && (p.task === 'exec' || p.task === 'lurk')) turn *= 1 - sense / 150;
     // peeker's advantage: whoever just stepped into the angle sees first
     if (this.t - p.t1 < 0.35 && p.t1 > 0) reaction -= 0.04;
     // risk: an aggressive player takes the initiative, and is easier to find; a safe one waits on angles
@@ -525,6 +717,7 @@ export class RoundSim {
       for (const q of this.ps) {
         if (!q.alive || q.side === p.side || q.moving) continue;
         if (!this.sightClear(p.node, q.node)) continue;
+        if (!this.inView(p, q)) continue;     // outside the cone: not seen until p turns
         const b = this.m.nodes[q.node];
         let d = Math.hypot(a.x - b.x, a.y - b.y);
         if (q.planting >= 0 || q.defusing >= 0) d *= 0.6;
@@ -534,10 +727,28 @@ export class RoundSim {
         const q = this.ps[best];
         if (this.firstContactT < 0) this.firstContactT = this.t;
         p.target = best;
-        p.fireAt = this.t + this.ttk(p, q);
+        // noticing: in the clear cone at once, in the peripheral band a little later (sooner with game sense)
+        const va = this.viewAng(p, q);
+        const notice = VIS.on && va > VIS.clear ? VIS.periDelay + (100 - this.stat(p, 'sense')) * VIS.periSense : 0;
+        // one burst can take two: a target standing right next to the last kill
+        const dbl = this.t - p.lastKillT < 0.8 && p.lastVictimNode >= 0 && this.dist(p.lastVictimNode, q.node) < 3;
+        p.fireAt = this.t + notice + this.ttk(p, q) * (dbl ? VIS.double : 1);
+        if (dbl) (q as P & { dbl?: boolean }).dbl = true;
         const b = this.m.nodes[q.node];
         p.face = Math.atan2(b.y - a.y, b.x - a.x);
         this.emit({ t: this.t, k: 'aim', p: p.i, target: best });
+        // the call: teammates near enough to help turn toward it (how many, and how fast, depends on comms)
+        if (VIS.on) this.callOut(p, q);
+        // was q looking the other way when this fight started? (counted if p kills q)
+        (q as P & { blindTo?: Map<number, boolean> }).blindTo ??= new Map();
+        (q as P & { blindTo?: Map<number, boolean> }).blindTo!.set(p.i, !this.inView(q, p));
+        // caught looking the other way: q turns toward the shooter, late
+        if (VIS.on && q.target < 0 && !this.inView(q, p)) {
+          const qq = q, pp = p;
+          this.schedule(this.t + VIS.turnShot + (100 - this.stat(q, 'sense')) * VIS.turnShotSense, () => {
+            if (qq.alive && pp.alive && qq.target < 0 && !qq.moving && !this.inView(qq, pp)) this.setFace(qq, this.dirTo(qq.node, pp.node), 'shot');
+          });
+        }
         // spotting: a good communicator calls the position, teammates pre-aim it
         q.revealedUntil = Math.max(q.revealedUntil, this.t + T.spotReveal * Math.max(0, this.stat(p, 'comms') - 30) / 40 * (p.inp.plan?.priority === 'team' ? 1.6 : 1));
         p.path = p.path.length ? p.path : [];
@@ -582,6 +793,17 @@ export class RoundSim {
     for (const [who, when] of victim.dmgFrom) if (who !== killer.i && t - when < 6 && this.ps[who].side === killer.side) assist.push(who);
     if (victim.flashedBy >= 0 && t < victim.flashedUntil + 1.5 && victim.flashedBy !== killer.i && this.ps[victim.flashedBy].side === killer.side) assist.push(victim.flashedBy);
     const first = this.kills.length === 0;
+    // positioning: where the kill came from
+    if (!byUtil && VIS.on) {
+      const vi = victim.side === 'atk' ? 0 : 1, ki = killer.side === 'atk' ? 0 : 1;
+      const out = (victim as P & { blindTo?: Map<number, boolean> }).blindTo?.get(killer.i) ?? !this.inView(victim, killer);
+      if (out) { this.perc.outCone[vi]++; const g = (globalThis as { __oc?: Record<string, number> }).__oc; if (g) { const key = `${killer.side}:${killer.task}>${victim.task}${victim.moving ? ':mv' : ''}`; g[key] = (g[key] ?? 0) + 1; } }
+      if (this.spots.off[killer.node]) this.perc.offAngle[ki]++;
+      if (out && this.ps.every((o) => !o.alive || o.side !== victim.side || o === victim || !this.inView(o, killer))) this.perc.flank[ki]++;
+      if (out && killer.side === 'def' && this.ps.some((o) => o !== killer && o.alive && o.side === 'def' && !o.moving && this.inView(victim, o))) this.perc.crossfire[ki]++;
+      if (this.spots.open[victim.node] && (victim.task === 'rotate' || victim.task === 'fallback' || victim.task === 'hunt' || victim.task === 'fetch')) this.perc.caughtOpen[vi]++;
+      if ((victim as P & { dbl?: boolean }).dbl) this.perc.doubles[ki]++;
+    }
     this.kills.push({ t, killer: killer.i, victim: victim.i, trade, first, assist, util: byUtil || undefined });
     if (this.plantedAt < 0) {
       if (killer.side === 'def' && killer.task === 'peek') this.sc.peekKills++;
@@ -589,7 +811,8 @@ export class RoundSim {
       if (killer.side === 'atk' && killer.group === 2) this.sc.lurkKills++;
     }
     this.emit({ t, k: 'kill', p: killer.i, v: victim.i, trade, first, hs: this.rng.chance(0.25 + killer.inp.eff.aim / 400), util: byUtil ? 'molly' : undefined });
-    killer.lastKillT = t;
+    killer.lastKillT = t; killer.lastVictimNode = victim.node;
+    if (!byUtil) { const kn = this.m.nodes[killer.node]; this.noise(killer, 'shot', kn.x, kn.y, t); }
     // the dead player's last call tells nearby teammates where the shot came from
     const call = T.calloutReveal * Math.max(0, this.stat(victim, 'comms') - 30) / 40;
     for (const o of this.ps) if (o.alive && o.side === victim.side && this.dist(o.moving ? o.to : o.node, victim.node) < 14) { killer.revealedUntil = Math.max(killer.revealedUntil, t + call); break; }
@@ -616,6 +839,8 @@ export class RoundSim {
     const util = this.stat(p, 'util');
     const err = this.throwError(util) * (u === 'trap' ? 0.15 : u === 'wall' ? 0.5 : 1);
     const [x, y] = u === 'trap' ? [tx, ty] : this.landPoint(tx, ty, err);
+    // utility is heard where it lands (a trap is set quietly)
+    if (u !== 'trap') this.noise(p, 'util', x, y, this.t, (this as { faking?: boolean }).faking === true);
     const pot = p.inp.potency;
     const base: Record<UtilKind, [number, number]> = { smoke: [3.0, 14], flash: [9, 0.4], molly: [2.6, 6], wall: [3.4, 12], trap: [1.2, 60], recon: [11, 2.5] };
     // execution quality: a bad smoke is thin and early, a bad molly is short, a bad wall is half a wall
@@ -1061,6 +1286,9 @@ export class RoundSim {
       if (planSlot >= 0) pool.splice(pool.indexOf(planDef), 1);
     }
     let slotIdx = -1;
+    // crossfires: a second defender on a site covers the same door from another angle; setting it up takes comms
+    const firstOn: Partial<Record<'A' | 'B' | 'mid', { node: number; watch: number }>> = {};
+    const comms = def.reduce((a, q) => a + this.stat(q, 'comms'), 0) / Math.max(1, def.length);
     for (const slot of slots) {
       slotIdx++;
       let p: P;
@@ -1076,7 +1304,14 @@ export class RoundSim {
       // tempo varies its spots round to round; structure takes its rehearsed best spot every time
       const sharp = ds === 'tempo' ? 1 - ST.tVary * qd : ds === 'structure' ? 1 + 0.5 * qd : 1;
       const pickW = list.map((c, idx) => Math.exp(-idx * (sense / 60) * sharp) * (1 + this.rng.next() * 0.3));
-      const h = this.rng.weighted(list, pickW);
+      let h = this.rng.weighted(list, pickW);
+      const f0 = firstOn[slot];
+      if (VIS.on && f0 && slot !== 'mid' && this.rng.chance(clamp((comms - 40) / 45, 0, 0.9))) {
+        const w0 = this.dirTo(f0.node, f0.watch);
+        const cross = list.filter((c) => c.watch === f0.watch && c.node !== f0.node && angDiff(w0, this.dirTo(c.node, c.watch)) > Math.PI / 4);
+        if (cross.length) { h = cross[0]; (p as P & { crossing?: boolean }).crossing = true; }
+      }
+      firstOn[slot] ??= { node: h.node, watch: h.watch };
       used.add(h.node);
       // aggressive players take an early peek outside the site first
       // tempo: everyone but the anchors pushes forward for an early pick
@@ -1126,6 +1361,7 @@ export class RoundSim {
   defRotate(site: 'A' | 'B', reason: string) {
     if (this.defRotatedTo === site) return;
     this.defRotatedTo = site;
+    if (this.stratType === 'fake' && site === this.fakeSite && !this.executed) (this as { rotatedToFake?: boolean }).rotatedToFake = true;
     this.emit({ t: this.t, k: 'call', side: 'def', c: reason, site });
     this.calls.push(`def:${reason}:${site}`);
     // reads: the lurker waits for exactly this, and walks into the back of the rotation
@@ -1147,6 +1383,7 @@ export class RoundSim {
       const h = this.rng.pick(holds);
       const delay = Math.max(0, (100 - this.stat(p, 'comms')) / 60 * this.rng.next());
       p.waitUntil = Math.max(p.waitUntil, this.t + delay);
+      (p as P & { rotFrom?: number }).rotFrom = p.node;
       this.setPath(p, h.node, 'rotate', { speed: RUN_SPEED });
       p.watch = h.watch;
       (p as P & { slot?: string }).slot = site;
@@ -1214,6 +1451,12 @@ export class RoundSim {
         p.face = Math.atan2(b.y - a.y, b.x - a.x);
         this.emit({ t, k: 'face', p: p.i, ang: p.face });
       }
+      // a team that talks keeps someone on the flank after a rotation: they watch the way they came
+      if (VIS.on && p.task === 'rotate' && p.side === 'def' && (p as P & { rotFrom?: number }).rotFrom !== undefined && !this.ps.some((o) => o !== p && o.alive && o.side === 'def' && (o as P & { flankWatch?: boolean }).flankWatch)
+        && this.rng.chance(clamp((this.stat(p, 'comms') - 35) / 60, 0, 0.85))) {
+        (p as P & { flankWatch?: boolean }).flankWatch = true;
+        this.setFace(p, this.dirTo(p.node, (p as P & { rotFrom?: number }).rotFrom!), 'flank');
+      }
       if (p.task === 'fallback' || p.task === 'rotate') p.task = 'hold';
     } else if (p.task === 'stage') {
       // face the door
@@ -1265,12 +1508,14 @@ export class RoundSim {
       if (c && !c.moving && c.target < 0 && c.planting < 0 && (this.m.plant.A.includes(c.node) || this.m.plant.B.includes(c.node)) && !this.anyVisibleEnemy(c) && !this.inMolly(c.node, 'atk')) {
         c.planting = this.t; c.path = [];
         this.emit({ t: this.t, k: 'plantStart', p: c.i, node: c.node });
+        { const cn = this.m.nodes[c.node]; this.noise(c, 'plant', cn.x, cn.y, this.t); }
         this.stallPlant(c);
       }
       // also plant if standing in site with path done
       if (c && !c.moving && c.target < 0 && c.planting < 0 && !c.path.length && this.siteOfNode(c.node) && !this.anyVisibleEnemy(c)) {
         c.planting = this.t;
         this.emit({ t: this.t, k: 'plantStart', p: c.i, node: c.node });
+        { const cn = this.m.nodes[c.node]; this.noise(c, 'plant', cn.x, cn.y, this.t); }
       }
       if (c && c.planting >= 0) {
         if (c.target >= 0 || this.anyVisibleEnemy(c)) { c.planting = -1; this.emit({ t: this.t, k: 'plantStop', p: c.i }); }
@@ -1302,6 +1547,7 @@ export class RoundSim {
             if (remaining > DEFUSE_TIME - this.defuseProgress + 0.2 || atkAlive === 0) {
               p.defusing = this.t; p.path = [];
               this.emit({ t: this.t, k: 'defuseStart', p: p.i });
+              { const dn = this.m.nodes[p.node]; this.noise(p, 'defuse', dn.x, dn.y, this.t); }
               // attackers throw a molly on the defuser
               const ma = this.ps.find((q) => q.alive && q.side === 'atk' && (q.util.molly ?? 0) > 0);
               if (ma) {
@@ -1413,8 +1659,10 @@ export class RoundSim {
           (this as { faked?: boolean }).faked = true;
           const nd = this.m.nodes[spots[0]];
           const kind: UtilKind = (faker.util.smoke ?? 0) > 0 ? 'smoke' : (faker.util.molly ?? 0) > 0 ? 'molly' : 'flash';
+          (this as { faking?: boolean }).faking = true;
           this.throwUtil(faker, kind, nd.x, nd.y);
-          this.defThreat[this.fakeSite] += 2.5;
+          (this as { faking?: boolean }).faking = false;
+          // the defence learns of it by hearing it (processSounds), not by being told
           this.emit({ t: this.t, k: 'call', side: 'atk', c: 'fake', site: this.fakeSite });
           this.execT = this.t + this.rng.range(6, 10);
           return;
@@ -1530,12 +1778,13 @@ export class RoundSim {
         if (!q.alive || q.side !== 'atk' || this.tac.inSite[site][q.node]) continue;
         const ds = this.tac.distToSite[site][q.node];
         if (ds > ST.sStallFar) continue;
-        // a push on its way in (the run is loud), or anyone close to a door
+        // a push on its way in: the anchor has to hear it (running is loud, walking is not) or see it
         const pushing = q.task === 'exec' && q.path.length > 0;
         const seen = q.revealedUntil > this.t || this.ps.some((d) => d.alive && d.side === 'def' && d.target === q.i);
+        const heard = this.t - p.heardPush <= SND.heardFor;
         let door = -1, dd = Infinity;
         for (const ln of this.tac.lanes[site]) { const d = this.m.dist[q.node * this.n + ln.door]; if (d < dd) { dd = d; door = ln.door; } }
-        if (!(dd < ST.sStallDist || ((pushing || seen) && dd < ST.sStallFar))) continue;
+        if (SND.on ? !((heard || seen) && dd < ST.sStallFar) : !(dd < ST.sStallDist || ((pushing || seen) && dd < ST.sStallFar))) continue;
         // burn the way they are coming: a node a few steps ahead on their path, else the door
         let aim = door;
         if (pushing) for (const nd of q.path) { const d = this.dist(q.node, nd); if (d >= ST.sLead || nd === door) { aim = nd; break; } }
@@ -1568,6 +1817,8 @@ export class RoundSim {
       if (this.antiExecDone[s]) continue;
       const group = this.ps.filter((q) => q.alive && q.side === 'atk' && !q.moving && q.task === 'stage' && this.tac.distToSite[s][q.node] < ST.rGroupDist && !this.tac.inSite[s][q.node]);
       if (group.length < ST.rGroupMin) continue;
+      // the tell is what was heard: a group that walked in quietly is not read
+      if (SND.on && [...this.heardGroup[s].entries()].filter(([id, t]) => this.t - t <= SND.groupFor && group.some((q) => q.i === id)).length < ST.rGroupMin) continue;
       // hearing a group is not knowing: the better the read of this attack, the likelier the call
       const mem = this.inp.def.memory;
       const pred = s === 'A' ? mem.oppSiteHits.A - mem.oppSiteHits.B : mem.oppSiteHits.B - mem.oppSiteHits.A;
@@ -1612,6 +1863,20 @@ export class RoundSim {
     return c + (this.inp.atk.memory.oppStack[s] * 0.3);
   }
 
+  finishPerc(): PercCounts {
+    // a death is traded when the killer dies to the victim's side within 3 seconds
+    for (const k of this.kills) {
+      if (k.util) continue;
+      const traded = this.kills.some((x) => x.victim === k.killer && x.t > k.t && x.t - k.t <= 3);
+      if (!traded) this.perc.untraded[this.ps[k.victim].side === 'atk' ? 0 : 1]++;
+    }
+    // a fake that pulled the rotation is remembered for the rest of the map
+    if (this.stratType === 'fake' && this.fakeSite && (this as { rotatedToFake?: boolean }).rotatedToFake) {
+      const mem = this.inp.def.memory; mem.fakesBitten = (mem.fakesBitten ?? 0) + 1;
+    }
+    return this.perc;
+  }
+
   finish(winner: Side, reason: RoundResult['reason']) {
     if (this.result) return;
     this.emit({ t: this.t, k: 'end', winner, reason });
@@ -1639,7 +1904,7 @@ export class RoundSim {
       lurkers: this.ps.filter((p) => p.group === 2).map((p) => p.i), planSave: this.planSave, clutchT: this.clutchT, clutchP: this.clutchP, clutchMode: this.clutchMode,
       winner, reason, duration: this.t, opening: this.opening, site: hit, setup: this.setup,
       kills: this.kills, planted: this.plantedAt >= 0, planter: this.planter, defuser: this.defuser, survivors, clutch,
-      events: this.ev, calls: this.calls, firstContactT: this.firstContactT,
+      events: this.ev, calls: this.calls, firstContactT: this.firstContactT, perc: this.finishPerc(),
       utilThrown: this.ps.map((p) => p.utilThrown), utilUseful: this.ps.map((p) => p.utilUseful),
     };
   }
@@ -1650,9 +1915,10 @@ export class RoundSim {
     const mk = (inp: SimPlayerIn, side: Side, team: TeamIn, i: number, node: number): P => ({
       i, side, inp, team, alive: true, hp: 100 + 0, node, moving: false, from: node, to: node, t0: 0, t1: 0, dash: false,
       path: [], speed: RUN_SPEED, waitUntil: 0, task: 'spawn', face: side === 'atk' ? -Math.PI / 2 : Math.PI / 2, watch: -1,
-      target: -1, fireAt: Infinity, blindUntil: 0, revealedUntil: 0, stunUntil: 0, lastKillT: -10, group: 0,
+      target: -1, fireAt: Infinity, blindUntil: 0, revealedUntil: 0, stunUntil: 0, lastKillT: -10, lastVictimNode: -1, group: 0,
       util: { ...inp.util }, dmgFrom: new Map(), flashedBy: -1, flashedUntil: 0, planting: -1, defusing: -1, spikeCarrier: false,
       utilThrown: 0, utilUseful: 0, firstDuelDone: false, resume: null, fetching: false,
+      checkDir: 0, checkUntil: -1, lastNoise: -10, revertAt: -1, heardPush: -10,
     });
     const aSp = this.rng.shuffle([...this.m.spawnA]), dSp = this.rng.shuffle([...this.m.spawnD]);
     atk.players.forEach((p, k) => this.ps.push(mk(p, 'atk', atk, k, aSp[k % aSp.length])));
@@ -1670,6 +1936,9 @@ export class RoundSim {
       this.runScheduled();
       this.tickUtils();
       this.movePlayers();
+      this.processSounds();
+      this.revertFaces();
+      this.holderGlances();
       this.acquire();
       this.spikeLogic();
       this.think();

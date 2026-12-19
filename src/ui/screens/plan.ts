@@ -5,7 +5,7 @@ import { esc, icon, toast, off } from '../dom';
 import { userPlayer } from '../../engine/game';
 import { prepareRanked, finishRanked, currentPlan, warmUp, reactionResult, reviewOptions, applyReview, REACT_TEST, type RankedOpts } from '../../engine/solo';
 import { reactOf } from '../../engine/player';
-import { JOB_NAME, JOB_HOW, RISK_NAME, PRIORITY_NAME, MONEY_NAME, JOBS_FOR_ROLE, focusOf, focusWord, planLabel, type MatchPlan, type Job } from '../../engine/plan';
+import { MOVE_NAME, MOVE_HOW, JOB_NAME, JOB_HOW, RISK_NAME, PRIORITY_NAME, MONEY_NAME, JOBS_FOR_ROLE, focusOf, focusWord, planLabel, type MatchPlan, type Job } from '../../engine/plan';
 import { AGENTS, agentsForRole } from '../../engine/agents';
 import { MAP_IDS } from '../../engine/maps/maps';
 import { isOpen, lockReason, nextUnlocks } from '../../engine/unlocks';
@@ -67,6 +67,7 @@ function options(app: App, d: Draft): Opt[] {
     { key: 'job', label: 'Job', value: JOB_NAME[p.job], cur: p.job, choices: jobs.map((j) => ({ v: j, name: JOB_NAME[j], sub: JOB_HOW[j] })) },
     { key: 'risk', label: 'Risk', value: RISK_NAME[p.risk], cur: p.risk, lock: 'risk', choices: (['safe', 'normal', 'aggressive'] as const).map((r) => ({ v: r, name: RISK_NAME[r], sub: RISK_HOW[r] })) },
     { key: 'priority', label: 'Priority', value: PRIORITY_NAME[p.priority], cur: p.priority, lock: 'priority', choices: (['kills', 'round', 'team'] as const).map((r) => ({ v: r, name: PRIORITY_NAME[r] })) },
+    { key: 'move', label: 'Movement', value: p.move ? MOVE_NAME[p.move] : 'Team pace', cur: p.move ?? '', lock: 'movement', choices: [{ v: '', name: 'Team pace', sub: 'Move as the team moves' }, ...(['run', 'mixed', 'quiet'] as const).map((m) => ({ v: m, name: MOVE_NAME[m], sub: MOVE_HOW[m] }))] },
     { key: 'money', label: 'Money', value: MONEY_NAME[p.money], cur: p.money, lock: 'money', choices: (['follow', 'force', 'save'] as const).map((r) => ({ v: r, name: MONEY_NAME[r] })) },
     { key: 'sites', label: 'Sites', value: !p.siteAtk && !p.siteDef ? 'Team call' : [p.siteAtk ? `Hit ${p.siteAtk}` : '', p.siteDef ? `Hold ${p.siteDef}` : ''].filter(Boolean).join(' · '), cur: `siteAtk:${p.siteAtk ?? ''},siteDef:${p.siteDef ?? ''}`, lock: 'where',
       choices: [{ v: 'siteAtk:', name: 'Attack: the team calls it' }, { v: 'siteAtk:A', name: 'Attack: prefer A' }, { v: 'siteAtk:B', name: 'Attack: prefer B' }, { v: 'siteDef:', name: 'Defence: the team calls it' }, { v: 'siteDef:A', name: 'Defence: hold A' }, { v: 'siteDef:B', name: 'Defence: hold B' }] },
@@ -91,7 +92,7 @@ const planView: Screen = {
     const f = Math.round(focusOf(w, app.now()));
     const presets = s.presets ?? [];
     const opts = options(app, d);
-    const next = nextUnlocks(w, 4).find((u) => ['risk', 'priority', 'money', 'where', 'mapPick', 'agentPick', 'duo', 'lobby', 'warmup', 'jobs'].includes(u.item.id));
+    const next = nextUnlocks(w, 4).find((u) => ['risk', 'priority', 'money', 'movement', 'where', 'mapPick', 'agentPick', 'duo', 'lobby', 'warmup', 'jobs'].includes(u.item.id));
     const open = sheetFor ? opts.find((o) => o.key === sheetFor) : null;
     return `${pageHead('Ranked game')}
       <div class="plan-summary" data-testid="plan-summary">

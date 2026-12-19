@@ -1,10 +1,13 @@
 // Round event log. The viewer plays this log and nothing else.
 export type UtilKind = 'smoke' | 'flash' | 'molly' | 'wall' | 'trap' | 'recon';
+export type SoundKind = 'run' | 'dash' | 'util' | 'plant' | 'defuse' | 'shot';
 
 export type RoundEvent =
   | { t: number; k: 'spawn'; p: number; node: number; face: number }
-  | { t: number; k: 'move'; p: number; from: number; to: number; t1: number; dash?: boolean }
-  | { t: number; k: 'face'; p: number; ang: number }
+  | { t: number; k: 'move'; p: number; from: number; to: number; t1: number; dash?: boolean; loud?: 1 }   // loud: a footstep sound (radius SND.run, or SND.dash when dashing) from the start node
+  | { t: number; k: 'face'; p: number; ang: number; why?: 'check' | 'sound' | 'shot' | 'flank' | 'back' | 'call'; u?: number }   // check: a glance that adds to the view until u, the facing stays
+  | { t: number; k: 'sound'; id: number; p: number; x: number; y: number; r: number; s: SoundKind }
+  | { t: number; k: 'heard'; p: number; id: number; x: number; y: number; sx: number; sy: number; r: number }   // x,y: where the listener thinks it was; sx,sy,r: the real source
   | { t: number; k: 'aim'; p: number; target: number }
   | { t: number; k: 'util'; p: number; u: UtilKind; x: number; y: number; x2?: number; y2?: number; r: number; dur: number; id: number }
   | { t: number; k: 'utilEnd'; id: number }

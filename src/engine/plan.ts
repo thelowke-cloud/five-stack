@@ -9,7 +9,10 @@ export type Risk = 'safe' | 'normal' | 'aggressive';
 export type Priority = 'kills' | 'round' | 'team';
 export type MoneyHabit = 'follow' | 'force' | 'save';
 export type ClutchMode = 'time' | 'fight';
-export interface MatchPlan { job: Job; risk: Risk; priority: Priority; money: MoneyHabit; siteAtk: 'A' | 'B' | null; siteDef: 'A' | 'B' | null }
+export type Movement = 'run' | 'mixed' | 'quiet';
+export interface MatchPlan { job: Job; risk: Risk; priority: Priority; money: MoneyHabit; siteAtk: 'A' | 'B' | null; siteDef: 'A' | 'B' | null; move?: Movement }
+export const MOVE_NAME: Record<Movement, string> = { run: 'Run', mixed: 'Mixed', quiet: 'Quiet' };
+export const MOVE_HOW: Record<Movement, string> = { run: 'Fast and loud', mixed: 'Walk near the sites', quiet: 'Walk everywhere: silent, slower' };
 
 export const JOB_NAME: Record<Job, string> = { entry: 'Entry', trade: 'Trade partner', anchor: 'Anchor', lurker: 'Lurker', support: 'Support' };
 export const JOB_HOW: Record<Job, string> = {

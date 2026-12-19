@@ -30,6 +30,7 @@ const AUTHORED: TrackItem[] = [
   { id: 'warmup', name: 'Warm-up', what: 'A warm-up or the reaction drill before a game: a better start.', xp: 12, go: 'plan' },
   { id: 'priority', name: 'Priority', what: 'Play for kills, for the round, or for your teammates.', xp: 17, go: 'plan' },
   { id: 'review', name: 'Post-game review', what: 'Pick a death, a lost clutch or a round you called: a small, specific gain.', xp: 22, go: 'ranked' },
+  { id: 'movement', name: 'Movement', what: 'Run, mixed or quiet: speed against noise.', xp: 25, go: 'plan' },
   { id: 'jobs', name: 'Every job', what: 'Every job is open to you, not only the ones your role suggests.', xp: 28, go: 'plan' },
   { id: 'money', name: 'Money habit', what: 'Force more or save more than the team does.', xp: 34, go: 'plan' },
   { id: 'tryouts', name: 'Tryouts', what: 'Ladder teams invite you to try out once you are ranked Gold.', xp: 40, go: 'tryouts' },

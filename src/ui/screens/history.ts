@@ -89,6 +89,9 @@ const statsView: Screen = {
         <div class="kv"><span>Pistol rounds won</span><span class="n">${pct(s.pistol.won, s.pistol.of)}</span></div>
         <div class="kv"><span>Pistol wins converted (next round won too)</span><span class="n">${pct(s.pistol.converted, s.pistol.won)}</span></div>
         <div class="kv"><span>Eco and force rounds won</span><span class="n">${pct(s.eco.won, s.eco.of)}</span></div></div>
+      ${h.perc?.maps ? (() => { const pt = h.perc!; const per = (x: number) => (x / pt.maps).toFixed(1);
+        const rows: [string, string][] = [['untraded', 'Deaths untraded'], ['outCone', 'Deaths from outside your view'], ['caughtOpen', 'Caught in the open'], ['offAngle', 'Kills from off-angles'], ['crossfire', 'Crossfire kills'], ['flank', 'Kills from the flank'], ['soundTurns', 'Turned to a sound']];
+        return `<div class="panel" data-testid="stats-positioning"><h2><span>Positioning</span><span class="dim">a map: you · them</span></h2>${rows.map(([k, n]) => `<div class="kv"><span>${esc(n)}</span><span class="n">${per(pt.mine[k] ?? 0)} <span class="dim">· ${per(pt.theirs[k] ?? 0)}</span></span></div>`).join('')}</div>`; })() : ''}
       <div class="panel" data-testid="heatmap"><h2><span>Heatmap</span><span class="seg small-seg">${(['d', 'k'] as const).map((md) => `<button class="${heatMode === md ? 'on' : ''}" data-act="heatMode" data-arg="${md}">${md === 'd' ? 'Deaths' : 'Kills'}</button>`).join('')}</span></h2>
         <div class="seg wrap">${maps.map((m) => `<button class="${m === heatMap ? 'on' : ''}" data-act="heatMap" data-arg="${m}">${esc(cap(m))}</button>`).join('')}</div>
         ${hm ? heatSvg(heatMap, hm.k, hm.d, heatMode) : '<div class="dim mt">Watch or play a match on this map: the heatmap fills from the rounds you have logs for.</div>'}</div>

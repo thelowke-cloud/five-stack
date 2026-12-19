@@ -5,7 +5,7 @@ import { esc, icon, mono, toast } from '../dom';
 import { RoundPlayer } from '../../viewer/player';
 import { roundClock, aliveCount } from '../../viewer/timeline';
 import { getMap } from '../../engine/maps/maps';
-import type { MatchResult, RoundSummary, LiveCalls, PlayerLine } from '../../engine/match';
+import type { MatchResult, RoundSummary, LiveCalls, PlayerLine, PercTeam } from '../../engine/match';
 import { BUY_LABEL } from '../../engine/match';
 import { simulateUserMatch, playMatchRec, userMatchArgs } from '../../engine/game';
 import { runMatch } from '../simClient';
@@ -413,6 +413,21 @@ export const actions: Screen['actions'] = {
 };
 
 // ---------------------------------------------------------------- result screen
+/** At most three positioning counts: the ones where you and they differed most. The full set is in the stats hub. */
+function positioningChips(d: MatchResult): string {
+  const sum = (ti: 0 | 1, k: keyof PercTeam) => d.maps.reduce((a, m) => a + (m.perc?.[ti]?.[k] ?? 0), 0);
+  const c: { n: number; s: number; good: boolean; t: string }[] = [];
+  const add = (k: keyof PercTeam, good: boolean, t: (n: number) => string) => { const n = sum(0, k), o = sum(1, k); if (n >= 2) c.push({ n, s: Math.abs(n - o) + n * 0.1, good, t: t(n) }); };
+  add('outCone', false, (n) => `${n} deaths from outside your view`);
+  add('untraded', false, (n) => `${n} deaths untraded`);
+  add('caughtOpen', false, (n) => `${n} caught in the open`);
+  add('crossfire', true, (n) => `${n} crossfire kills`);
+  add('flank', true, (n) => `${n} kills from the flank`);
+  add('offAngle', true, (n) => `${n} kills from off-angles`);
+  const top = c.sort((a, b) => b.s - a.s).slice(0, 3);
+  return top.length ? `<div class="chips pos-chips" data-testid="positioning">${top.map((x) => `<span class="chip ${x.good ? 'good' : 'bad'}">${esc(x.t)}</span>`).join('')}</div>` : '';
+}
+
 /** What the plan did, and the bars it moved, each with its reason. */
 function growthHtml(app: App, id: string, g: MatchGrowth): string {
   const w = app.w!;
@@ -449,6 +464,7 @@ const resultView: Screen = {
     const keys = d.maps.flatMap((mp, mi) => mp.keyRounds.map((ri) => ({ mi, ri, r: mp.rounds[ri] }))).filter((x) => x.r?.events).slice(0, 3);
     return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>${esc(d.compName)}</h1></div>
       <div class="panel"><div class="row between"><div><div class="${won ? 'lime' : 'coral'}" style="font:600 13px var(--num);letter-spacing:.1em">${won ? 'WIN' : 'LOSS'}</div><div class="headline">${esc(hl)}</div></div>${opp ? mono(opp.name, opp.color, true) : ''}</div>
+      ${positioningChips(d)}
       ${d.maps.map((mp) => { const why = whyLine(mp, 0); return `<div class="mt"><div class="row between" style="font-size:12px"><span class="dim">${esc(cap(mp.map))}</span><span class="num">${mp.score[0]}-${mp.score[1]}</span></div><div class="strip">${Array.from({ length: Math.max(24, mp.rounds.length) }, (_, i) => { const r = mp.rounds[i]; return `<i class="${r ? (r.winner === 0 ? 'w' : 'l') : ''}"></i>`; }).join('')}</div>${why ? `<div class="why" data-testid="why">${esc(why)}</div>` : ''}</div>`; }).join('')}</div>
       ${d.growth ? growthHtml(app, id!, d.growth) : ''}
       ${payHtml(w, (d as typeof d & { pay?: MatchPay }).pay, (d as typeof d & { lessons?: Lesson[] }).lessons)}

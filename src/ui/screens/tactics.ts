@@ -311,6 +311,18 @@ export function whyLine(mp: MapResult, me: 0 | 1 = 0): string | null {
   if (n(theirs, 'plantStall') >= 4) add(n(theirs, 'plantStall') / 3 + (won ? 0 : 1), `They burned your plant ${n(theirs, 'plantStall')} times.`);
   if (n(mine, 'retakeWon') >= 2) add(n(mine, 'retakeWon') / 1.5 + (won ? 1 : 0), `Your retake utility won ${n(mine, 'retakeWon')} defuses: the spike smoked off, the corners burned.`);
   if (n(theirs, 'retakeWon') >= 2) add(n(theirs, 'retakeWon') / 1.5 + (won ? 0 : 1), `Their retake utility won ${n(theirs, 'retakeWon')} defuses: the spike smoked off, the corners burned.`);
+  // positioning, when it decided the map
+  const pm = mp.perc?.[me], po = mp.perc?.[1 - me];
+  if (pm && po) {
+    if (pm.outCone >= 4 && pm.outCone - po.outCone >= 3) add(pm.outCone / 3 + (won ? 0 : 1), `${pm.outCone} of your deaths came from outside your view.`);
+    if (po.outCone >= 4 && po.outCone - pm.outCone >= 3) add(po.outCone / 3 + (won ? 1 : 0), `You caught them looking the other way ${po.outCone} times.`);
+    if (pm.crossfire >= 3) add(pm.crossfire / 2.5 + (won ? 1 : 0), `Your crossfires took ${pm.crossfire} of them.`);
+    if (po.crossfire >= 3) add(po.crossfire / 2.5 + (won ? 0 : 1), `You walked into ${po.crossfire} crossfires.`);
+    if (pm.flank >= 3) add(pm.flank / 2.5 + (won ? 1 : 0), `${pm.flank} kills came from behind their lines.`);
+    if (po.flank >= 3) add(po.flank / 2.5 + (won ? 0 : 1), `They got behind you ${po.flank} times.`);
+    if (pm.caughtOpen >= 3) add(pm.caughtOpen / 2.5 + (won ? 0 : 1), `You were caught in the open ${pm.caughtOpen} times on rotations.`);
+    if (pm.untraded - po.untraded >= 5) add((pm.untraded - po.untraded) / 4 + (won ? 0 : 1), `${pm.untraded} of your deaths went untraded: too far apart.`);
+  }
   // fallback: which style carried the rounds
   const side = won ? mine : theirs;
   if (rounds(side) >= 8) {

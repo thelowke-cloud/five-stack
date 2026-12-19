@@ -14,7 +14,7 @@ describe('utility that wins rounds without a duel', () => {
       const orig = roundTap;
       const out = { c };
       Object.defineProperty(orig, 'fn', { configurable: true, get: () => (r: { sc: { util5: typeof c } }) => { for (const k of Object.keys(c) as (keyof typeof c)[]) c[k] += r.sc.util5[k]; }, set: () => {} });
-      pair(BLEND, BLEND, 12, 'util5:' + delta, { delta, stat: 'util', lvl: 60 });
+      pair(BLEND, BLEND, 30, 'util5:' + delta, { delta, stat: 'util', lvl: 60 });
       Object.defineProperty(orig, 'fn', { configurable: true, writable: true, value: prev });
       return out.c;
     };

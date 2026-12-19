@@ -39,6 +39,7 @@ export interface History {
   h2h: Record<string, [number, number]>;   // opponent org -> [your wins, their wins]
   prank?: { week: number; now: Record<string, number>; prev: Record<string, number> };  // player ranking places
   auto?: Pin[];                            // finals and milestone matches, stored on their own (AUTO_CAP rounds)
+  perc?: { maps: number; mine: Record<string, number>; theirs: Record<string, number> };   // positioning totals over your maps
 }
 /** Finals and milestones keep their key rounds on their own, without using pin slots. */
 export const AUTO_CAP = 12;
@@ -139,6 +140,11 @@ export function onUserDetail(w: World, d: MatchResult, oppId: string) {
       else if (r.buy[0] === 'eco' || r.buy[0] === 'force') { en++; if (r.winner === 0) ew++; }
       if (r.events) heatRound(w, mp.map, r);
     });
+    if (mp.perc) {
+      const pt = (h.perc ??= { maps: 0, mine: {}, theirs: {} }); pt.maps++;
+      for (const [k, v] of Object.entries(mp.perc[0])) pt.mine[k] = (pt.mine[k] ?? 0) + v;
+      for (const [k, v] of Object.entries(mp.perc[1])) pt.theirs[k] = (pt.theirs[k] ?? 0) + v;
+    }
     h.maps.push({ w: w.week, m: mp.map, won: mp.winner === 0 ? 1 : 0, os, opp: oppId, pw, pc, ew, en, r: [mp.score[0], mp.score[1]] });
     void mi;
   }
