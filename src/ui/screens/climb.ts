@@ -2,8 +2,8 @@
 // and the result screen's pay and lessons.
 import type { App, Screen } from '../app';
 import { esc, icon, money, toast } from '../dom';
-import { userOrg, startQuickCup, tierLabel, LADDER } from '../../engine/game';
-import { promotionTrack, idleOffer, MILESTONES, UNLOCKS, peakTier } from '../../engine/ladder';
+import { userOrg, startQuickCup, tierLabel, LADDER, nextUserMatch } from '../../engine/game';
+import { promotionTrack, idleOffer, MILESTONES, UNLOCKS, peakTier, unlocked } from '../../engine/ladder';
 import { STAT_LABEL } from '../../engine/types';
 import type { MatchPay, Lesson } from '../../engine/ladder';
 import type { World } from '../../engine/world';
@@ -23,12 +23,19 @@ export function trackPanel(app: App): string {
   </div>`;
 }
 
+/** Someone to scrim: the next opponent if there is one, else a team in the same division. */
+function scrimTarget(w: World): string {
+  const o = userOrg(w)!; const m = nextUserMatch(w);
+  if (m) return m.a === o.id ? m.b! : m.a!;
+  return Object.values(w.orgs).find((x) => !x.isUser && !x.isRival && x.tier === o.tier && x.roster.length >= 5)?.id ?? '';
+}
+
 export function idlePanel(app: App): string {
   const w = app.w!;
   if (!idleOffer(w, app.now())) return '';
   return `<div class="panel" data-testid="idle"><h2><span>Nothing due for two hours</span></h2>
     <div class="dim" style="font-size:13px">A quick cup: four teams around your level, bo1, first match in ten minutes.</div>
-    <div class="btns mt"><button class="btn primary" data-act="quickCup">Enter a quick cup</button><button class="btn" data-act="tab" data-arg="compete">Find a scrim</button></div></div>`;
+    <div class="btns mt"><button class="btn primary" data-act="quickCup">Enter a quick cup</button>${unlocked(w, 'scrims') ? `<button class="btn" data-act="open" data-arg="opp|${scrimTarget(w)}">Find a scrim</button>` : `<button class="btn locked" aria-disabled="true" data-act="open" data-arg="compete" data-why="Locked: scrims unlock in Intermediate">${icon('lock', 'ic s')}Scrim</button>`}</div></div>`;
 }
 
 export const climbActions: Screen['actions'] = {

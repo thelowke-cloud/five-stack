@@ -1,6 +1,6 @@
 // Home: solo-queue dashboard in stage 1, the org dashboard after that.
 import type { App, Screen } from '../app';
-import { esc, icon, money, num, dur, ago, mono, sparkline, toast } from '../dom';
+import { esc, icon, money, num, dur, ago, mono, sparkline, toast, off } from '../dom';
 import { userOrg, userPlayer, nextUserMatch, tierLabel, involvesUser } from '../../engine/game';
 import { rankName, IMMORTAL3_RR, overall } from '../../engine/player';
 import { playRanked, playPug, startTraining, DRILLS, canFormTeam, FORM_RR, attendTryout, nextEnergyAt, regenEnergy, formTeam } from '../../engine/solo';
@@ -66,7 +66,7 @@ const formTeamView: Screen = {
     return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>Form your team</h1></div>
       <div class="panel"><input id="orgName" class="text" maxlength="20" placeholder="Team name" /><input id="orgTag" class="text mt" maxlength="4" placeholder="Tag (2 to 4 letters)" /></div>
       <div class="panel"><h2><span>Pick four</span><span class="dim">${picks.length}/4</span></h2><div class="list">${contacts.map((p) => `<div class="li" data-act="pickContact" data-arg="${p.id}">${mono(p.handle, picks.includes(p.id) ? '#C8F250' : '#3A4250')}<div class="main"><div class="t">${esc(p.handle)}</div><div class="s">${cap(p.role)} · ${esc(rankName(p.rr))} · aim ${Math.round(p.stats.aim)} · comms ${Math.round(p.stats.comms)}</div></div><span class="num">${Math.round(overall(p.stats))}</span></div>`).join('')}</div></div>
-      <button class="btn primary wide" data-act="confirmTeam" ${picks.length === 4 ? '' : 'disabled'}>Register in Open</button>`;
+      <button class="btn primary wide" data-act="confirmTeam" ${off(picks.length !== 4, `Pick ${4 - picks.length} more`)}>Register in Open</button>`;
   },
   actions: {
     pickContact: (app, id) => { const a = app as App & { teamPicks?: string[] }; const p = a.teamPicks ?? []; a.teamPicks = p.includes(id) ? p.filter((x) => x !== id) : p.length < 4 ? [...p, id] : p; app.render(); },

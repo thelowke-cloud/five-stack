@@ -85,3 +85,6 @@ export function toast(msg: string) {
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => { t!.classList.remove('on'); document.documentElement.classList.remove('toasting'); }, 2600);
 }
+
+/** Attributes for a button that cannot be used right now: disabled, with the reason shown under it. */
+export function off(cond: boolean, why: string): string { return cond ? `disabled data-why="${esc(why)}"` : ''; }

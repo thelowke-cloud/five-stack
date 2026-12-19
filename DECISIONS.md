@@ -176,3 +176,33 @@ Decisions made without being able to ask. Newest at the bottom of each section.
 - **Live-call test.** The live viewer's state is exposed as a test hook (`__fs.live()`). The test compares every round already shown before and after each call.
 - **Bot circuit teams are level 87 (was 86).** Round 2 makes careers richer and the climb faster. At 86 the star-chaser reached the circuit in 60% of full-sim careers, above the 40% cap. At 87: stars 16%, balanced 12%. This is the same one-level sensitivity round 1 found.
 - **Utility worth half of aim: not met.** It would need a mechanism where utility wins rounds without a duel. Tuning flash and utility strength reached about a third of aim's value, and moved the style loop and map balance. Details in BALANCE.md.
+
+## Round 3
+
+### Part 1: feel, menus
+
+- **Navigation is a stack with one root.** The root is the title screen on every cold start, then the main menu. Pages push on top.
+  - The on-screen arrow, Android's hardware back (`@capacitor/app`) and the browser's back all call the same `app.back()`.
+  - The browser case uses one guard history entry that is re-pushed after each back.
+  - From the menu, back asks before leaving. On Android, Leave closes the app; on the web it returns to the title screen.
+- **The old tab screens are pages now** (Squad, Scout, Compete, Org) with a title and a back arrow. The dashboard became the menu plus three pages (Next match, Ranked, Train) and News. The bottom tab bar is gone.
+- **The page on top scrolls with the document.** The outgoing page is pinned over it for the 200 ms transition and takes no input. Full-page screenshots work, and input during a transition goes to the new page.
+- **Every tap answers.**
+  - A `pressed` class goes on at pointer-down, on anything tappable.
+  - Then a sound and haptic tick.
+  - Then the button shows a busy spinner while its handler runs.
+  - Matches are simulated in a Web Worker (`src/ui/sim.worker.ts`): ranked, watching a team match, "Result only", and the re-simulation after a live call. Coming back after a long absence advances the world in chunks behind a progress bar.
+- **Measured at 4x CPU slowdown:** all ten most-used actions respond in 7–15 ms (`e2e/feel.spec.ts`).
+- **Bug found while building this:** "Result only" on the next-match card had no handler in round 2 and did nothing. It now plays the match in the worker and opens the result.
+- **Motion uses transform and opacity only.**
+  - Bars fill with `scaleX`, not width.
+  - Numbers count from the value shown last time (money, fans, ratings, stats, points) and pop when they go up.
+  - League rows slide to their new place.
+  - Panels and rows stagger in only when a page is pushed, not on back.
+- **Toasts.** The page slides down under the toast strip with a transform instead of jumping 44 px. Pages with a fixed bottom bar (live, scout report) keep the padding approach.
+- **What the video review changed:**
+  - The outgoing page's panels went blank before it slid away: re-inserting the old node restarted its entry animations. Old pages now drop their entry classes.
+  - The menu re-staggered on every back. Stagger now runs on push only.
+  - The toast jump was smoothed (above).
+- **A pressed-state race:** a release scheduled by the previous tap could release the next pressed element. Releases now only affect the element they were scheduled for.
+- **Tests:** `npm test` runs the fast suite (about 8 s here). `npm run test:slow` runs the full-sim style loop, map sides and the 2,000-round viewer invariants. `.github/workflows/ci.yml` runs both.

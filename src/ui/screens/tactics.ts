@@ -1,7 +1,8 @@
 // Tactics: the style triangle, the opponent page (what a review shows), prep slots and the
 // result screen's "why" line.
 import type { App, Screen } from '../app';
-import { esc, icon, mono, toast } from '../dom';
+import { esc, icon, mono, toast, off } from '../dom';
+import { unlocked } from '../../engine/ladder';
 import { userOrg, nextUserMatch } from '../../engine/game';
 import { playOf, sideStyle, userEstimate, reviewedRecs, unreviewed, usePrep, prepState, reviewRate, PREP_LABEL, startersOf, type PrepAction } from '../../engine/playbook';
 import { STYLE_IDS, STYLE_NAME, BEATS, BEAT_LINE, STYLE_HOW, playerFit, blendName, matchupLine, estBlend, pctRange, mainStyle, norm, setBlend, type StyleBlend, type StyleId, type Range } from '../../engine/style';
@@ -163,9 +164,9 @@ const oppView: Screen = {
           : '<div class="dim">Nothing reviewed yet. Every map you review narrows the read.</div>'}
       </div>
       <div class="panel"><h2><span>Prep</span>${m ? `<span class="dim">${slots.left} of 2 slots before the next match</span>` : ''}</h2>
-        <button class="btn wide" data-act="oppReview" data-arg="${opp.id}" ${!m || slots.left <= 0 || !left ? 'disabled' : ''}>${icon('film', 'ic s')}Review more · ${Math.min(left, reviewRate(w))} map${Math.min(left, reviewRate(w)) === 1 ? '' : 's'} (${left} on file)</button>
+        <button class="btn wide" data-act="oppReview" data-arg="${opp.id}" ${off(!m || slots.left <= 0 || !left, !m ? 'No match coming up: prep slots open before a match' : slots.left <= 0 ? 'Both prep slots are used for this match' : 'Every game on file is reviewed')}>${icon('film', 'ic s')}Review more · ${Math.min(left, reviewRate(w))} map${Math.min(left, reviewRate(w)) === 1 ? '' : 's'} (${left} on file)</button>
         <div class="row between mt"><label class="row" style="gap:8px;font-size:13px"><input type="checkbox" data-change="toggleHide" ${hide ? 'checked' : ''}/> Hide our playbook</label><span class="dim" style="font-size:12px">${opp.isRival ? 'They refuse' : `${Math.round(chance * 100)}% they say yes`}</span></div>
-        <button class="btn wide mt" data-act="oppScrim" data-arg="${opp.id}" ${!m || slots.left <= 0 ? 'disabled' : ''}>${icon('swap', 'ic s')}Request scrim</button>
+        <button class="btn wide mt" data-act="oppScrim" data-arg="${opp.id}" ${off(!unlocked(w, 'scrims') || !m || slots.left <= 0, !unlocked(w, 'scrims') ? 'Locked: scrims unlock in Intermediate' : !m ? 'No match coming up: prep slots open before a match' : 'Both prep slots are used for this match')}>${!unlocked(w, 'scrims') ? icon('lock', 'ic s') : ''}${icon('swap', 'ic s')}Request scrim</button>
         <div class="dim mt" style="font-size:12px">${isNext ? 'Next opponent.' : 'Not your next opponent: a scrim still teaches both teams.'} A scrim shows them your habits too. Hiding the book leaks less and teaches you less.</div>
       </div>
       ${recs.length ? `<div class="panel"><h2><span>Reviewed games</span></h2><div class="list">${recs.slice(0, 10).map((r) => `<div class="li"><div class="main"><div class="t">${esc(cap(r.m))} vs ${esc(w.orgs[r.o]?.name ?? '?')}${r.sc ? ' <span class="pill">scrim</span>' : ''}</div><div class="s">Week ${r.w} · ${r.r} attack rounds · A ${r.a}/${r.h} · ${STYLE_IDS.map((s, j) => `${STYLE_NAME[s].slice(0, 1)} ${r.st[j]}`).join(' ')}</div></div></div>`).join('')}</div></div>` : ''}`;
@@ -205,7 +206,7 @@ export function prepPanel(app: App): string {
   return `<div class="panel" data-testid="prep"><h2><span>Prep</span><span class="dim">${st.left} of 2 left</span></h2>
     <div class="matchline">${esc(line)}</div>
     <div class="slots mt">${slots}</div>
-    ${st.left > 0 ? `<div class="grid2 mt">${acts.map((a) => `<button class="btn small" data-act="prep" data-arg="${a}|${oppId}">${esc(PREP_LABEL[a])}</button>`).join('')}</div>` : ''}
+    ${st.left > 0 ? `<div class="grid2 mt">${acts.map((a) => a === 'scrim' && !unlocked(w, 'scrims') ? `<button class="btn small locked" data-act="prep" data-arg="${a}|${oppId}" aria-disabled="true" data-why="Locked: scrims unlock in Intermediate">${icon('lock', 'ic s')}${esc(PREP_LABEL[a])}</button>` : `<button class="btn small" data-act="prep" data-arg="${a}|${oppId}">${esc(PREP_LABEL[a])}</button>`).join('')}</div>` : ''}
     <div class="row between mt"><button class="btn ghost small" data-act="open" data-arg="opp|${oppId}">${esc(opp?.name ?? '')} file</button><button class="btn ghost small" data-act="open" data-arg="tactics">Tactics</button></div>
   </div>`;
 }

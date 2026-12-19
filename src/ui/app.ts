@@ -229,6 +229,8 @@ export class App {
     const scrollY = window.scrollY;
     if (old && dir !== 'none') {
       old.remove();
+      // re-inserting restarts CSS animations: the old page's entry animations must not replay
+      old.querySelectorAll('.enter, .pop, .pulse').forEach((e) => e.classList.remove('enter', 'pop', 'pulse'));
       // pinned where it was on screen while it slides
       const inner = old.firstElementChild as HTMLElement | null;
       if (inner) inner.style.marginTop = `${-scrollY}px`;
@@ -249,7 +251,7 @@ export class App {
       window.setTimeout(done, 400);
     }
     if (v?.mount) { v.mount(this, this.root, top?.arg); this.mounted = v; }
-    afterRender(this.root, { entered: dir !== 'none' });
+    afterRender(this.root, { entered: dir === 'push' });
     animateCountups(this.root);
   }
 
@@ -273,8 +275,8 @@ export class App {
     feedback(act === 'back' ? 'back' : 'tap');
     switch (act) {
       case 'tab': if (arg === 'home') this.goMenu(); else { this.stack = []; this.push(arg); } return;
-      case 'back': this.back(); return;
-      case 'menu': this.goMenu(); return;
+      case 'back': this.back(); performance.mark('tap-response'); return;
+      case 'menu': this.goMenu(); performance.mark('tap-response'); return;
       case 'open': { const [k, a] = arg.split('|'); this.push(k, a); performance.mark('tap-response'); return; }
       case 'confirmYes': { const c = this.confirm; this.confirm = null; if (c?.act === 'leaveApp') { void this.leaveApp(); return; } if (c) await this.act(c.act, '', el); return; }
       case 'confirmNo': this.confirm = null; this.render(); return;

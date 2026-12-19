@@ -85,9 +85,13 @@ export function installPress(root: HTMLElement) {
     if (!el || (el as HTMLButtonElement).disabled) return;
     release();
     pressed = el; el.classList.add('pressed');
+    // only this element leaving releases it (a page sliding under a resting pointer must not)
+    el.addEventListener('pointerleave', () => releaseLater(el), { once: true, passive: true });
     performance.mark('tap-down');
   }, { passive: true });
-  for (const ev of ['pointerup', 'pointercancel', 'pointerleave', 'dragstart']) root.addEventListener(ev, () => window.setTimeout(release, 60), { passive: true });
+  // a release is for the element it was scheduled for, never for whatever is pressed by then
+  const releaseLater = (target: HTMLElement | null) => window.setTimeout(() => { if (pressed === target) release(); else target?.classList.remove('pressed'); }, 60);
+  for (const ev of ['pointerup', 'pointercancel', 'dragstart']) root.addEventListener(ev, () => releaseLater(pressed), { passive: true });
 }
 
 // ------------------------------------------------------------------------------- motion
@@ -151,6 +155,16 @@ export function afterRender(root: HTMLElement, opts: { entered: boolean }) {
     });
   }
   rowRects = new Map();
+  // disabled buttons say why, in one line under them
+  root.querySelectorAll<HTMLElement>('button[disabled][data-why], [aria-disabled="true"][data-why]').forEach((b) => {
+    if (b.closest('.menu, .calls, .title-buttons')) return;
+    const host = b.closest('.btns, .grid2, .grid3') ?? b;
+    const next = host.nextElementSibling;
+    if (next?.classList.contains('why-off') && next.textContent === b.dataset.why) return;
+    if (next?.classList.contains('why-off')) return;
+    const line = document.createElement('div'); line.className = 'why-off'; line.textContent = b.dataset.why!;
+    host.insertAdjacentElement('afterend', line);
+  });
   // a freshly opened page: its panels and list rows come in one after another
   if (opts.entered && !still) {
     let i = 0;
