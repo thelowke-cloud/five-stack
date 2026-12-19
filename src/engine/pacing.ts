@@ -46,5 +46,5 @@ export const TIER_NAME: Record<TierKey, string> = {
 };
 /** Typical player level (stat mean) for each tier. Used to generate bot rosters. */
 export const TIER_LEVEL: Record<TierKey, number> = {
-  open: 38, intermediate: 44, advanced: 49, elite: 53, contender: 56, invite: 59, challengers: 69, circuit: 85,
+  open: 38, intermediate: 44, advanced: 49, elite: 53, contender: 56, invite: 59, challengers: 69, circuit: 86,
 };
