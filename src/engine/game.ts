@@ -887,10 +887,10 @@ export function advance(w: World, now: number, opts: AdvanceOpts = {}): { played
   const max = opts.maxSteps ?? 100000;
   while (guard++ < max) {
     const nextWeekAt = weekStart(w, w.week + 1);
-    const due = Object.values(w.matches).filter((m) => !m.played && m.a && m.b && m.at <= now && m.at < nextWeekAt + PACING.holdKeyMatchMs).sort((a, b) => a.at - b.at);
+    const due = Object.values(w.matches).filter((m) => !m.played && m.a && m.b && m.at <= now && m.at < nextWeekAt).sort((a, b) => a.at - b.at);
     let progressed = false;
+    held.length = 0;
     for (const m of due) {
-      if (m.at >= nextWeekAt) break;
       const user = involvesUser(w, m);
       if (user && m.key && now < m.at + PACING.holdKeyMatchMs && !opts.autoKey) { m.heldSince = m.heldSince ?? m.at; held.push(m); continue; }
       w.now = Math.max(w.now, m.at);
@@ -900,9 +900,8 @@ export function advance(w: World, now: number, opts: AdvanceOpts = {}): { played
       break;
     }
     if (progressed) continue;
-    // a held user match blocks the week from rolling over until it is played or its hold expires
-    const blocking = held.length > 0 && held.some((m) => m.at < nextWeekAt);
-    if (nextWeekAt <= now && !blocking) {
+    // a held user match only holds its own bracket; the rest of the world keeps moving
+    if (nextWeekAt <= now) {
       w.week++;
       w.now = nextWeekAt;
       const rng = rngOf(w);
@@ -914,8 +913,7 @@ export function advance(w: World, now: number, opts: AdvanceOpts = {}): { played
     }
     break;
   }
-  w.now = Math.max(w.now, Math.min(now, held.length ? Math.min(...held.map((m) => m.at)) : now));
-  if (!held.length) w.now = now;
+  w.now = Math.max(w.now, now);
   scoutingTick(w, now);
   finishTraining(w, now);
   return { played, held };

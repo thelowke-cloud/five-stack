@@ -29,8 +29,10 @@ test('new save: solo stage, form a team, first team match, 8 hours away', async 
 
   // the solo stage: ranked, drills, tryouts, until a team can be formed
   let games = 0, watched = false;
-  for (let i = 0; i < 160 && games < 140; i++) {
+  for (let i = 0; i < 200 && games < 150; i++) {
     await clearOverlays(page);
+    if (await page.locator('.headline').count()) { await page.click('text=Done'); continue; }
+    if (await page.locator('[data-view="live"]').count()) { await page.click('button[data-act="linstant"]'); continue; }
     if (await page.locator('button:has-text("Form your team"):not([disabled])').count()) break;
     const go = page.locator('button[data-act="tryout"]');
     if (await go.count()) { await go.first().click(); continue; }
@@ -42,14 +44,18 @@ test('new save: solo stage, form a team, first team match, 8 hours away', async 
       await expect(page.locator('#cv')).toBeVisible();
       if (!watched) { await page.waitForTimeout(2500); await page.screenshot({ path: `screenshots/${dir}/02-ranked-live.png` }); watched = true; }
       await page.click('button[data-act="linstant"]');
+      await clearOverlays(page);
       await expect(page.locator('.headline')).toBeVisible();
       if (games === 0) await page.screenshot({ path: `screenshots/${dir}/03-ranked-result.png`, fullPage: true });
+      await clearOverlays(page);
       await page.click('text=Done');
       games++;
     } else {
       await page.evaluate(() => (window as any).__fs.away(2));
     }
   }
+  await clearOverlays(page);
+  if (await page.locator('.headline').count()) await page.click('text=Done');
   await clearOverlays(page);
   await page.screenshot({ path: `screenshots/${dir}/04-solo-ready.png`, fullPage: true });
   await page.click('button:has-text("Form your team")');
@@ -60,7 +66,7 @@ test('new save: solo stage, form a team, first team match, 8 hours away', async 
   await page.screenshot({ path: `screenshots/${dir}/05-form-team.png`, fullPage: true });
   await page.click('text=Register in Open');
   await clearOverlays(page);
-  await expect(page.locator('[data-testid="next-match"], text=No fixture yet').first()).toBeVisible();
+  await expect(page.locator('[data-testid="next-match"]').or(page.getByText('No fixture yet'))).toBeVisible();
   await page.screenshot({ path: `screenshots/${dir}/06-team-home.png`, fullPage: true });
 
   // wait for the first team match and watch it
@@ -78,6 +84,7 @@ test('new save: solo stage, form a team, first team match, 8 hours away', async 
       await page.click('button[data-act="linstant"]');
       await expect(page.locator('.headline')).toBeVisible();
       await page.screenshot({ path: `screenshots/${dir}/08-team-result.png`, fullPage: true });
+      await clearOverlays(page);
       await page.click('text=Done');
       played = true;
       break;
@@ -85,7 +92,23 @@ test('new save: solo stage, form a team, first team match, 8 hours away', async 
     const before = await page.evaluate(() => (window as any).__fs.app.w.stats.gamesPlayed);
     await page.evaluate(() => (window as any).__fs.away(3));
     const after = await page.evaluate(() => (window as any).__fs.app.w.stats.gamesPlayed);
-    if (after > before) played = true; // played on standing orders while away
+    if (after > before) {
+      // played on standing orders while away: watch the replay instead
+      played = true;
+      await clearOverlays(page);
+      await page.click('.tab:has-text("Home")');
+      await clearOverlays(page);
+      await page.locator('[data-testid="last-match"] button[data-act="watchDetail"]').click();
+      await expect(page.locator('#cv')).toBeVisible();
+      await page.waitForTimeout(3000);
+      await page.screenshot({ path: `screenshots/${dir}/07-team-live.png` });
+      await page.click('button[data-act="linstant"]');
+      await clearOverlays(page);
+      if (!(await page.locator('.headline').count())) await page.locator('[data-testid="last-match"] button:has-text("Result")').click();
+      await expect(page.locator('.headline')).toBeVisible();
+      await page.screenshot({ path: `screenshots/${dir}/08-team-result.png`, fullPage: true });
+      await page.click('text=Done');
+    }
   }
   expect(played).toBe(true);
   await clearOverlays(page);
@@ -115,9 +138,16 @@ test('new save: solo stage, form a team, first team match, 8 hours away', async 
   await page.click('.tab:has-text("Home")');
   const weekBefore = await page.evaluate(() => (window as any).__fs.app.w.week);
   const feedBefore = await page.evaluate(() => (window as any).__fs.app.w.feed.length);
-  await page.evaluate(() => { const fs = (window as any).__fs; fs.app.flushSave(); fs.app.shiftClock(8 * 3600_000); });
-  await page.waitForTimeout(400);
-  await page.reload();
+  // close the app, then open it again eight hours later
+  await page.evaluate(() => (window as any).__fs.app.flushSave());
+  await page.waitForTimeout(300);
+  await page.goto('about:blank');
+  await page.addInitScript((ms) => {
+    if (location.origin === 'null' || sessionStorage.getItem('fs.shifted')) return;
+    localStorage.setItem('fs.clockOffset', String(Number(localStorage.getItem('fs.clockOffset') ?? 0) + ms));
+    sessionStorage.setItem('fs.shifted', '1');
+  }, 8 * 3600_000);
+  await page.goto('/');
   await expect(page.locator('.top h1')).toBeVisible();
   const weekAfter = await page.evaluate(() => (window as any).__fs.app.w.week);
   const feedAfter = await page.evaluate(() => (window as any).__fs.app.w.feed.length);

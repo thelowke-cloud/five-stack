@@ -154,3 +154,6 @@ input.text, select.text { width: 100%; min-height: 44px; border-radius: 12px; bo
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .rank { font: 600 16px var(--num); }
 .prog { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
+
+.stat.range { grid-template-columns: 84px 1fr 52px; }
+.stat.range .v { white-space: nowrap; }
