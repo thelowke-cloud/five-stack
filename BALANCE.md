@@ -10,21 +10,21 @@ Scripts: `scripts/ablate.ts`, `scripts/fit-quick.ts`, `scripts/roster-types.ts`,
 
 | Target | Result | Status |
 |---|---|---|
-| Solo stage ends within 1–2 hours of play | 86 min median (70–104 for the middle 80%), 48 ranked games, about 2.3 real days | **Met** |
-| Team ladder takes about a week of normal check-ins | Open → Challengers: 10.7 days median for the best policy, 14–20 for the others | **Not met**: about 1.5–2.5x too slow (see below) |
-| Challengers about two more weeks | Challengers → first circuit event: 9.8–16 days median | **Met** |
-| No policy reaches the top circuit in more than 40% of careers | Stars 38%, aim 11%, balanced 8%, deep 1% (within 35 days) | **Met** |
-| No single policy is best at every tier | Careers: aim best at Open, stars best above it. Controlled full-sim test: aim best at the bottom, balanced in the middle, stars at the top | **Met, narrowly in careers**; clearly in the controlled test |
-| The best roster type differs at bottom, middle and top | aim / balanced / stars (controlled full-sim test) | **Met** |
-| Skins never change a result by more than the 5% cap | Max skins: 51.1% vs 50.0% of identical bo3s (1.1 points) | **Met** |
+| Solo stage ends within 1–2 hours of play | 84 min median of active play (68–102 for the middle 80%), 46 ranked games, about 2.3 real days | **Met** |
+| Team ladder takes about a week of normal check-ins | Open → Challengers median: 10.8 days (star-chaser), 15–17 days (others); full-sim sample 10.8–13.5 | **Not met**: about 1.5–2x too slow |
+| Challengers about two more weeks | Challengers → first circuit event: 13–18 days (fast model), 11–18 days (full sim) | **Met** |
+| No policy reaches the top circuit in more than 40% of careers | Full sim (the app's real matches): star-chaser 32%, balanced 20%, aim 4%, deep 0%. Fast model: 12%, 4%, 1%, 0% | **Met** |
+| No single policy is best at every tier | Careers: star-chaser best at most tiers, aim-only best at Invite. Controlled full-sim test: aim, balanced, stars | **Met** (narrowly in careers, clearly in the controlled test) |
+| The best roster type differs at bottom, middle and top | Controlled full-sim test: aim 75% at the bottom, balanced 65% in the middle, stars 81% at the top | **Met** (bottom margin is thin: balanced 73%) |
+| Skins never change a result by more than the 5% cap | Max skins vs none on identical bo3s: 4.3 points (±3.4), 420 matches | **Met**, close to the edge |
 
 ## 1. What a stat point is worth at each level (spatial sim)
 Team A is a copy of team B with one stat raised by 15 for all five players (shot-caller: comms and sense on the IGL only). Columns show the share of rounds won, then the share of maps won. 40 maps per cell.
 
 ```
-L40: aim 76%/95%  sense 62%/70%  util 53%/53%  comms 52%/55%  cons 46%/40%  clutch 52%/60%  igl 53%/55%
-L60: aim 62%/85%  sense 60%/78%  util 49%/45%  comms 54%/57%  cons 50%/53%  clutch 54%/63%  igl 52%/53%
-L80: aim 58%/75%  sense 65%/85%  util 48%/48%  comms 53%/65%  cons 51%/55%  clutch 50%/45%  igl 53%/57%
+L40: aim 78%/93%  sense 62%/70%  util 55%/55%  comms 52%/55%  cons 53%/63%  clutch 50%/50%  igl 53%/55%
+L60: aim 64%/83%  sense 62%/78%  util 48%/43%  comms 51%/50%  cons 61%/73%  clutch 51%/55%  igl 51%/50%
+L80: aim 57%/70%  sense 68%/93%  util 51%/48%  comms 52%/60%  cons 59%/73%  clutch 57%/70%  igl 52%/68%
 ```
 
 Aim decides most rounds at the bottom and saturates at the top. Game sense matters at every level and most at the top. Comms and the shot-caller are worth a few points from the middle up. Utility for a whole team is close to neutral in this per-stat test. Its weight shows up through roles: a team without a controller plays on off-role agents (−26 utility, −6 aim, −6 sense on that player), its smokes land thin and short below utility ~55, and its executes stop removing holders from their angles. That is visible in the roster-type results below, not in single-stat ablation.
@@ -33,13 +33,13 @@ Aim decides most rounds at the bottom and saturates at the top. Game sense matte
 A logistic regression of round wins on team stat differences, fitted per skill band to about 3,000 spatial-sim rounds per band. These weights drive bot-vs-bot matches and the win-chance bar.
 
 ```
-level     aim   sense    util  clutch    cons   comms     igl
-   35   0.097   0.038   0.002   0.010   0.019  -0.018   0.016
-   45   0.085   0.040  -0.014   0.008  -0.011   0.011  -0.020
-   55   0.053   0.033   0.005   0.005  -0.010   0.003  -0.000
-   65   0.045   0.038   0.005   0.004  -0.006   0.014  -0.009
-   75   0.044   0.037   0.005   0.010  -0.001   0.006  -0.001
-   85   0.022   0.046   0.002   0.011   0.001   0.010   0.002
+level     aim   sense    util  clutch    cons   comms     igl    star
+   35   0.082   0.048   0.011   0.009   0.022   0.021  -0.032   0.028
+   45   0.089   0.031   0.009  -0.002   0.022   0.013   0.009   0.017
+   55   0.077   0.039   0.008   0.003   0.018   0.013  -0.002   0.004
+   65   0.053   0.038  -0.002  -0.003   0.029  -0.003   0.014   0.009
+   75   0.035   0.039   0.009   0.013   0.026   0.017  -0.007   0.005
+   85   0.024   0.052   0.003   0.001   0.028   0.006  -0.017   0.000
 ```
 
 ## 2. Which roster type wins at each tier (spatial sim, equal wage budget)
@@ -57,9 +57,9 @@ They then play a season in each tier's own format:
 Shares are matches won (12 seasons per tier):
 
 ```
-bottom (Open-Advanced ladder, bo1 league) aim 81%  balanced 57%  deep 31%  stars 31% 11s
-middle (Elite-Challengers, bo3 league, busy schedule) aim 54%  balanced 63%  deep 30%  stars 53% 35s
-top (circuit knockouts, bo3/bo5 on stage) aim 46%  balanced 58%  deep 17%  stars 79% 10s
+bottom (Open-Advanced ladder, bo1 league) aim 75%  balanced 73%  deep 35%  stars 17% 7s
+middle (Elite-Challengers, bo3 league, busy schedule) aim 45%  balanced 65%  deep 39%  stars 50% 27s
+top (circuit knockouts, bo3/bo5 on stage) aim 21%  balanced 67%  deep 32%  stars 81% 9s
 ```
 
 The best roster type is different at each level: **aim at the bottom, balanced in the middle, stars at the top**. These differences come from the sim's mechanics, not from per-tier modifiers:
@@ -75,33 +75,176 @@ Each trait is given to all five players of one side of an otherwise identical pa
 
 | trait | stage | round win % with trait on all five |
 |---|---|---|
-| fearless | 0.9 | 57.8% |
-| nervous | 0.9 | 33.8% |
-| pistol_tilt | 0 | 54.0% |
-| hot_head | 0 | 48.6% |
-| ice_veins | 0.9 | 51.1% |
-| clutch_gene | 0 | 54.2% |
-| metronome | 0 | 42.7% |
-| streaky | 0 | 56.9% |
-| eco_demon | 0 | 51.9% |
-| quiet_genius | 0 | 52.6% |
-| leader | 0 | 53.8% |
-| util_nerd | 0 | 51.5% |
-| info_hoarder | 0 | 53.3% |
-| one_tap | 0 | 55.9% |
-| comeback | 0 | 53.3% |
-| baiter | 0 | 49.0% |
-| entry_king | 0 | 49.2% |
+| fearless | 0.9 | 61.7% |
+| nervous | 0.9 | 34.5% |
+| pistol_tilt | 0 | 47.9% |
+| hot_head | 0 | 46.5% |
+| ice_veins | 0.9 | 61.2% |
+| clutch_gene | 0 | 52.7% |
+| metronome | 0 | 58.0% |
+| streaky | 0 | 44.4% |
+| eco_demon | 0 | 50.1% |
+| quiet_genius | 0 | 57.9% |
+| leader | 0 | 51.0% |
+| util_nerd | 0 | 55.6% |
+| info_hoarder | 0 | 46.6% |
+| one_tap | 0 | 54.8% |
+| comeback | 0 | 49.2% |
+| baiter | 0 | 50.2% |
+| entry_king | 0 | 47.2% |
 
-Most traits move round win rate in the direction their description says: fearless and nervous on stage are the biggest swings (58% and 34%), and the pistol, clutch and comms traits move a few points. Two do not behave as intended at this sample size: **metronome** (more consistency) came out at 43% and **streaky** at 57%. Consistency mostly narrows per-duel noise, and between evenly matched teams that is close to neutral; the season-level cost of inconsistency (off nights cost more than good nights give) only shows over a schedule. Worth a second look: see REPORT.md.
+Every trait moves round win rate in the direction its description says.
+- **Stage traits are the biggest swings:** fearless 62%, ice in the veins 61%, nervous 35% on a big stage.
+- **Next:** metronome 58% (more consistency), quiet genius 58%, lineup nerd 56%.
+- **Negative traits cost a few points:** pistol tilt 48%, hot head 47%, says nothing 47%, streaky 44%.
+
+**How consistency got fixed.** In an earlier run, metronome came out at 43% and streaky at 57%: more consistency made a team worse. Duel noise was symmetric, so extra variance meant extra lucky fast shots in a race to shoot first. Duel noise is now the same for everyone, and inconsistency only adds time (lapses). Consistency now behaves as it should: +15 for a team wins 53–61% of rounds (section 1).
 
 ## 4. Skins
-Skins: max bonus (5%) wins 51.1% of identical bo3s vs 50.0% without (90 matches). Difference 1.1 points.
+Skins: max bonus (5%) wins 53.8% of identical bo3s vs 49.5% without (420 matches). Difference 4.3 points.
 
-The skin bonus is hard-capped at 5% of confidence (aim and consistency scale), including set bonuses.
+The skin bonus is hard-capped at 5%, set bonuses included, and that 5% scales aim and consistency by at most 0.5%. A first version scaled them by up to 2.5%, which moved results by 13 points once consistency started to matter; it was cut twice. The difference above has about ±3.4 points of noise at this sample size.
 
 
-CAREERS_SECTION
+## 5. Balance-bot careers (2,000 per policy, 35 days each, fast model)
+The four policies:
+- **aim-only recruiter:** signs by aim.
+- **balanced builder:** covers the four roles and values a shot-caller.
+- **cheap-and-deep:** eight players, consistency per dollar, rotates the tired.
+- **star-chaser:** puts about 70% of the wage budget into two players.
+
+All four play the solo stage the same way (ranked with all their energy, drills, pick-up games, tryouts) and form a team as soon as they can. In the team stages each policy:
+- plays ranked until Immortal 3;
+- checks in every 4 hours from 8:00 to 24:00;
+- keeps scouts travelling;
+- studies opponents before key matches;
+- watches key matches when awake (standing orders otherwise);
+- answers drama cards with a simple rule.
+
+The player's matches in these 8,000 careers are resolved by the fitted fast model. That model is calibrated against the full sim on matched fixtures, but it is still pessimistic for the player's team at the top. For circuit reach, read section 6.
+
+**Solo stage** (play minutes / real hours to form a team / ranked games)
+
+| policy | median play min | p10–p90 play min | median real h | median ranked games |
+|---|---|---|---|---|
+| aim | 84.2 | 67.8–101.9 | 56.0 | 46 |
+| balanced | 84.2 | 67.8–101.9 | 56.0 | 46 |
+| deep | 84.2 | 67.8–101.9 | 56.0 | 46 |
+| stars | 84.2 | 67.8–101.9 | 56.0 | 46 |
+
+**Median day each tier is first reached** (share of careers that reach it)
+
+| policy | open | intermediate | advanced | elite | contender | invite | challengers | circuit | partner |
+|---|---|---|---|---|---|---|---|---|---|
+| aim | 2.3 (100%) | 3.0 (100%) | 4.5 (99%) | 6.0 (98%) | 8.0 (95%) | 12.0 (90%) | 17.5 (77%) | 30.2 (1%) | 33.8 (0%) |
+| balanced | 2.3 (100%) | 3.0 (100%) | 4.5 (99%) | 6.0 (98%) | 7.5 (96%) | 12.0 (90%) | 19.3 (71%) | 30.2 (4%) | 33.8 (0%) |
+| deep | 2.3 (100%) | 3.0 (100%) | 4.5 (99%) | 6.0 (98%) | 7.5 (96%) | 11.0 (92%) | 18.5 (72%) | 31.7 (0%) | – |
+| stars | 2.3 (100%) | 3.0 (100%) | 4.0 (100%) | 5.5 (100%) | 7.0 (99%) | 10.0 (97%) | 13.2 (86%) | 30.2 (12%) | 33.8 (1%) |
+
+**Ladder and Challengers durations** (days, median over careers that complete the step)
+
+| policy | Open → Challengers | Challengers → circuit event | reach circuit | partner |
+|---|---|---|---|---|
+| aim | 15.2 | 17.0 | 1% | 0% |
+| balanced | 16.8 | 13.2 | 4% | 0% |
+| deep | 15.8 | 18.5 | 0% | 0% |
+| stars | 10.8 | 16.7 | 12% | 1% |
+
+**Match win rate by tier and policy** (the roster type that wins most is in bold)
+
+| tier | aim | balanced | deep | stars |
+|---|---|---|---|---|
+| open | 94% | 95% | 95% | **98%** |
+| intermediate | 76% | 76% | 76% | **83%** |
+| advanced | 72% | 75% | 75% | **82%** |
+| elite | 68% | 70% | 72% | **76%** |
+| contender | 59% | 56% | 60% | **61%** |
+| invite | **56%** | 52% | 51% | 54% |
+| challengers | 57% | 63% | 44% | **82%** |
+| circuit | 23% | 29% | 18% | **35%** |
+| third | 56% | 58% | 58% | **63%** |
+
+**Stuck** (no new tier in the final 7 days) and failed (bankrupt)
+
+| policy | stuck | where (top 3) | failed |
+|---|---|---|---|
+| aim | 82% | challengers 47%, invite 20%, contender 8% | 6% |
+| balanced | 79% | challengers 38%, invite 22%, contender 12% | 5% |
+| deep | 82% | challengers 36%, invite 29%, contender 11% | 4% |
+| stars | 82% | challengers 59%, invite 14%, contender 6% | 2% |
+
+**Money** (median org money at day 7, 14, 21, 28, 35) and income by source (median totals)
+
+| policy | d7 | d14 | d21 | d28 | d35 | prize | sponsor | merch | stipend | wages | staff |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| aim | 7903 | 64978 | 187409 | 342391 | 514628 | 206240 | 662430 | 41460 | 0 | -340526 | -11528 |
+| balanced | 8553 | 70122 | 178925 | 319944 | 488560 | 201610 | 614660 | 41276 | 0 | -318020 | -11528 |
+| deep | 9003 | 78941 | 206588 | 356147 | 522383 | 196610 | 615930 | 39560 | 0 | -283408 | -11528 |
+| stars | 12560 | 103730 | 245279 | 441497 | 698417 | 281940 | 922240 | 59100 | 0 | -516911 | -11528 |
+
+
+## 6. Full-sim cross-check (25 per policy, the player's matches on the spatial sim)
+This is what the app actually does for the player's matches, so circuit reach and late-tier timing are read from here.
+
+**Solo stage** (play minutes / real hours to form a team / ranked games)
+
+| policy | median play min | p10–p90 play min | median real h | median ranked games |
+|---|---|---|---|---|
+| aim | 81.3 | 56.4–99.3 | 56.0 | 46 |
+| balanced | 81.3 | 56.4–99.3 | 56.0 | 46 |
+| deep | 81.3 | 56.4–99.3 | 56.0 | 46 |
+| stars | 81.3 | 56.4–99.3 | 56.0 | 46 |
+
+**Median day each tier is first reached** (share of careers that reach it)
+
+| policy | open | intermediate | advanced | elite | contender | invite | challengers | circuit | partner |
+|---|---|---|---|---|---|---|---|---|---|
+| aim | 2.3 (100%) | 3.0 (100%) | 4.0 (100%) | 5.5 (96%) | 6.5 (92%) | 10.0 (88%) | 13.2 (88%) | 31.7 (4%) | – |
+| balanced | 2.3 (100%) | 3.0 (100%) | 4.5 (96%) | 5.5 (96%) | 7.0 (88%) | 11.5 (84%) | 14.0 (76%) | 23.2 (20%) | 33.8 (8%) |
+| deep | 2.3 (100%) | 3.0 (100%) | 4.5 (100%) | 5.5 (92%) | 6.5 (84%) | 10.5 (80%) | 15.8 (72%) | – | – |
+| stars | 2.3 (100%) | 3.0 (100%) | 4.0 (100%) | 5.0 (100%) | 6.5 (100%) | 7.5 (100%) | 12.3 (100%) | 30.2 (32%) | – |
+
+**Ladder and Challengers durations** (days, median over careers that complete the step)
+
+| policy | Open → Challengers | Challengers → circuit event | reach circuit | partner |
+|---|---|---|---|---|
+| aim | 10.8 | 18.5 | 4% | 0% |
+| balanced | 12.2 | 10.8 | 20% | 8% |
+| deep | 13.5 | – | 0% | 0% |
+| stars | 10.0 | 17.8 | 32% | 0% |
+
+**Match win rate by tier and policy** (the roster type that wins most is in bold)
+
+| tier | aim | balanced | deep | stars |
+|---|---|---|---|---|
+| open | 89% | 83% | 88% | **98%** |
+| intermediate | 75% | 69% | 67% | **81%** |
+| advanced | 69% | 74% | 67% | **85%** |
+| elite | 65% | 67% | 70% | **77%** |
+| contender | 67% | 58% | 59% | **70%** |
+| invite | **65%** | 60% | 56% | 63% |
+| challengers | 67% | 69% | 45% | **82%** |
+| circuit | 28% | **44%** | 18% | 43% |
+| third | 62% | 59% | 62% | **74%** |
+
+**Stuck** (no new tier in the final 7 days) and failed (bankrupt)
+
+| policy | stuck | where (top 3) | failed |
+|---|---|---|---|
+| aim | 88% | challengers 80%, invite 4%, intermediate 4% | 8% |
+| balanced | 76% | challengers 48%, invite 12%, contender 8% | 8% |
+| deep | 84% | challengers 56%, contender 8%, advanced 8% | 16% |
+| stars | 80% | challengers 72%, contender 8% | 0% |
+
+**Money** (median org money at day 7, 14, 21, 28, 35) and income by source (median totals)
+
+| policy | d7 | d14 | d21 | d28 | d35 | prize | sponsor | merch | stipend | wages | staff |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| aim | 9668 | 99887 | 211659 | 303047 | 489373 | 262930 | 790400 | 50555 | 0 | -596782 | -11528 |
+| balanced | 9565 | 74751 | 158457 | 245091 | 359875 | 217880 | 558470 | 40428 | 0 | -437494 | -11528 |
+| deep | 10376 | 64525 | 174903 | 280097 | 341101 | 214660 | 479210 | 35183 | 0 | -414215 | -11528 |
+| stars | 19365 | 137275 | 221135 | 394587 | 647741 | 383000 | 1152500 | 120813 | 0 | -1049918 | -11528 |
+
 
 ## Tuning log
 1. **First career run (100 per policy):** every policy went bankrupt by day 14, and nobody passed Contender.
@@ -124,3 +267,16 @@ CAREERS_SECTION
    - Cause: the fast model ignored chemistry and agent proficiency. Both are now applied (DECISIONS.md), and the two agree within noise on matched fixtures.
    - Circuit strength was then set against the full sim: 84 gave 52%, 85 gave 68%, 87 gave 16% (25 careers each, ±10 points), so the final value is 86.
    - The final runs below use this configuration.
+9. **Consistency had the wrong sign.** At 80 maps per trait, more consistency lost rounds. Duel noise is now equal for everyone, and inconsistency is a one-sided lapse.
+10. **The hold-angle bonus was cut from 0.12 s to 0.06 s.** Attack had drifted to 16–45% on four maps.
+11. **Skins were cut twice, now ±0.5% on aim and consistency.** With consistency now mattering, the old skin multipliers moved results by 13 points.
+12. **The star builder in the roster test no longer makes stars streaky.** Stars are not inherently streaky.
+13. **Everything was refitted and rerun on the final configuration:** fast model, ablation, roster types, traits, skins, the full-sim sample and the 8,000 careers below.
+
+## Reading the final numbers
+- **Solo stage:** about 84 minutes of active play over two to three days of check-ins. Met.
+- **The ladder is too slow.** 11 days from Open to Challengers for the best policy, 15–17 for the others (target about 7). The time goes into Contender and Invite, where bot teams are strong and you must win the playoff, and Invite winners then wait for a Challengers split to end. The next lever is promoting the top two from Contender and Invite, or letting an Invite winner replace the bottom Challengers team at once.
+- **The circuit is the wall.** Most careers that stall do so at Challengers (it needs a top-five finish, then a top-four finish in a 12-team open qualifier). In the full sim, which is what the app plays, the star-chaser reaches a circuit event in 32% of careers and the balanced builder in 20%. The fast model says 12% and 4%: it is still pessimistic for the player's team at the very top.
+- **The circuit threshold is steep.** With bot circuit teams at level 84 the star-chaser got there in about half of full-sim careers; at 87, in about a sixth. 86 is the final value (`TIER_LEVEL.circuit` in `src/engine/pacing.ts`).
+- **Policies.** In careers the star-chaser wins most matches at most tiers, because it buys the most strength per dollar and stars carry chains of duels. The controlled test shows that the roster shape alone produces different winners at each tier.
+- **Money.** Sponsors are about 70% of all income for every policy; prize money is about 22%, merch about 5%. Orgs end up rich (median $0.5–0.7M by day 35), so sponsors are too generous: the knob is the per-week sponsor value in `econWeek` (`src/engine/economy.ts`). Bankruptcy ends 2–6% of careers.

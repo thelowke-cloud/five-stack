@@ -11,19 +11,19 @@ and careers can also fail (bankruptcy, getting stuck). Details and numbers below
   - dead players never move, shoot or throw, and event times are strictly ordered;
   - the on-screen alive count matches the sim.
   The variety test passes: 4+ openings per 100 rounds (they use 10–20), varied round lengths, 8–12 s per round at 1x. I inspected contact sheets for all five maps (`screenshots/viewer/`) and fixed what looked wrong (VIEWER_NOTES.md).
-- **Different tiers favour different rosters, out of the sim.** In a controlled full-sim tournament at equal wage budget, five aim players win most at the bottom (81%), a balanced roster with a real shot-caller wins most in the middle (63%), and two stars plus support win most at the top (79%). Aim saturates; game sense, roles and comms matter more higher up; stage composure matters at the top; busy bo3 leagues bring fatigue and absences. See BALANCE.md.
+- **Different tiers favour different rosters, out of the sim.** In a controlled full-sim tournament at equal wage budget, five aim players win most at the bottom (75%, narrowly ahead of balanced at 73%), a balanced roster with a real shot-caller wins most in the middle (65%), and two stars plus support win most at the top (81%). Aim saturates; game sense, roles and comms matter more higher up; stage composure matters at the top; busy bo3 leagues bring fatigue and absences. See BALANCE.md.
 - **Balance bot.** 2,000 careers for each of four policies (8,000 total), plus a smaller full-sim sample (BALANCE.md).
   - Met:
-    - the solo stage takes 86 minutes of play;
-    - Challengers to the circuit takes 10–16 days;
-    - no policy reaches the circuit in more than 40% of careers (best: 38%);
+    - the solo stage takes 84 minutes of play;
+    - Challengers to the circuit takes about two weeks;
+    - no policy reaches the circuit in more than 40% of careers (full sim: best 32%);
     - the best roster type differs at bottom, middle and top;
-    - skins stay under the cap (1.1 points).
-  - **Not met:** the team ladder takes 10.7 days for the best policy and 14–20 for the others, against a target of about a week.
+    - skins stay under the cap (4.3 points, ±3.4).
+  - **Not met:** the team ladder takes 11 days for the best policy and 15–17 for the others, against a target of about a week.
   - Also worth knowing: sponsors are about 70% of all income, and in careers the star-chaser is the best policy from Intermediate up.
 - **End to end.** Playwright plays a new save through the solo stage (real ranked games, drills, tryouts), forms a team, plays or watches the first team match, opens every tab, a player page, a scout report and a competition, then closes the app and reopens it eight hours later. It checks the world moved on and the feed says what happened. This passes at 390×844 and 360×640 with zero console errors; screenshots are in `screenshots/phone-390/` and `screenshots/phone-360/`.
 - **Text.**
-  - 412 caption templates, 148 feed templates and 101 drama cards, each tied to a sim trigger.
+  - 425 caption templates, 148 feed templates and 101 drama cards, each tied to a sim trigger.
   - A test fails if any caption line appears twice in 50 consecutive matches. It passes: about 2,500+ lines, no repeats.
   - Tests check for no exclamation marks or emoji, length limits, and every spec key covered.
 - **Offline PWA.** I built it, loaded it once, went offline and reloaded: the app loads and a new game starts with no network.
@@ -94,6 +94,6 @@ From `scripts/text-sample.ts`: drama cards and captions from bot careers and bot
 Full contact sheets for every map are in `screenshots/viewer/`. Phone screenshots of every screen are in `screenshots/phone-390/` and `screenshots/phone-360/`.
 
 ## Open questions worth a look in the morning
-- **Two consistency traits.** At 30 maps per trait, *metronome* lowered round win rate and *streaky* raised it. Either that is noise, or consistency is not doing what its description says inside a single map.
+- **Two maps lean defensive.** Saltworks (attack wins ~32% of rounds) and Quarry (~27%) need more attacker-side cover. Halves swap sides, so matches stay fair.
 - **The ladder is too slow** against the one-week target. The cleanest fix is promoting the top two from Contender and Invite.
 - **Sponsors are generous.** They are about 70% of all income.

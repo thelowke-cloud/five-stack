@@ -23,4 +23,14 @@ How the map viewer was checked and what changed because of it.
 - Rushes still bunch up in narrow mains; that is roughly what rushes look like, but four dots touching reads as one blob at 360 px.
 - A player walking between nodes cannot be seen. Edges are short so it rarely shows, but occasionally a dot visibly walks past an enemy's line of sight without a fight.
 - Default rounds have a quiet middle (staging for 30+ seconds). Time compression shrinks it, but those rounds still feel slower.
-- Quarry is the most defender-sided map (about 30% attack rounds at equal skill). Longreach is the most attacker-sided (about 57%). Left as map character.
+- Side balance per map at equal skill (level 60), after the final tuning:
+
+  | Map | Attack rounds won | Character |
+  |---|---|---|
+  | Longreach | ~58% | Long rotate. Defenders arrive late |
+  | Kiln | ~52% | |
+  | Bellhouse | ~41% | |
+  | Saltworks | ~32% | Retakes are too easy here; only 43% of plants win |
+  | Quarry | ~27% | Open sites favour holders |
+
+  Teams swap sides at half time, so matches stay fair. Saltworks and Quarry still need geometry work: more cover on the attacker side of the sites.
