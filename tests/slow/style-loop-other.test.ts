@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pair, PURE, BLEND } from '../scripts/style-loop';
+import { pair, PURE, BLEND } from '../../scripts/style-loop';
 
 describe('style loop (full sim): blends, skill, preparation, viewer metrics', () => {
   for (const s of ['tempo', 'structure', 'reads'] as const) it(`an even blend is 45-55% against pure ${s}`, () => {

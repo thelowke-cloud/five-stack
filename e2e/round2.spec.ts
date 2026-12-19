@@ -1,26 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { shots, clearOverlays, freshStart, devTeam, openFromMenu, toMenu, away, tap } from './helpers';
 
-const shots = (p: string) => { mkdirSync(`screenshots/${p}`, { recursive: true }); return p; };
-
-async function clearOverlays(page: Page) {
-  for (let i = 0; i < 14; i++) {
-    const m = page.locator('.moment');
-    if (await m.count()) { await m.first().click(); continue; }
-    const c = page.locator('.sheet .choice');
-    if (await c.count()) { await c.first().click(); continue; }
-    break;
-  }
-}
 async function newTeam(page: Page) {
-  await page.goto('/');
-  await page.evaluate(async () => { localStorage.clear(); await new Promise((r) => { const q = indexedDB.deleteDatabase('five-stack'); q.onsuccess = q.onerror = q.onblocked = () => r(null); }); });
-  await page.reload();
-  await page.fill('#handle', 'tester');
-  await page.click('text=Start in solo queue');
-  await expect(page.locator('text=Play ranked')).toBeVisible();
-  await page.evaluate(async () => { await (window as any).__fs.devTeam(); });
-  await clearOverlays(page);
+  await freshStart(page);
+  await devTeam(page);
 }
 const rect = async (page: Page, sel: string) => page.locator(sel).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, vis: r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' }; }));
 const overlap = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -37,18 +20,18 @@ test('live calls change only rounds not yet shown; toasts never cover titles or 
     const fa = Object.values(w.players).find((p: any) => !p.contract && !p.retired && !p.isUser) as any;
     fa.contract = { orgId: o.id, wage: 50, untilWeek: w.week + 40, buyout: 500 }; fa.joinedWeek = w.week; o.roster.push(fa.id);
   });
-  await page.screenshot({ path: `screenshots/${dir}/home-track.png`, fullPage: true });
-  await expect(page.locator('[data-testid="track"]')).toBeVisible();
+  await page.screenshot({ path: `screenshots/${dir}/menu-track.png`, fullPage: true });
+  await expect(page.locator('[data-testid="track-strip"]')).toBeVisible();
 
   // something to watch: a held match, or a quick cup when nothing is due
   let inLive = false;
   for (let i = 0; i < 30 && !inLive; i++) {
-    await clearOverlays(page);
+    await openFromMenu(page, 'm-next');
     const watch = page.locator('button[data-act="watchMatch"]');
     if (await watch.count()) { await watch.first().click(); inLive = true; break; }
     const cup = page.locator('button[data-act="quickCup"]');
-    if (await cup.count()) { await cup.click(); await page.evaluate(() => (window as any).__fs.away(0.3)); continue; }
-    await page.evaluate(() => (window as any).__fs.away(1));
+    if (await cup.count()) { await cup.click(); await page.waitForTimeout(200); await away(page, 0.3); continue; }
+    await away(page, 1);
   }
   expect(inLive).toBe(true);
   await expect(page.locator('#cv')).toBeVisible();
@@ -85,13 +68,11 @@ test('live calls change only rounds not yet shown; toasts never cover titles or 
   await clearOverlays(page);
   await expect(page.locator('.headline')).toBeVisible();
   await page.screenshot({ path: `screenshots/${dir}/result.png`, fullPage: true });
-  await page.click('text=Done');
+  await tap(page, 'text=Done');
   await clearOverlays(page);
 
   // toasts on ordinary screens too: open tactics, save a style, check the toast position
-  await page.click('.tab:has-text("Squad")');
-  await clearOverlays(page);
-  await page.click('[data-testid="open-tactics"]');
+  await openFromMenu(page, 'm-tactics');
   await expect(page.locator('[data-testid="tactics"]')).toBeVisible();
   await page.click('button[data-act="tacPreset"][data-arg="structure"]');
   await page.screenshot({ path: `screenshots/${dir}/tactics-triangle.png`, fullPage: true });
@@ -112,21 +93,25 @@ test('owner stage: retire, the old player becomes coach, hire scouting staff', a
   await page.evaluate(() => { const w = (window as any).__fs.app.w; const me = w.players[w.userPlayerId]; me.birthWeek = w.week - 56 * 25.8; });
   let asked = false;
   for (let i = 0; i < 12 && !asked; i++) {
-    await page.evaluate(() => (window as any).__fs.away(3));
-    for (let k = 0; k < 10; k++) {
-      const m = page.locator('.moment'); if (await m.count()) { await m.first().click(); continue; }
+    await away(page, 3);
+    for (let k = 0; k < 12; k++) {
+      await page.waitForTimeout(250);
+      const m = page.locator('.moment'); if (await m.count()) { await m.first().click({ timeout: 3000 }).catch(() => {}); continue; }
       const coach = page.locator('.sheet .choice:has-text("Retire, coach")');
-      if (await coach.count()) { await page.screenshot({ path: `screenshots/${dir}/retire-card.png` }); await coach.click(); asked = true; break; }
-      const c = page.locator('.sheet .choice'); if (await c.count()) { await c.first().click(); continue; }
+      if (await coach.count()) { await page.screenshot({ path: `screenshots/${dir}/retire-card.png` }); await coach.click({ timeout: 5000 }); asked = true; break; }
+      // other cards: the middle option where there is one (neither the first nor a sale), else the last
+      const c = page.locator('.sheet .choice');
+      const n = await c.count();
+      if (n) { await c.nth(n >= 3 ? 1 : n - 1).click({ timeout: 3000 }).catch(() => {}); continue; }
       break;
     }
+    if (!asked && (await page.evaluate(() => (window as any).__fs.app.w.stage)) === 'owner') break;
   }
   expect(asked).toBe(true);
   await clearOverlays(page);
   const stage = await page.evaluate(() => (window as any).__fs.app.w.stage);
   expect(stage).toBe('owner');
-  await page.click('.tab:has-text("Org")');
-  await clearOverlays(page);
+  await openFromMenu(page, 'm-org');
   await expect(page.locator('text=your old self')).toBeVisible();
   // scouting staff
   const scoutsBefore = await page.evaluate(() => (window as any).__fs.app.w.scouts.length);
@@ -135,11 +120,11 @@ test('owner stage: retire, the old player becomes coach, hire scouting staff', a
   const scoutRow = page.locator('.li:has-text("scout") button[data-act="hire"]');
   await expect(scoutRow.first()).toBeVisible();
   await scoutRow.first().click();
-  const scoutsAfter = await page.evaluate(() => (window as any).__fs.app.w.scouts.length);
-  expect(scoutsAfter).toBe(scoutsBefore + 1);
-  await page.click('.tab:has-text("Scout")');
-  await clearOverlays(page);
-  await page.screenshot({ path: `screenshots/${dir}/owner-scouts.png`, fullPage: true });
+  await expect.poll(() => page.evaluate(() => (window as any).__fs.app.w.scouts.length)).toBe(scoutsBefore + 1);
+  await toMenu(page);
+  await expect(page.locator('[data-testid="m-staff"]')).toBeVisible();
+  await openFromMenu(page, 'm-staff');
+  await page.screenshot({ path: `screenshots/${dir}/owner-staff.png`, fullPage: true });
   expect(errors).toEqual([]);
 });
 
@@ -158,14 +143,17 @@ test('a promotion is an event: badge, prize, fans, the next rivals', async ({ pa
         await expect(m.locator('.mstat')).toHaveCount(2);
         promoted = true; break;
       }
-      await m.click(); continue;
+      await m.click(); await page.waitForTimeout(120); continue;
     }
     // cards: take the last option (usually the one that changes nothing), never sell the roster
-    const c = page.locator('.sheet .choice'); if (await c.count()) { await c.last().click(); continue; }
+    const c = page.locator('.sheet .choice'); if (await c.count()) { await c.last().click(); await page.waitForTimeout(120); continue; }
+    if (await page.locator('.headline').count()) { await page.click('text=Done', { timeout: 4000 }).catch(() => {}); await page.waitForTimeout(200); continue; }
+    if (await page.locator('[data-view="live"]').count()) { await page.click('button[data-act="linstant"]'); await page.waitForTimeout(200); continue; }
+    await openFromMenu(page, 'm-next');
     const watch = page.locator('button[data-act="watchMatch"]');
-    if (await watch.count()) { await watch.first().click(); await page.click('button[data-act="linstant"]'); continue; }
-    if (await page.locator('.headline').count()) { await page.click('text=Done'); continue; }
-    await page.evaluate(() => (window as any).__fs.away(2));
+    if (await watch.count()) { await watch.first().click(); await page.waitForTimeout(300); continue; }
+    await toMenu(page);
+    await away(page, 2);
   }
   expect(promoted).toBe(true);
 });

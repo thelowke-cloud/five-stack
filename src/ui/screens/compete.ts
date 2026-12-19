@@ -15,7 +15,7 @@ function tableHtml(w: World, c: Competition, prevKey: string): string {
     const was = prev.indexOf(r.org);
     const shift = was >= 0 && was !== i ? (was - i) * 33 : 0;
     const o = w.orgs[r.org];
-    return `<tr class="${o?.isUser ? 'me' : ''} ${o?.isRival ? 'rival' : ''} ${i === line - 1 ? 'promo' : ''}" data-shift="${shift}"><td class="num">${i + 1}</td><td>${esc(o?.name ?? '?')}</td><td class="n">${r.p}</td><td class="n">${r.w}-${r.l}</td><td class="n">${r.mw}-${r.ml}</td><td class="n">${r.pts}</td></tr>`;
+    return `<tr class="${o?.isUser ? 'me' : ''} ${o?.isRival ? 'rival' : ''} ${i === line - 1 ? 'promo' : ''}" data-shift="${shift}"><td class="num">${i + 1}</td><td>${esc(o?.name ?? '?')}</td><td class="n">${r.p}</td><td class="n">${r.w}-${r.l}</td><td class="n">${r.mw}-${r.ml}</td><td class="n"><span data-count="${esc(prevKey)}:${r.org}" data-v="${r.pts}">${r.pts}</span></td></tr>`;
   }).join('')}</table>`;
 }
 
@@ -58,7 +58,7 @@ export function mount(app: App) {
     if (!s) return;
     const el = tr as HTMLElement;
     el.style.transition = 'none'; el.style.transform = `translateY(${s}px)`;
-    requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = ''; el.style.transform = ''; }));
+    requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = 'transform 480ms cubic-bezier(.2,.8,.2,1)'; el.style.transform = ''; }));
   });
 }
 

@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { MAP_IDS, getMap } from '../src/engine/maps/maps';
-import { simulateRound } from '../src/engine/round';
-import { quickTeam } from '../src/engine/dev';
-import { Rng } from '../src/engine/rng';
+import { MAP_IDS, getMap } from '../../src/engine/maps/maps';
+import { simulateRound } from '../../src/engine/round';
+import { quickTeam } from '../../src/engine/dev';
+import { Rng } from '../../src/engine/rng';
 
 // Part 3 fix 1: at equal skill every map gives attackers 42-58% of rounds.
 describe('map side balance', () => {

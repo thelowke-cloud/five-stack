@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pair, PURE } from '../scripts/style-loop';
+import { pair, PURE } from '../../scripts/style-loop';
 
 // Mirrors need many maps: at 2,000 maps one standard error is about 1.1 points.
 describe('style loop (full sim): mirror matchups are 48-52%', () => {

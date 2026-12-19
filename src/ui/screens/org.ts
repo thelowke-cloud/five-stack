@@ -17,7 +17,7 @@ export function render(app: App): string {
   const ledger = w.ledgerSeason;
   const entries = Object.entries(ledger).filter(([, v]) => v !== 0).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
   const skinPct = skinTotal(w);
-  return `<div class="top"><div><h1>${esc(o?.name ?? 'Org')}</h1><div class="sub">${o ? `${esc(o.partner ? 'Partner org' : tierLabel(o.tier))} · rep ${Math.round(o.rep)}` : 'No org yet'}</div></div>${o ? `<div class="money"><div>${money(o.money)}</div><div class="fans">${num(o.fans)} fans</div></div>` : ''}</div>
+  return `<div class="top"><div><h1>${esc(o?.name ?? 'Org')}</h1><div class="sub">${o ? `${esc(o.partner ? 'Partner org' : tierLabel(o.tier))} · rep ${Math.round(o.rep)}` : 'No org yet'}</div></div>${o ? `<div class="money"><div data-count="money" data-v="${Math.round(o.money)}" data-fmt="money">${money(o.money)}</div><div class="fans"><span data-count="fans" data-v="${o.fans}" data-fmt="int">${num(o.fans)}</span> fans</div></div>` : ''}</div>
   <div class="screen">
     ${shelfHtml(app)}
     ${o ? `<div class="panel"><h2><span>Money</span>${sparkline(w.moneyHistory.slice(-30), 100, 26, '#C8F250')}</h2>${entries.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span class="n ${v < 0 ? 'coral' : 'lime'}">${money(v)}</span></div>`).join('') || '<div class="dim">No money moved this season.</div>'}</div>

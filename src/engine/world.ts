@@ -32,6 +32,7 @@ export interface Prospect {
   status: 'open' | 'trial' | 'signed' | 'lost';
   lostTo?: string;
   askWage: number;
+  seen?: boolean;          // the player has opened the report
 }
 
 export interface Sponsor { id: string; name: string; perWeek: number; target: { kind: 'wins' | 'tier' | 'fans' | 'trophy'; n: number; byWeek: number; label: string }; bonus: number; startWeek: number; endWeek: number; met?: boolean; failed?: boolean }

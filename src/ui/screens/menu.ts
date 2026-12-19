@@ -1,0 +1,276 @@
+// The front door and the tree: title screen, new career, settings, the main menu of large buttons
+// with live status lines, the pages that replaced the dashboard, News, and the away summary.
+import type { App, Screen } from '../app';
+import { esc, icon, money, dur, ago, mono, toast } from '../dom';
+import { userOrg, userPlayer, nextUserMatch, tierLabel, involvesUser } from '../../engine/game';
+import { rankName, IMMORTAL3_RR, overall } from '../../engine/player';
+import { DRILLS, canFormTeam, FORM_RR, nextEnergyAt, regenEnergy } from '../../engine/solo';
+import { PACING } from '../../engine/pacing';
+import { winChance, oppOf, cap, statBars } from '../helpers';
+import { prepPanel } from './tactics';
+import { trackPanel, idlePanel } from './climb';
+import { feedHtml, relevantFeed } from './home';
+import { promotionTrack, winsToClinch, idleOffer, unlocked } from '../../engine/ladder';
+import { playOf } from '../../engine/playbook';
+import { blendName, mainStyle } from '../../engine/style';
+import { sortTable } from '../../engine/comps';
+import { settings, setSetting, feedback } from '../feel';
+import type { StatKey } from '../../engine/types';
+
+// ---------------------------------------------------------------- shared chrome
+export function pageHead(title: string, right = ''): string {
+  return `<div class="ohead"><button class="back" data-act="back" aria-label="Back">${icon('back')}</button><h1>${esc(title)}</h1>${right}</div>`;
+}
+export function confirmHtml(c: { text: string; yes: string; no: string }): string {
+  return `<div class="sheet" data-testid="confirm"><div class="card drama"><p>${esc(c.text)}</p><div class="btns"><button class="btn" data-act="confirmNo">${esc(c.no)}</button><button class="btn primary" data-act="confirmYes">${esc(c.yes)}</button></div></div></div>`;
+}
+export function catchingHtml(app: App): string {
+  const c = app.catching!;
+  return `<div class="moment catching" data-testid="catching"><div class="kicker">While you were away</div><div class="title" style="font-size:24px">Catching up on ${c.total} weeks</div><div class="bar wide" style="width:220px;margin-top:18px"><i id="catchbar" style="width:100%;transform-origin:left;transform:scaleX(${c.done / Math.max(1, c.total)})"></i></div></div>`;
+}
+
+// ---------------------------------------------------------------- title, new career, settings
+const titleView: Screen = {
+  render(app) {
+    const w = app.w;
+    const o = w ? userOrg(w) : null;
+    const sub = w ? (o ? `${o.name} · ${o.partner ? 'Partner org' : tierLabel(o.tier)}` : `${userPlayer(w).handle} · solo queue`) : 'No career yet';
+    return `<div class="title-screen" data-testid="title">
+      <div class="kick">A career in five</div>
+      <div class="logo">Five Stack</div>
+      <div class="dim">One ranked player. Then a team. Then the org.</div>
+      <div class="title-buttons">
+        <button class="btn big ${w ? 'primary' : 'off'}" data-act="continueGame" ${w ? '' : 'aria-disabled="true" data-why="No career yet: start a new one."'} data-testid="t-continue">Continue<span class="bsub">${esc(sub)}</span></button>
+        <button class="btn big ${w ? '' : 'primary'}" data-act="open" data-arg="newCareer" data-testid="t-new">New career</button>
+        <button class="btn big" data-act="open" data-arg="settings">Settings</button>
+      </div>
+    </div>`;
+  },
+};
+const newCareerView: Screen = {
+  render(app) {
+    return `${pageHead('New career')}
+      <div class="panel"><div class="dim" style="font-size:13px;margin-bottom:8px">You start as a seventeen-year-old in solo queue.</div>
+        <input id="handle" class="text" maxlength="14" placeholder="Your handle" autocomplete="off" />
+        ${app.hasSave ? '<div class="coral mt" style="font-size:12px">This replaces the saved career.</div>' : ''}
+        <button class="btn primary wide mt" data-act="start">Start in solo queue</button></div>
+      <div class="panel"><label class="btn ghost wide" for="importFile">Import a save<input id="importFile" type="file" accept="application/json" style="display:none" data-change="importSave"></label></div>`;
+  },
+};
+const settingsView: Screen = {
+  render() {
+    const s = settings();
+    const row = (k: keyof typeof s, name: string, sub: string) => `<div class="kv toggle-row"><span>${esc(name)}<div class="dim" style="font-size:12px">${esc(sub)}</div></span><button class="btn small ${s[k] ? 'on' : ''}" data-act="toggleSetting" data-arg="${k}" data-testid="set-${k}" role="switch" aria-checked="${s[k]}">${s[k] ? 'On' : 'Off'}</button></div>`;
+    return `${pageHead('Settings')}<div class="panel">${row('haptics', 'Haptics', 'A short tick on taps, a stronger one on rewards')}${row('sound', 'Sounds', 'Quiet interface sounds')}${row('reduceMotion', 'Reduce motion', 'No slides, counts or bursts')}</div>`;
+  },
+};
+
+// ---------------------------------------------------------------- the main menu
+interface Item { kind: string; arg?: string; icon: string; name: string; status: string; dot?: boolean; testid: string; locked?: string }
+const SHORT: Record<string, string> = { open: 'Open', intermediate: 'Int.', advanced: 'Adv.', elite: 'Elite', contender: 'Cont.', invite: 'Invite', challengers: 'Chall.' };
+export const SHORT_TIER = SHORT;
+
+export function unreadNews(app: App): number {
+  const w = app.w!; const seen = Number(localStorage.getItem('fs.newsSeen') ?? 0);
+  return relevantFeed(w).filter((f) => f.id > seen).length;
+}
+function soloItems(app: App): Item[] {
+  const w = app.w!, s = w.solo, me = userPlayer(w), now = app.now();
+  regenEnergy(w, now);
+  const training = s.trainingStat && s.trainingUntil > now;
+  const contacts = s.contacts.filter((id) => w.players[id] && !w.players[id].contract).length;
+  const items: Item[] = [
+    { kind: 'ranked', icon: 'play', name: 'Play ranked', testid: 'm-ranked', dot: s.energy >= PACING.energyMax, status: `Energy ${s.energy} of ${PACING.energyMax} · ${s.placementsLeft > 0 ? `${s.placementsLeft} placements left` : rankName(me.rr)}` },
+    { kind: 'train', icon: 'dumbbell', name: 'Train', testid: 'm-train', dot: !training, status: training ? `${DRILLS[s.trainingStat!].name}: ${dur(s.trainingUntil - now)} left` : 'Ready for a drill' },
+    { kind: 'pugs', icon: 'users', name: 'Pick-up games', testid: 'm-pugs', status: `${contacts} of ${PACING.contactsToForm} contacts` },
+    { kind: 'tryouts', icon: 'eye', name: 'Tryouts', testid: 'm-tryouts', dot: s.tryoutOffers.length > 0, status: s.tryoutOffers.length ? `${s.tryoutOffers.length} offer${s.tryoutOffers.length > 1 ? 's' : ''} waiting` : 'No offers yet' },
+    { kind: 'player', arg: me.id, icon: 'person', name: 'My player', testid: 'm-player', status: `${Math.round(overall(me.stats))} overall · peak ${rankName(me.peakRr)}` },
+  ];
+  if (canFormTeam(w)) items.unshift({ kind: 'formTeam', icon: 'star', name: 'Form your team', testid: 'm-form', dot: true, status: 'Four contacts and the rank: register in Open' });
+  else if (me.peakRr < FORM_RR) items.push({ kind: 'pugs', icon: 'star', name: 'Form a team', testid: 'm-form', status: `Needs ${rankName(FORM_RR)} and ${PACING.contactsToForm} contacts`, locked: `Reach ${rankName(FORM_RR)} first` });
+  return items;
+}
+function teamItems(app: App): Item[] {
+  const w = app.w!, o = userOrg(w)!, now = app.now();
+  const m = nextUserMatch(w);
+  const held = Object.values(w.matches).some((x) => !x.played && involvesUser(w, x) && x.key && x.at <= now);
+  let next = 'No fixture yet';
+  if (m) { const opp = w.orgs[oppOf(w, m)]; next = m.at <= now ? `Ready to watch vs ${opp?.tag ?? '?'}` : `vs ${opp?.tag ?? '?'} in ${dur(m.at - now)}`; }
+  else if (idleOffer(w, now)) next = 'Nothing due: a quick cup is open';
+  const st = o.roster.map((id) => w.players[id]).filter(Boolean);
+  const tired = st.slice(0, 5).filter((p) => p.fatigue > 60).length;
+  const ps = playOf(w, o);
+  const unseen = w.prospects.filter((p) => p.status === 'open' && !p.seen);
+  const scout = unseen.length ? (() => { const sc = w.scouts.find((x) => x.id === unseen[unseen.length - 1].scoutId); return `${sc?.name.split(' ')[0] ?? 'A scout'} is back with ${unseen.length === 1 ? 'one name' : `${unseen.length} names`}`; })()
+    : w.scouts.some((x) => x.trip) ? `${w.scouts.filter((x) => x.trip).length} scout${w.scouts.filter((x) => x.trip).length > 1 ? 's' : ''} out` : 'Scouts at home';
+  const t = promotionTrack(w);
+  let compete = t?.place ? `${t.place} of ${t.of} in ${t.division}` : t?.division ?? '';
+  const lg = Object.values(w.comps).find((c) => !c.done && c.kind === 'ladder' && !c.parent && c.teams.includes(o.id));
+  if (lg) { const k = winsToClinch(lg, w, o.id, lg.playoffTop ?? 4); if (k !== null && k > 0) compete = `${k} win${k > 1 ? 's' : ''} from the playoff`; else if (k === 0) compete = 'Playoff place safe'; }
+  const sponsors = w.sponsors.filter((s) => !s.failed && w.week <= s.endWeek).length;
+  const items: Item[] = [
+    { kind: 'next', icon: 'play', name: 'Next match', testid: 'm-next', dot: held || (!!m && m.at <= now), status: next },
+    { kind: 'squad', icon: 'squad', name: 'Squad', testid: 'm-squad', dot: tired > 0, status: `${st.length} players${tired ? ` · ${tired} tired` : ''}` },
+    { kind: 'tactics', icon: 'triangle', name: 'Tactics', testid: 'm-tactics', status: `${blendName(ps.blend)} · playbook ${Math.round(ps.fam[mainStyle(ps.blend)] * 100)}` },
+    { kind: 'scout', icon: 'scout', name: 'Scout', testid: 'm-scout', dot: unseen.length > 0, status: scout },
+    { kind: 'compete', icon: 'compete', name: 'Compete', testid: 'm-compete', status: compete },
+    { kind: 'org', icon: 'org', name: 'Org', testid: 'm-org', dot: o.money < 0, status: `<span data-count="money" data-v="${Math.round(o.money)}" data-fmt="money">${money(o.money)}</span> · ${sponsors} sponsor${sponsors === 1 ? '' : 's'}` },
+  ];
+  if (w.stage === 'captain') items.splice(1, 0, { kind: 'ranked', icon: 'bolt', name: 'Your ranked', testid: 'm-ranked', status: `${rankName(userPlayer(w).rr)} · energy ${w.solo.energy} of ${PACING.energyMax}${userPlayer(w).peakRr < IMMORTAL3_RR ? ' · Immortal 3 opens Contender' : ''}` });
+  if (w.stage === 'owner') items.push({ kind: 'staff', icon: 'users', name: 'Staff and scouts', testid: 'm-staff', status: `${w.staff.length} staff · ${w.scouts.length} scouts` });
+  return items;
+}
+function itemHtml(it: Item): string {
+  const lock = it.locked ? ` aria-disabled="true" data-why="${esc(it.locked)}"` : '';
+  return `<button class="menu-item${it.locked ? ' locked' : ''}" data-act="open" data-arg="${esc(it.kind)}${it.arg ? `|${esc(it.arg)}` : ''}" data-testid="${it.testid}"${lock}>
+    <span class="mi-icon">${icon(it.locked ? 'lock' : it.icon)}</span><span class="mi-text"><span class="mi-name">${esc(it.name)}${it.dot ? '<i class="dot" aria-label="needs attention"></i>' : ''}</span><span class="mi-status">${it.status}</span></span>${icon('chevron', 'ic s mi-chev')}</button>`;
+}
+function trackStrip(app: App): string {
+  const w = app.w!; const t = promotionTrack(w); const o = userOrg(w);
+  if (!t || !o) return '';
+  const steps = ['open', 'intermediate', 'advanced', 'elite', 'contender', 'invite', 'challengers'];
+  const cur = steps.indexOf(o.tier === 'amateur' ? 'open' : o.tier);
+  return `<button class="track-strip" data-act="open" data-arg="compete" data-testid="track-strip"><div class="ts-steps">${steps.map((s, i) => `<i class="${i < cur ? 'done' : i === cur ? 'cur' : ''}" title="${esc(tierLabel(s))}"></i>`).join('')}</div><div class="ts-line"><b>${esc(SHORT[o.tier] ?? tierLabel(o.tier))}</b> ${esc(t.need)}</div></button>`;
+}
+const menuView: Screen = {
+  render(app) {
+    const w = app.w!; const o = userOrg(w);
+    const items = w.stage === 'solo' ? soloItems(app) : teamItems(app);
+    const n = unreadNews(app);
+    items.push({ kind: 'news', icon: 'news', name: 'News', testid: 'm-news', dot: n > 0, status: n ? `${n} unread` : 'Nothing new' });
+    const head = o ? `<div class="mh-name">${esc(o.name)}</div><div class="mh-sub">${esc(o.partner ? 'Partner org' : tierLabel(o.tier))} · <span data-count="fans" data-v="${o.fans}" data-fmt="int">${o.fans}</span> fans</div>`
+      : `<div class="mh-name">${esc(userPlayer(w).handle)}</div><div class="mh-sub">Solo queue · ${esc(rankName(userPlayer(w).rr))}</div>`;
+    return `<div class="menu-head"><div>${head}</div><button class="back" data-act="open" data-arg="settings" aria-label="Settings" data-testid="m-settings">${icon('gear')}</button></div>
+      ${w.stage !== 'solo' ? trackStrip(app) : ''}
+      <div class="menu" data-testid="menu">${items.map(itemHtml).join('')}</div>`;
+  },
+};
+
+// ---------------------------------------------------------------- solo pages
+const rankedView: Screen = {
+  render(app) {
+    const w = app.w!; const me = userPlayer(w); const s = w.solo; const now = app.now();
+    regenEnergy(w, now);
+    const last = s.lastMatchId ? w.details[s.lastMatchId] : null; const lastH = s.history[s.history.length - 1];
+    return `${pageHead('Ranked')}
+      <div class="panel"><div class="row between"><div class="rank">${esc(s.placementsLeft > 0 ? 'Unranked' : rankName(me.rr))}</div><div class="dim">${s.placementsLeft > 0 ? `${s.placementsLeft} placement${s.placementsLeft > 1 ? 's' : ''} left` : `<span data-count="rr" data-v="${me.rr % 100}">${me.rr % 100}</span> RR`}</div></div><div class="bar" style="margin-top:8px"><i data-bar="rr" style="width:${me.rr >= 2400 ? 100 : me.rr % 100}%"></i></div></div>
+      <div class="panel"><h2><span>Energy</span><span class="dim">${s.energy >= PACING.energyMax ? 'full' : `+1 in ${dur(nextEnergyAt(w) - now)}`}</span></h2>
+        <div class="energy">${Array.from({ length: PACING.energyMax }, (_, i) => `<i class="${i < s.energy ? 'on' : ''}"></i>`).join('')}</div>
+        <button class="btn primary wide mt" data-act="ranked" ${s.energy < 1 ? `disabled data-why="Out of energy: +1 in ${dur(nextEnergyAt(w) - now)}"` : ''}>${icon('play', 'ic s')}Play ranked</button>
+        ${s.energy < 1 ? `<div class="why-off">Out of energy. One game back in ${dur(nextEnergyAt(w) - now)}.</div>` : ''}
+        ${lastH ? `<div class="row between mt"><span class="dim" style="font-size:13px">Last: <span class="${lastH.win ? 'lime' : 'coral'}">${lastH.win ? 'Win' : 'Loss'}</span> on ${esc(cap(lastH.map))}, ${lastH.k}/${lastH.d}/${lastH.a}, ${lastH.rrDelta >= 0 ? '+' : '\u2212'}${Math.abs(lastH.rrDelta)} RR</span>${last ? `<button class="btn small" data-act="watchDetail" data-arg="${s.lastMatchId}">${icon('film', 'ic s')}Watch</button>` : ''}</div>` : ''}
+      </div>
+      <div class="panel"><div class="prog">${icon('star', 'ic s')} ${esc(rankName(FORM_RR))} lets you register a team${me.peakRr >= FORM_RR ? ' <span class="lime">· done</span>' : ''}.</div><div class="prog mt">${icon('bolt', 'ic s')} Immortal 3 unlocks Contender and Invite${me.peakRr >= IMMORTAL3_RR ? ' <span class="lime">· done</span>' : ''}.</div></div>`;
+  },
+};
+const trainView: Screen = {
+  render(app) {
+    const w = app.w!; const s = w.solo; const now = app.now(); const me = userPlayer(w);
+    const training = s.trainingStat && s.trainingUntil > now;
+    return `${pageHead('Train')}
+      <div class="panel"><h2><span>Drill</span>${training ? `<span class="dim">${dur(s.trainingUntil - now)} left</span>` : ''}</h2>
+      ${training ? `<div class="row">${icon('dumbbell')}<div><div>${esc(DRILLS[s.trainingStat!].name)}</div><div class="dim" style="font-size:12px">${esc(DRILLS[s.trainingStat!].note)}</div></div></div>` :
+        `<div class="grid2">${(Object.keys(DRILLS) as StatKey[]).map((k) => `<button class="btn small" data-act="train" data-arg="${k}">${esc(DRILLS[k].name)}</button>`).join('')}</div>`}</div>
+      <div class="panel"><h2><span>${esc(me.handle)}</span><span class="dim">${Math.round(overall(me.stats))} overall</span></h2>${statBars(me, { gains: (app as App & { gains?: Partial<Record<StatKey, number>> }).gains })}</div>`;
+  },
+};
+const pugsView: Screen = {
+  render(app) {
+    const w = app.w!; const s = w.solo; const me = userPlayer(w);
+    const contacts = s.contacts.map((id) => w.players[id]).filter((p) => p && !p.contract);
+    return `${pageHead('Pick-up games')}
+      <div class="panel"><div class="dim" style="font-size:13px">Five strangers, one map. You meet people; some of them keep your number.</div>
+        <button class="btn primary wide mt" data-act="pug" ${s.energy < 1 ? 'disabled data-why="Out of energy."' : ''}>Play a pick-up game · 1 energy</button>
+        ${s.energy < 1 ? '<div class="why-off">Out of energy.</div>' : ''}</div>
+      <div class="panel"><h2><span>Contacts</span><span class="dim">${contacts.length}/${PACING.contactsToForm}</span></h2><div class="list">${contacts.map((p) => `<div class="li" data-act="open" data-arg="player|${p.id}">${mono(p.handle, '#A3ACB8')}<div class="main"><div class="t">${esc(p.handle)}</div><div class="s">${cap(p.role)} · ${esc(rankName(p.rr))}</div></div><span class="num">${Math.round(overall(p.stats))}</span></div>`).join('') || '<div class="dim">Nobody yet.</div>'}</div>
+        <button class="btn wide mt ${canFormTeam(w) ? 'primary' : ''}" data-act="open" data-arg="formTeam" ${canFormTeam(w) ? '' : `disabled data-why="Needs ${PACING.contactsToForm} contacts and ${rankName(FORM_RR)}"`}>Form your team</button>
+        ${canFormTeam(w) ? '' : `<div class="why-off">Needs ${PACING.contactsToForm} free contacts and a peak of ${esc(rankName(FORM_RR))} (yours: ${esc(rankName(me.peakRr))}).</div>`}</div>`;
+  },
+};
+const tryoutsView: Screen = {
+  render(app) {
+    const w = app.w!; const s = w.solo;
+    return `${pageHead('Tryouts')}<div class="panel">${s.tryoutOffers.length ? s.tryoutOffers.map((id) => `<div class="row between"><div class="row">${mono(w.orgs[id].name, w.orgs[id].color)}<div><div>${esc(w.orgs[id].name)}</div><div class="dim" style="font-size:12px">${esc(tierLabel(w.orgs[id].tier))} ladder team</div></div></div><button class="btn small primary" data-act="tryout" data-arg="${id}">Go</button></div>`).join('') : '<div class="dim">No offers yet. Teams notice ranked results.</div>'}</div>`;
+  },
+};
+
+// ---------------------------------------------------------------- team pages
+const nextView: Screen = {
+  render(app) {
+    const w = app.w!; const o = userOrg(w)!; const now = app.now();
+    const m = nextUserMatch(w);
+    let next = `<div class="panel"><h2><span>Next match</span></h2><div class="dim">No fixture yet.</div></div>`;
+    if (m) {
+      const oppId = oppOf(w, m); const opp = w.orgs[oppId]; const c = w.comps[m.compId];
+      const pc = winChance(w, m, o.id); const ready = m.at <= now;
+      next = `<div class="panel next" data-testid="next-match"><h2><span>${esc(c?.name ?? '')} · ${esc(m.label)}</span><span class="dim">bo${m.bo}${m.map ? ` · ${esc(cap(m.map))}` : ''}</span></h2>
+        <div class="vs"><div class="team">${mono(o.name, '#C8F250')}<span>${esc(o.tag)}</span></div><div class="countdown">${ready ? (m.key ? 'Ready' : 'Live') : dur(m.at - now)}</div><div class="team">${esc(opp?.tag ?? '?')}${opp ? mono(opp.name, opp.color) : ''}</div></div>
+        <div><div class="row between dim" style="font-size:12px;margin-bottom:4px"><span>Win chance ${Math.round(pc * 100)}%</span><span>${esc(opp?.name ?? '')}${opp?.isRival ? ' · rival' : ''}</span></div><div class="wcbar"><i style="width:${pc * 100}%"></i><i style="width:${(1 - pc) * 100}%"></i></div></div>
+        ${ready && m.key ? `<div class="btns"><button class="btn primary" data-act="watchMatch" data-arg="${m.id}">${icon('play', 'ic s')}Watch live</button><button class="btn" data-act="instantMatch" data-arg="${m.id}">Result only</button></div>` :
+          `<div class="btns"><button class="btn" data-act="open" data-arg="squad">Set lineup</button><button class="btn" data-act="open" data-arg="opp|${oppId}">Their file</button></div>`}
+        ${m.key && !ready ? `<div class="dim" style="font-size:12px">${icon('clock', 'ic s')} Playoff match: it waits up to 12 h for you to watch.</div>` : ''}</div>`;
+    }
+    const held = Object.values(w.matches).filter((x) => !x.played && involvesUser(w, x) && x.key && x.at <= now && x.id !== m?.id);
+    const lastM = Object.values(w.matches).filter((x) => x.played && involvesUser(w, x) && x.detail && w.details[x.detail]).sort((a, b) => b.at - a.at)[0];
+    const lastHtml = lastM ? (() => { const d = w.details[lastM.detail!]; const won = d.winner === 0; const opp = w.orgs[d.vs]; return `<div class="panel" data-testid="last-match"><h2><span>Last match</span><span class="${won ? 'lime' : 'coral'}">${won ? 'Win' : 'Loss'} ${d.mapScore.join('-')}</span></h2><div class="row between"><span class="dim" style="font-size:13px">${esc(opp?.name ?? '')} · ${esc(d.compName)}</span><div class="row"><button class="btn small" data-act="watchDetail" data-arg="${lastM.detail}">${icon('film', 'ic s')}Replay</button><button class="btn small" data-act="open" data-arg="result|${lastM.detail}">Result</button></div></div></div>`; })() : '';
+    return `${pageHead('Next match')}${next}${held.map((x) => `<div class="panel"><div class="row between"><span>${esc(w.comps[x.compId]?.name ?? '')} · ${esc(x.label)} is waiting</span><button class="btn small primary" data-act="watchMatch" data-arg="${x.id}">Watch</button></div></div>`).join('')}${idlePanel(app)}${prepPanel(app)}${lastHtml}${trackPanel(app)}`;
+  },
+};
+const staffPage: Screen = {
+  render(app) {
+    const w = app.w!;
+    return `${pageHead('Staff and scouts')}
+      <div class="panel"><h2><span>Staff</span><button class="btn small" data-act="open" data-arg="staffMarket">Hire</button></h2>${w.staff.map((s) => `<div class="kv"><span class="row">${mono(s.name, s.color)}<span>${esc(s.name)}<div class="dim" style="font-size:12px">${esc(s.role)}${s.formerPlayer ? ' · your old self' : ''}</div></span></span><span class="n">${s.skill}</span></div>`).join('') || '<div class="dim">No coach, analyst or psychologist.</div>'}</div>
+      <div class="panel"><h2><span>Scouts</span><button class="btn small" data-act="open" data-arg="scout">Send</button></h2>${w.scouts.map((s) => `<div class="kv"><span class="row">${mono(s.name, s.color)}<span>${esc(s.name)}<div class="dim" style="font-size:12px">skill ${s.skill}${s.trip ? ` · back in ${dur(s.trip.doneAt - app.now())}` : ' · at home'}</div></span></span><span class="n">${money(s.wage)}/wk</span></div>`).join('')}</div>`;
+  },
+};
+
+// ---------------------------------------------------------------- news and the away summary
+const newsView: Screen = {
+  render(app) {
+    const w = app.w!;
+    const seen = Number(localStorage.getItem('fs.newsSeen') ?? 0);
+    const items = w.feed.slice(-80).reverse();
+    localStorage.setItem('fs.newsSeen', String(w.feed[w.feed.length - 1]?.id ?? 0));
+    return `${pageHead('News')}<div class="panel feed"><div class="list">${items.map((f) => `<div class="li ${f.id > seen && f.important ? 'unread' : ''}"><span class="when">${ago(app.now() - f.at)}</span><div class="main" style="white-space:normal">${esc(f.text ?? f.key)}</div></div>`).join('') || '<div class="dim">Nothing yet.</div>'}</div></div>`;
+  },
+};
+const awayView: Screen = {
+  render(app) {
+    const w = app.w!; const o = userOrg(w);
+    const since = app.awayFrom;
+    const played = Object.values(w.matches).filter((m) => m.played && involvesUser(w, m) && m.at >= since);
+    const wins = played.filter((m) => m.winner === w.userOrgId).length;
+    const items = w.feed.filter((f) => f.at >= since && f.important).slice(-8).reverse();
+    localStorage.setItem('fs.newsSeen', String(w.feed[w.feed.length - 1]?.id ?? 0));
+    return `${pageHead('While you were away')}
+      <div class="panel away-sum" data-testid="away"><div class="big-num">${Math.round(app.lastAway / 3600_000)} h</div><div class="dim">away</div>
+        ${o ? `<div class="row between mt"><span>Matches</span><b class="num">${wins} won · ${played.length - wins} lost</b></div><div class="row between"><span>Money</span><b class="num"><span data-count="money" data-v="${Math.round(o.money)}" data-fmt="money">${money(o.money)}</span></b></div><div class="row between"><span>Division</span><b>${esc(tierLabel(o.tier))}</b></div>` : ''}</div>
+      <div class="panel feed"><h2><span>What happened</span></h2><div class="list">${items.map((f) => `<div class="li"><span class="when">${ago(app.now() - f.at)}</span><div class="main" style="white-space:normal">${esc(f.text ?? f.key)}</div></div>`).join('') || '<div class="dim">Quiet.</div>'}</div></div>
+      <button class="btn primary wide" data-act="menu">To the menu</button>`;
+  },
+};
+
+export const actions: Screen['actions'] = {
+  continueGame: async (app) => { await app.continueGame(); },
+  start: async (app) => {
+    const v = (app.root.querySelector('#handle') as HTMLInputElement)?.value ?? '';
+    if (!v.trim()) { toast('Pick a handle.'); return; }
+    if (app.hasSave && !(app as App & { replaceOk?: boolean }).replaceOk) {
+      (app as App & { replaceOk?: boolean }).replaceOk = true;
+      app.confirm = { text: 'Start a new career? The saved one is replaced.', yes: 'Start over', no: 'Keep it', act: 'start' };
+      app.render(); return;
+    }
+    (app as App & { replaceOk?: boolean }).replaceOk = false;
+    (app as App & { pendingHandle?: string }).pendingHandle = v;
+    await app.newGame(v);
+  },
+  toggleSetting: (app, k) => { const s = settings(); setSetting(k as 'haptics', !s[k as 'haptics']); feedback('confirm'); app.render(); },
+};
+
+export const VIEWS: Record<string, Screen> = {
+  title: titleView, newCareer: newCareerView, settings: settingsView, menu: menuView,
+  ranked: rankedView, train: trainView, pugs: pugsView, tryouts: tryoutsView, next: nextView, staff: staffPage,
+  news: newsView, feed: newsView, away: awayView,
+};
+void feedHtml; void unlocked; void sortTable;

@@ -7,7 +7,8 @@ import { roundClock, aliveCount } from '../../viewer/timeline';
 import { getMap } from '../../engine/maps/maps';
 import type { MatchResult, RoundSummary, LiveCalls, PlayerLine } from '../../engine/match';
 import { BUY_LABEL } from '../../engine/match';
-import { simulateUserMatch, playMatchRec } from '../../engine/game';
+import { simulateUserMatch, playMatchRec, userMatchArgs } from '../../engine/game';
+import { runMatch } from '../simClient';
 import { buildCaptions, captionAt, type Caption, type CaptionCtx } from '../../engine/text/captions';
 import type { LineMemory } from '../../engine/text/lines';
 import { Rng } from '../../engine/rng';
@@ -16,6 +17,7 @@ import { cap } from '../helpers';
 import { headline } from '../../engine/text/headline';
 import { whyLine, styleOfRound } from './tactics';
 import { payHtml } from './climb';
+import { feedback } from '../feel';
 import { unlocked } from '../../engine/ladder';
 import type { MatchPay, Lesson } from '../../engine/ladder';
 import { userOrg } from '../../engine/game';
@@ -58,7 +60,9 @@ function start(app: App, arg: string) {
   const facts = { firstKills: {}, pistolLosses: {}, streak: [0, 0] as [number, number] };
   if (kind === 'match') {
     const m = w.matches[id];
-    const res = simulateUserMatch(w, m);
+    // computed in the worker before the page opened; in place only as a fallback
+    const res = preloaded.get(id) ?? simulateUserMatch(w, m);
+    preloaded.delete(id);
     const oppId = m.a === w.userOrgId ? m.b! : m.a!;
     const me = w.orgs[w.userOrgId!], opp = w.orgs[oppId];
     L = { mode: 'live', matchId: id, res, mapIdx: 0, roundIdx: 0, player: null, speed: 1, calls: new Map(), caps: [], facts, pace: w.orders.pace, timeoutsLeft: 2, oppTag: opp.tag, myTag: me.tag, myName: me.name, oppName: opp.name, ending: 0 };
@@ -210,10 +214,21 @@ export function mount(app: App) { setupRound(app); }
 export function unmount() { if (L?.player) L.player.stop(); if (L) clearTimeout(L.ending); }
 
 function reSim(app: App) {
-  // a call changes the match from the next round on: re-run with the calls so far
+  // a call changes the match from the next round on: re-run with the calls so far, in the worker
   const w = app.w!;
-  const m = w.matches[L!.matchId!];
-  L!.res = simulateUserMatch(w, m, hookFor(L!.calls));
+  const id = L!.matchId!;
+  const m = w.matches[id];
+  const { sa, sb, ctx } = userMatchArgs(w, m);
+  void runMatch(sa, sb, ctx, new Map(L!.calls)).then((res) => { if (L && L.matchId === id) L.res = res; });
+}
+
+/** Results computed off the main thread before the live page opens. */
+const preloaded = new Map<string, MatchResult>();
+export async function preloadMatch(app: App, id: string) {
+  const w = app.w!; const m = w.matches[id];
+  if (!m || preloaded.has(id)) return;
+  const { sa, sb, ctx } = userMatchArgs(w, m);
+  preloaded.set(id, await runMatch(sa, sb, ctx));
 }
 
 export const actions: Screen['actions'] = {
@@ -272,7 +287,12 @@ export const actions: Screen['actions'] = {
 };
 
 // ---------------------------------------------------------------- result screen
+const rewarded = new Set<string>();
 const resultView: Screen = {
+  mount(app, _el, id) {
+    const d = id ? app.w!.details[id] : null;
+    if (d && d.winner === 0 && !rewarded.has(id!)) { rewarded.add(id!); feedback('reward'); app.root.querySelector('.headline')?.closest('.panel')?.classList.add('pulse'); }
+  },
   render(app, id) {
     const w = app.w!; const d = w.details[id!];
     if (!d) return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>Result</h1></div>`;
@@ -291,10 +311,10 @@ const resultView: Screen = {
       <div class="panel"><div class="row between"><div><div class="${won ? 'lime' : 'coral'}" style="font:600 13px var(--num);letter-spacing:.1em">${won ? 'WIN' : 'LOSS'}</div><div class="headline">${esc(hl)}</div></div>${opp ? mono(opp.name, opp.color, true) : ''}</div>
       ${d.maps.map((mp) => { const why = whyLine(mp, 0); return `<div class="mt"><div class="row between" style="font-size:12px"><span class="dim">${esc(cap(mp.map))}</span><span class="num">${mp.score[0]}-${mp.score[1]}</span></div><div class="strip">${Array.from({ length: Math.max(24, mp.rounds.length) }, (_, i) => { const r = mp.rounds[i]; return `<i class="${r ? (r.winner === 0 ? 'w' : 'l') : ''}"></i>`; }).join('')}</div>${why ? `<div class="why" data-testid="why">${esc(why)}</div>` : ''}</div>`; }).join('')}</div>
       ${payHtml(w, (d as typeof d & { pay?: MatchPay }).pay, (d as typeof d & { lessons?: Lesson[] }).lessons)}
-      <div class="panel"><h2><span>Ratings</span></h2>${lines.map((l: PlayerLine) => `<div class="rating"><span>${esc(w.players[l.id]?.handle ?? '?')}</span><div class="bar"><i class="${l.rating < 1 ? 'coral' : ''}" style="width:${(l.rating / maxR) * 100}%"></i></div><span class="num" style="text-align:right">${l.rating.toFixed(2)}</span></div>`).join('')}</div>
+      <div class="panel"><h2><span>Ratings</span></h2>${lines.map((l: PlayerLine) => `<div class="rating"><span>${esc(w.players[l.id]?.handle ?? '?')}</span><div class="bar"><i class="${l.rating < 1 ? 'coral' : ''}" style="width:${(l.rating / maxR) * 100}%"></i></div><span class="num" style="text-align:right"><span data-count="rating:${id}:${l.id}" data-from="0" data-v="${l.rating.toFixed(2)}" data-fmt="r2">${l.rating.toFixed(2)}</span></span></div>`).join('')}</div>
       ${keys.length ? `<div class="panel"><h2><span>Key rounds</span></h2><div class="btns">${keys.map((k) => `<button class="btn small" data-act="open" data-arg="live|round:${id}:${k.mi}:${k.ri}">${icon('play', 'ic s')}R${k.r.n}</button>`).join('')}</div></div>` : ''}
       <button class="btn primary wide" data-act="back">Done</button>`;
   },
 };
 
-export const VIEWS: Record<string, Screen> = { live: { render, mount, unmount, actions }, result: resultView };
+export const VIEWS: Record<string, Screen> = { live: { render, mount, unmount, actions, onBack: (app) => { void actions!.leaveLive(app, '', app.root); return true; } }, result: resultView };

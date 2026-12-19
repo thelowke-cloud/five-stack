@@ -1,5 +1,6 @@
 // Squad: roster and lineup, player pages, the free-agent market.
 import type { App, Screen } from '../app';
+import { feedback } from '../feel';
 import { playOf } from '../../engine/playbook';
 import { blendName } from '../../engine/style';
 import { esc, icon, money, mono, sparkline, toast } from '../dom';
@@ -60,8 +61,8 @@ const playerView: Screen = {
     makeIgl: (app, id) => { setIgl(app.w!, id); toast('New shot-caller.'); app.render(); },
     pickAgent: (app, arg) => { const [pid, ag] = arg.split('|'); const w = app.w! as typeof app.w & { agentPicks?: Record<string, string> }; w.agentPicks ??= {}; if (w.agentPicks[pid] === ag) delete w.agentPicks[pid]; else w.agentPicks[pid] = ag; app.render(); },
     release: (app, id) => { if (releaseFromUser(app.w!, id)) { toast('Released.'); app.pop(); } },
-    offer: (app, id) => { const r = offerContract(app.w!, id, askingWage(app.w!, id)); toast(r.ok ? 'Signed.' : r.reason ?? 'No.'); app.render(); },
-    bid: (app, id) => { const p = app.w!.players[id]; const r = bidForPlayer(app.w!, id, p.contract!.buyout, askingWage(app.w!, id)); toast(r.ok ? 'Bought out and signed.' : r.reason ?? 'No.'); app.render(); },
+    offer: (app, id) => { const r = offerContract(app.w!, id, askingWage(app.w!, id)); if (r.ok) feedback('reward'); toast(r.ok ? 'Signed.' : r.reason ?? 'No.'); app.render(); },
+    bid: (app, id) => { const p = app.w!.players[id]; const r = bidForPlayer(app.w!, id, p.contract!.buyout, askingWage(app.w!, id)); if (r.ok) feedback('reward'); toast(r.ok ? 'Bought out and signed.' : r.reason ?? 'No.'); app.render(); },
   },
 };
 

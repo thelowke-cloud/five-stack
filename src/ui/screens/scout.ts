@@ -1,5 +1,6 @@
 // Scout: send scouts to regions, read uncertain reports, chase prospects before rivals do.
 import type { App, Screen } from '../app';
+import { feedback } from '../feel';
 import { startTrial, trialSession, endTrial, trialOf, TRIAL_SESSIONS } from '../../engine/trials';
 import { askingWage } from '../../engine/roster';
 import { esc, icon, money, mono, dur, toast } from '../dom';
@@ -34,7 +35,7 @@ export const actions: Screen['actions'] = {
 
 const reportView: Screen = {
   render(app, id) {
-    const w = app.w!; const p = w.players[id!]; const pr = w.prospects.find((x) => x.playerId === id);
+    const w = app.w!; const p = w.players[id!]; const pr = w.prospects.find((x) => x.playerId === id); if (pr) pr.seen = true;
     if (!p || !pr) return '';
     const s = w.scouts.find((x) => x.id === pr.scoutId) ?? w.scouts[0];
     const watcher = pr.watchers.map((o) => w.orgs[o]?.name).filter(Boolean);
@@ -67,7 +68,7 @@ const reportView: Screen = {
       app.save(true);
       app.render();
     },
-    trialSign: (app, id) => { const r = endTrial(app.w!, id, true); toast(r.ok ? `${app.w!.players[id].handle} signs.` : r.reason ?? 'No deal.'); app.render(); },
+    trialSign: (app, id) => { const r = endTrial(app.w!, id, true); if (r.ok) feedback('reward'); toast(r.ok ? `${app.w!.players[id].handle} signs.` : r.reason ?? 'No deal.'); app.render(); },
     trialRelease: (app, id) => { endTrial(app.w!, id, false); toast('Released after the trial.'); app.render(); },
   },
 };

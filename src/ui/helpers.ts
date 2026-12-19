@@ -42,7 +42,7 @@ export function statBars(p: Player, opts: { gains?: Partial<Record<StatKey, numb
   return STAT_KEYS.map((k) => {
     const v = p.stats[k];
     const g = opts.gains?.[k];
-    return `<div class="stat"><span class="dim">${STAT_LABEL[k]}</span><div class="bar"><i style="width:${Math.min(100, v).toFixed(1)}%" data-w="${v.toFixed(1)}"></i></div><span class="v">${Math.round(v)}${g ? `<span class="gain"> +${g.toFixed(1)}</span>` : ''}</span></div>`;
+    return `<div class="stat"><span class="dim">${STAT_LABEL[k]}</span><div class="bar"><i style="width:${Math.min(100, v).toFixed(1)}%" data-w="${v.toFixed(1)}"></i></div><span class="v"><span data-count="stat:${p.id}:${k}" data-v="${Math.round(v)}">${Math.round(v)}</span>${g ? `<span class="gain"> +${g.toFixed(1)}</span>` : ''}</span></div>`;
   }).join('');
 }
 

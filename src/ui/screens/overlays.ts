@@ -1,19 +1,9 @@
 // Welcome screen, full-screen moments, drama cards.
 import type { App } from '../app';
 import { esc, mono } from '../dom';
+import { feedback } from '../feel';
 import { resolveCard } from '../../engine/drama';
 import { CHARACTERS } from '../../engine/events/characters';
-
-export function welcome(): string {
-  return `<div class="welcome">
-    <div class="dim" style="letter-spacing:.2em;font-size:12px">A CAREER IN FIVE</div>
-    <h1>Five Stack</h1>
-    <p class="dim" style="margin:0">One ranked player. Then a team. Then the org.</p>
-    <input id="handle" class="text" maxlength="14" placeholder="Your handle" autocomplete="off" />
-    <button class="btn primary wide" data-act="start">Start in solo queue</button>
-    <label class="btn ghost wide" for="importFile">Import a save<input id="importFile" type="file" accept="application/json" style="display:none" data-change="importSave"></label>
-  </div>`;
-}
 
 const badge = (kind: string) => {
   if (kind === 'trophy') return `<svg class="badge" viewBox="0 0 24 24" stroke="#F2C14E" fill="none" stroke-width="1.2"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H5a3 3 0 003 4M16 6h3a3 3 0 01-3 4"/><path d="M12 13v4M8 20h8M10 17h4"/></svg>`;
@@ -23,12 +13,14 @@ const badge = (kind: string) => {
   return `<svg class="badge" viewBox="0 0 24 24" stroke="#F1F3F5" fill="none" stroke-width="1.2"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>`;
 };
 
+const cheered = new Set<string>();
 export function layer(app: App): string {
   const w = app.w!;
   const live = app.stack.some((v) => v.kind === 'live');
   if (live) return '';
   const m = w.moments.find((x) => !x.seen);
   if (m) {
+    if (!cheered.has(m.id)) { cheered.add(m.id); if (m.kind !== 'relegation' && m.kind !== 'retire') feedback('reward'); }
     const kicker = { rankup: 'Rank up', promotion: 'Promoted', trophy: 'Trophy', relegation: 'Down', stage: 'New stage', partner: 'Partner org', retire: 'Retired' }[m.kind];
     const tone = m.kind === 'relegation' ? ' coral' : m.kind === 'trophy' ? ' gold' : '';
     const extra = (m.prize ? `<div class="mstat"><span class="dim">Prize</span><b class="countup" data-to="${m.prize}">$0</b></div>` : '') + (m.fans ? `<div class="mstat"><span class="dim">New fans</span><b class="countup" data-fmt="num" data-to="${m.fans}">0</b></div>` : '');

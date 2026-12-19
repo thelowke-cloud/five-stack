@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pair, PURE } from '../scripts/style-loop';
+import { pair, PURE } from '../../scripts/style-loop';
 
 // Part 1 verification, full spatial sim at equal skill (identical rosters, styles at q 0.9).
 // 1,500 maps per pairing keeps the standard error near 1.3 points.

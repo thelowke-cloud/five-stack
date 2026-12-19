@@ -4,7 +4,7 @@ import type { World } from './world';
 import type { Player, StatKey } from './types';
 import { PACING } from './pacing';
 import { overall, rankName, rankTier, IMMORTAL3_RR, levelForRR, wageAsk } from './player';
-import { playMatch, DEFAULT_ORDERS, type MatchSide, type MatchResult } from './match';
+import { playMatch, DEFAULT_ORDERS, type MatchSide, type MatchResult, type MatchCtx } from './match';
 import { MAP_IDS } from './maps/maps';
 import { feed, moment, nid, rngOf, saveRng, pickIgl, weekStart, quickWeights } from './game';
 import { traitNum } from './traits';
@@ -35,6 +35,14 @@ function soloSide(name: string, players: Player[]): MatchSide {
 export interface RankedOutcome { matchId: string; win: boolean; rrDelta: number; rating: number; rankBefore: string; rankAfter: string; rankUp: boolean; rankDown: boolean; contact?: string; detail: MatchResult }
 
 export function playRanked(w: World, now: number): RankedOutcome | null {
+  const prep = prepareRanked(w, now);
+  if (!prep) return null;
+  return prep.finish(w.flags.quickSim ? prep.quick() : playMatch(prep.A, prep.B, prep.ctx));
+}
+
+/** A ranked game in two halves, so the match itself can be simulated elsewhere (a worker) in between. */
+export interface RankedPrep { A: MatchSide; B: MatchSide; ctx: MatchCtx; quick: () => MatchResult; finish: (res: MatchResult) => RankedOutcome }
+export function prepareRanked(w: World, now: number): RankedPrep | null {
   regenEnergy(w, now);
   if (w.solo.energy < PACING.rankedEnergy) return null;
   w.solo.energy -= PACING.rankedEnergy;
@@ -49,7 +57,12 @@ export function playRanked(w: World, now: number): RankedOutcome | null {
   const A = soloSide('Your team', [me, ...mates]), B = soloSide('Enemy team', foes);
   const map = rng.pick(MAP_IDS);
   const id = nid(w, 'rk');
-  const res = w.flags.quickSim ? quickRankedResult(w, [me, ...mates], foes, rng) : playMatch(A, B, { bo: 1, stage: 0, lan: false, fixedMap: map, patch: w.patch, seed: `${w.seed}:${id}`, log: true, week: w.week });
+  const ctx: MatchCtx = { bo: 1, stage: 0, lan: false, fixedMap: map, patch: w.patch, seed: `${w.seed}:${id}`, log: true, week: w.week };
+  return { A, B, ctx, quick: () => quickRankedResult(w, [me, ...mates], foes, rng), finish: (res) => finishRanked(w, now, res, { rng, me, mates, map, id }) };
+}
+
+function finishRanked(w: World, now: number, res: MatchResult, s: { rng: Rng; me: Player; mates: Player[]; map: string; id: string }): RankedOutcome {
+  const { rng, me, mates, map, id } = s;
   const win = res.winner === 0;
   const line = res.lines.find((l) => l.id === me.id)!;
   // RR: win or lose, performance moves it, placements swing harder

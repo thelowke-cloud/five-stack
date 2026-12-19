@@ -6,7 +6,7 @@ import { genPlayer, overall, developWeek, weeklyRecovery, ageOf, wageAsk, IMMORT
 import { makeOrgName, makePersonName, REGIONS } from './names';
 import { makePatch, AGENT_BY_ID } from './agents';
 import { MAP_IDS } from './maps/maps';
-import { playMatch, DEFAULT_ORDERS, pickComp, profOn, type MatchSide, type MatchResult, type LiveHook } from './match';
+import { playMatch, DEFAULT_ORDERS, pickComp, profOn, type MatchSide, type MatchResult, type LiveHook, type MatchCtx } from './match';
 import { newTable, sortTable, roundRobin, nextElimRound, elimFinished, elimPlacements, type Competition, type MatchRec, type CompKind } from './comps';
 import { emptyLedger, type World, type FeedItem, type Moment } from './world';
 import type { Org, Player, OrgStyle } from './types';
@@ -751,6 +751,11 @@ export interface PlayOpts { full?: boolean; hook?: LiveHook; log?: boolean; resu
 
 /** Simulate a user match with the user's team as team 0 (what the live viewer and result screen show). */
 export function simulateUserMatch(w: World, m: MatchRec, hook?: LiveHook): MatchResult {
+  const { sa, sb, ctx } = userMatchArgs(w, m);
+  return playMatch(sa, sb, ctx, hook);
+}
+/** Everything a user match needs, so it can be simulated elsewhere (the UI runs it in a worker). */
+export function userMatchArgs(w: World, m: MatchRec): { sa: MatchSide; sb: MatchSide; ctx: MatchCtx } {
   const c = w.comps[m.compId];
   const meId = w.userOrgId!;
   const oppId = m.a === meId ? m.b! : m.a!;
@@ -758,7 +763,7 @@ export function simulateUserMatch(w: World, m: MatchRec, hook?: LiveHook): Match
   ensureFive(w, A); ensureFive(w, B);
   const sa = orgSide(w, A, B.id, m.id), sb = orgSide(w, B, A.id, m.id);
   const stage = clamp((c?.stage ?? 0) + (m.label === 'Grand final' ? 0.15 : m.key ? 0.05 : 0), 0, 1);
-  return playMatch(sa, sb, { bo: m.bo, stage, lan: !!c?.lan, fixedMap: m.map, patch: w.patch, seed: `${w.seed}:${m.id}`, log: true, week: w.week }, hook);
+  return { sa, sb, ctx: { bo: m.bo, stage, lan: !!c?.lan, fixedMap: m.map, patch: w.patch, seed: `${w.seed}:${m.id}`, log: true, week: w.week } };
 }
 
 export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchResult | null {
@@ -1002,7 +1007,7 @@ export function nextUserMatch(w: World): MatchRec | null {
 }
 
 /** Process everything due up to `now`. Key user matches wait up to 12 h for the player to watch. */
-export function advance(w: World, now: number, opts: AdvanceOpts = {}): { played: string[]; held: MatchRec[] } {
+export function advance(w: World, now: number, opts: AdvanceOpts = {}): { played: string[]; held: MatchRec[]; more: boolean } {
   const played: string[] = [];
   const held: MatchRec[] = [];
   let guard = 0;
@@ -1038,7 +1043,7 @@ export function advance(w: World, now: number, opts: AdvanceOpts = {}): { played
   w.now = Math.max(w.now, now);
   scoutingTick(w, now);
   finishTraining(w, now);
-  return { played, held };
+  return { played, held, more: guard > max };
 }
 
 export function userOrg(w: World): Org | null { return w.userOrgId ? w.orgs[w.userOrgId] : null; }
