@@ -5,6 +5,8 @@ import type { World, Sponsor } from './world';
 import { feed, nid, PARTNER_STIPEND_PER_WEEK, tierIndex, moment } from './game';
 import { pushCard } from './drama';
 import { traitNum } from './traits';
+import { unlocked } from './ladder';
+export const SPONSOR_SCALE = 0.4;
 
 export const FACILITY_COST = { bootcamp: [0, 300, 700, 1400], gaming: [0, 200, 500, 1100], analysis: [0, 250, 600, 1200] };
 export const FACILITY_BUILD = { bootcamp: [0, 3000, 9000, 25000], gaming: [0, 2000, 7000, 20000], analysis: [0, 2500, 8000, 22000] };
@@ -46,11 +48,12 @@ export function econWeek(w: World, rng: Rng) {
   }
   w.sponsors = w.sponsors.filter((s) => w.week <= s.endWeek + 4);
   // sponsor offers once the org has some following
-  if (w.stage !== 'solo' && w.sponsors.filter((s) => !s.failed && w.week <= s.endWeek).length < 2 + Math.floor(o.rep / 35) && rng.chance(0.12 + o.rep / 400) && !w.cards.some((c) => c.key === 'sponsorOffer')) {
+  if (w.stage !== 'solo' && w.sponsors.filter((s) => !s.failed && w.week <= s.endWeek).length < 2 + Math.floor(o.rep / 35) + (unlocked(w, 'sponsors') ? 1 : 0) && rng.chance(0.12 + o.rep / 400) && !w.cards.some((c) => c.key === 'sponsorOffer')) {
     const name = rng.pick(SPONSOR_NAMES.filter((n) => !w.sponsors.some((s) => s.name === n)));
     if (name) {
       const ti = tierIndex(o.tier);
-      const per = Math.round((40 + o.fans * 0.01 + ti * ti * 40) / 10) * 10;
+      // sponsors are a steady part of income, not most of it: wins and prizes should be (BALANCE.md)
+      const per = Math.round((40 + o.fans * 0.01 + ti * ti * 40) * SPONSOR_SCALE / 10) * 10;
       const kinds: Sponsor['target']['kind'][] = ['wins', 'fans', 'tier'];
       const kind = rng.pick(kinds);
       const n = kind === 'wins' ? rng.int(3, 6) : kind === 'fans' ? Math.round(o.fans * 1.25) : ti + 1;

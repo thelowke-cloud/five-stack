@@ -65,9 +65,15 @@ export function mono(text: string, color: string, big = false): string {
   return `<span class="mono${big ? ' big' : ''}" style="background:${color}">${esc(m.toUpperCase())}</span>`;
 }
 
+/** Toasts live in a strip at the very top that pushes the whole app down while it shows, so a
+ *  toast never sits on a title or a button. One at a time; a new one replaces the old. */
+let toastTimer = 0;
 export function toast(msg: string) {
-  const t = document.createElement('div');
-  t.className = 'toast'; t.textContent = msg;
-  document.body.appendChild(t);
-  setTimeout(() => t.remove(), 2600);
+  let t = document.getElementById('toast') as HTMLDivElement | null;
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+  t.textContent = msg;
+  t.classList.add('on');
+  document.documentElement.classList.add('toasting');
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => { t!.classList.remove('on'); document.documentElement.classList.remove('toasting'); }, 2600);
 }

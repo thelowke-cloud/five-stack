@@ -13,6 +13,7 @@ import * as OrgS from './screens/org';
 import * as Live from './screens/live';
 import * as Overlays from './screens/overlays';
 import * as Tactics from './screens/tactics';
+import { animateCountups } from './screens/climb';
 
 export type Tab = 'home' | 'squad' | 'scout' | 'compete' | 'org';
 export interface View { kind: string; arg?: string }
@@ -131,6 +132,7 @@ export class App {
     this.root.innerHTML = html;
     const target = top ? this.views[top.kind] : tabScreen;
     if (target?.mount) { target.mount(this, this.root, top?.arg); this.mounted = target; }
+    animateCountups(this.root);
   }
 
   tabsHtml(): string {

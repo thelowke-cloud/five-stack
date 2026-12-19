@@ -85,6 +85,7 @@ describe('feed templates', () => {
       sponsor: 'Gridlock Insurance', bonus: 25000, money: -125000, rr: 28, rank: 'Ascendant 3', k: 27, d: 19, a: 11, map: 'Longreach',
       stat: 'Calling practice', gain: 1.7, result: 'lost', skin: 'Old Copper Gloves', set: 'Old Copper', name: 'Tobiah Achterberg',
       role: 'analyst', facility: 'analysis', level: 3, wage: 1250,
+      won: 'lost', n: 3, rating: '1.27', trait: 'Nervous on stage', reward: '+$2,500, +300 fans',
     };
     const sets = [base, { ...base, comp: 'Masters 2', maps: '13-11, 9-13, 14-12, 11-13, 13-10', score: '3-2' }];
     const bad: string[] = [];

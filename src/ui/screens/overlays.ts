@@ -31,7 +31,9 @@ export function layer(app: App): string {
   if (m) {
     const kicker = { rankup: 'Rank up', promotion: 'Promoted', trophy: 'Trophy', relegation: 'Down', stage: 'New stage', partner: 'Partner org', retire: 'Retired' }[m.kind];
     const tone = m.kind === 'relegation' ? ' coral' : m.kind === 'trophy' ? ' gold' : '';
-    return `<div class="moment${tone}" data-act="seeMoment" data-arg="${m.id}">${badge(m.kind)}<div class="kicker">${esc(kicker)}</div><div class="title">${esc(m.title)}</div><div class="msub">${esc(m.sub)}</div><div class="tap">Tap to continue</div></div>`;
+    const extra = (m.prize ? `<div class="mstat"><span class="dim">Prize</span><b class="countup" data-to="${m.prize}">$0</b></div>` : '') + (m.fans ? `<div class="mstat"><span class="dim">New fans</span><b class="countup" data-fmt="num" data-to="${m.fans}">0</b></div>` : '');
+    const more = `${extra ? `<div class="mstats">${extra}</div>` : ''}${m.rivals?.length ? `<div class="mrivals"><span class="dim">Waiting for you there</span><div>${m.rivals.map((r) => esc(r)).join(' · ')}</div></div>` : ''}${m.unlock ? `<div class="munlock">Unlocked: ${esc(m.unlock)}</div>` : ''}`;
+    return `<div class="moment${tone}" data-act="seeMoment" data-arg="${m.id}" data-testid="moment">${badge(m.kind)}<div class="kicker">${esc(kicker)}</div><div class="title">${esc(m.title)}</div><div class="msub">${esc(m.sub)}</div>${more}<div class="tap">Tap to continue</div></div>`;
   }
   const c = w.cards[0];
   if (c && !app.stack.length) {

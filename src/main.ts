@@ -7,6 +7,8 @@ const app = new App(document.getElementById('app')!);
   app,
   // test hooks: move the injected clock as if the player had been away
   away: (hours: number) => { app.flushSave(); app.shiftClock(hours * 3600_000); app.onOpen(); },
+  // test hook: the live viewer's state
+  live: async () => (await import('./ui/screens/live')).liveState(),
   // dev hook for screenshots: skip the solo stage with the best contacts available
   devTeam: async () => {
     const w = app.w!; const { formTeam } = await import('./engine/solo');

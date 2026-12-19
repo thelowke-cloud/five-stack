@@ -22,7 +22,8 @@ export const PACING = {
   wageScale: 0.13,             // weekly wage = (market value - 30)^2.1 * wageScale
   // challengers
   challengersTeams: 8,
-  challengersSplitWeeks: 7,    // single round robin of bo3s; the table also runs across the season
+  challengersSplitWeeks: 4,    // single round robin of bo3s, two matchdays a week, in step with the ladder splits
+  challengersMatchdaysPerWeek: 2,
   // economy (per game week)
   baseFanGrowth: 0.004,
   // development

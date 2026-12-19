@@ -56,7 +56,7 @@ export interface SoloState {
 
 export interface Ledger { prize: number; wages: number; sponsor: number; merch: number; staff: number; facilities: number; transfers: number; stipend: number; skins: number }
 
-export interface Moment { id: string; kind: 'rankup' | 'promotion' | 'trophy' | 'relegation' | 'stage' | 'partner' | 'retire'; title: string; sub: string; at: number; seen: boolean }
+export interface Moment { id: string; kind: 'rankup' | 'promotion' | 'trophy' | 'relegation' | 'stage' | 'partner' | 'retire'; title: string; sub: string; at: number; seen: boolean; prize?: number; fans?: number; rivals?: string[]; unlock?: string }
 
 export interface World {
   version: number;
@@ -110,6 +110,9 @@ export interface World {
   prep?: { key: string; used: string[] };  // prep slots spent for the next match
   scrims?: { at: number; week: number; opp: string; won: boolean; score: string; hidden: boolean; detail?: string }[];
   relations?: Record<string, number>;      // org id -> relationship (-10..10), for scrim requests
+  milestones?: Record<string, number>;     // milestone id -> when reached
+  trials?: import('./trials').TrialState[];
+  timeline?: { at: number; week: number; season: number; text: string; kind: string }[];
 }
 
 export function emptyLedger(): Ledger { return { prize: 0, wages: 0, sponsor: 0, merch: 0, staff: 0, facilities: 0, transfers: 0, stipend: 0, skins: 0 }; }

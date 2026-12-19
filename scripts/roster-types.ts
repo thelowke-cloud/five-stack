@@ -7,6 +7,22 @@ import { makePatch } from '../src/engine/agents';
 import { MAP_IDS } from '../src/engine/maps/maps';
 import type { Player } from '../src/engine/types';
 import { PACING } from '../src/engine/pacing';
+import { styleInput, teamFit, pure, norm, STYLE_IDS, type StyleBlend, type StyleId } from '../src/engine/style';
+
+// Each roster type plays the book that suits it (as the style-aware balance policies do); the
+// tier's field plays the tier's typical style: Tempo at the bottom, Structure in the middle, a mix on top.
+const BOOK: Record<string, StyleBlend | 'fit'> = { aim: pure('tempo'), balanced: pure('reads'), deep: pure('structure'), stars: 'fit', field: 'fit' };
+function bookFor(type: string, ps: Player[], tierBlend: StyleBlend): MatchSide['style'] {
+  if (process.env.NO_STYLE) return undefined;
+  const st = ps.slice(0, 5);
+  const igl = [...st].sort((a, b) => b.stats.comms + b.stats.sense - a.stats.comms - a.stats.sense)[0];
+  const fit = teamFit(st, igl.id);
+  let b: StyleBlend;
+  if (type === 'field') b = tierBlend;
+  else { const want = BOOK[type]; b = want === 'fit' ? pure(STYLE_IDS.reduce((a, k) => (fit[k] > fit[a] ? k : a), 'tempo' as StyleId)) : want; }
+  const fam = { tempo: 0.4 + 0.45 * b.tempo, structure: 0.4 + 0.45 * b.structure, reads: 0.4 + 0.45 * b.reads };
+  return styleInput(b, fit, fam);
+}
 
 export type RType = 'aim' | 'balanced' | 'deep' | 'stars';
 const patch = makePatch(1, 1);
@@ -48,25 +64,27 @@ function side(name: string, ps: Player[], mapSkill: Record<string, number>, prep
   return { orgId: name, name, tag: name, players: st, bench, iglId: igl.id, mapSkill, tendency: {}, prep, orders: DEFAULT_ORDERS, skinBonus: 0, chemistry: 0, analyst: prep, coach: 0 };
 }
 
-export interface TierSpec { name: string; lvl: number; bo: 1 | 3 | 5; stage: number; matchesPerWeek: number; games: number; prep: number; lan: boolean; knockout: boolean }
+export interface TierSpec { blend?: StyleBlend; name: string; lvl: number; bo: 1 | 3 | 5; stage: number; matchesPerWeek: number; games: number; prep: number; lan: boolean; knockout: boolean }
 export const TIERS: TierSpec[] = [
-  { name: 'bottom (Open-Advanced ladder, bo1 league)', lvl: 42, bo: 1, stage: 0, matchesPerWeek: 1.5, games: 10, prep: 0, lan: false, knockout: false },
-  { name: 'middle (Elite-Challengers, bo3 league, busy schedule)', lvl: +(process.env.MID_LVL ?? 66), bo: 3, stage: 0.25, matchesPerWeek: 1.2, games: +(process.env.MID_GAMES ?? 20), prep: 0.2, lan: false, knockout: false },
-  { name: 'top (circuit knockouts, bo3/bo5 on stage)', lvl: 79, bo: 3, stage: 0.85, matchesPerWeek: 1.5, games: 6, prep: 0.7, lan: true, knockout: true },
+  { blend: norm({ tempo: 0.8, structure: 0.1, reads: 0.1 }), name: 'bottom (Open-Advanced ladder, bo1 league)', lvl: 42, bo: 1, stage: 0, matchesPerWeek: 1.5, games: 10, prep: 0, lan: false, knockout: false },
+  { blend: norm({ tempo: 0.15, structure: 0.7, reads: 0.15 }), name: 'middle (Elite-Challengers, bo3 league, busy schedule)', lvl: +(process.env.MID_LVL ?? 66), bo: 3, stage: 0.25, matchesPerWeek: 1.2, games: +(process.env.MID_GAMES ?? 20), prep: 0.2, lan: false, knockout: false },
+  { blend: norm({ tempo: 0.34, structure: 0.33, reads: 0.33 }), name: 'top (circuit knockouts, bo3/bo5 on stage)', lvl: 79, bo: 3, stage: 0.85, matchesPerWeek: 1.5, games: 6, prep: 0.7, lan: true, knockout: true },
 ];
 
 export function runTier(spec: TierSpec, seasons: number, seed: string): Record<RType, { w: number; n: number }> {
-  const types: RType[] = ['aim', 'balanced', 'deep', 'stars'];
-  const res = Object.fromEntries(types.map((t) => [t, { w: 0, n: 0 }])) as Record<RType, { w: number; n: number }>;
+  const types: (RType | 'field')[] = ['aim', 'balanced', 'deep', 'stars', 'field', 'field'];
+  const res = Object.fromEntries(types.map((t) => [t, { w: 0, n: 0 }])) as Record<RType | 'field', { w: number; n: number }>;
   for (let s = 0; s < seasons; s++) {
     const rng = new Rng(`${seed}:${spec.lvl}:${s}`); const taken = new Set<string>();
-    const teams = types.map((t) => ({ t, ps: buildRoster(t, spec.lvl, rng, taken), maps: Object.fromEntries(MAP_IDS.map((m) => [m, clamp(0.35 + spec.lvl / 200 + rng.gauss(0, 0.08), 0.1, 0.95)])) }));
+    const teams = types.map((t) => ({ t, ps: buildRoster(t === 'field' ? 'balanced' : t, spec.lvl, rng, taken), maps: Object.fromEntries(MAP_IDS.map((m) => [m, clamp(0.35 + spec.lvl / 200 + rng.gauss(0, 0.08), 0.1, 0.95)])) }));
     // a run of matches: every pair meets, fatigue carries between matchdays
     for (let g = 0; g < spec.games; g++) {
       const order = rng.shuffle([...teams]);
       for (let i = 0; i < order.length; i += 2) {
         const A = order[i], B = order[i + 1];
         const sa = side(A.t, A.ps, A.maps, spec.prep, rng, spec.lvl), sb = side(B.t, B.ps, B.maps, spec.prep, rng, spec.lvl);
+        const tb = spec.blend ?? norm({ tempo: 1, structure: 1, reads: 1 });
+        sa.style = bookFor(A.t, sa.players, tb); sb.style = bookFor(B.t, sb.players, tb);
         const bo = spec.knockout && g === spec.games - 1 ? 5 : spec.bo;
         const r = playMatch(sa, sb, { bo, stage: spec.stage, lan: spec.lan, patch, seed: `${seed}${s}:${g}:${i}`, log: false, week: 0, fixedMap: bo === 1 ? MAP_IDS[g % 5] : undefined });
         res[A.t].n++; res[B.t].n++;

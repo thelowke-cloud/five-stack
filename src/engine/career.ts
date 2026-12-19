@@ -8,6 +8,7 @@ import { FACILITY_BUILD } from './economy';
 import { pushCard } from './drama';
 import { chip } from './events/helpers';
 import { PACING } from './pacing';
+import { unlocked } from './ladder';
 
 /** Raise the retirement question once reactions are clearly going. */
 export function retirementCheck(w: World) {
@@ -73,6 +74,7 @@ export function staffMarket(w: World): Staff[] {
 export function hireStaff(w: World, s: Staff): boolean {
   const org = w.userOrgId ? w.orgs[w.userOrgId] : null;
   if (!org || w.staff.some((x) => x.id === s.id)) return false;
+  if (s.role === 'analyst' && !unlocked(w, 'analyst')) return false;
   if (s.role === 'scout') {
     w.scouts.push({ id: s.id, name: s.name, color: s.color, skill: s.skill, region: 'central', personality: (['blunt', 'romantic', 'numbers', 'gossip'] as const)[s.skill % 4], wage: s.wage, busyUntil: 0 });
   } else {
@@ -87,6 +89,7 @@ export function buildFacility(w: World, kind: 'bootcamp' | 'gaming' | 'analysis'
   const org = w.userOrgId ? w.orgs[w.userOrgId] : null;
   const lvl = w.facilities[kind];
   if (!org || lvl >= 3) return false;
+  if (kind === 'bootcamp' && !unlocked(w, 'bootcamp')) return false;
   const cost = FACILITY_BUILD[kind][lvl + 1];
   if (org.money < cost) return false;
   org.money -= cost;

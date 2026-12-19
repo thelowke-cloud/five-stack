@@ -4,7 +4,8 @@
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { cpus } from 'node:os';
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { createWorld, advance, playMatchRec, userOrg, tierIndex, involvesUser, nextUserMatch } from '../src/engine/game';
+import { createWorld, advance, playMatchRec, userOrg, tierIndex, involvesUser, nextUserMatch, startQuickCup } from '../src/engine/game';
+import { idleOffer } from '../src/engine/ladder';
 import { playRanked, startTraining, playPug, canFormTeam, formTeam, regenEnergy, attendTryout } from '../src/engine/solo';
 import { resolveCard } from '../src/engine/drama';
 import { overall, marketValue, rankName, ageOf } from '../src/engine/player';
@@ -34,6 +35,9 @@ export interface CareerResult {
   peakRank: string;
   wonAt: Record<string, number>;         // matches won per tier
   playedAt: Record<string, number>;
+  maxGapH: number;                       // longest waking stretch with nothing to play (team stage)
+  gapsOver4: number; gaps: number;
+  quickCups: number;
 }
 
 function score(p: Player, policy: Policy): number {
@@ -124,7 +128,7 @@ function manage(w: World, policy: Policy, rng: Rng, now: number) {
 /** Style-aware play: each policy keeps a book that suits how it recruits, reviews the next opponent
  *  and spends the rest of its prep slots practising or resting. Balanced and stars counter-pick when
  *  a review shows the opponent clearly. */
-const POLICY_STYLE: Record<Policy, StyleBlend | 'fit'> = { aim: pure('tempo'), deep: pure('structure'), balanced: 'fit', stars: 'fit' };
+const POLICY_STYLE: Record<Policy, StyleBlend | 'fit'> = { aim: pure('tempo'), deep: pure('structure'), balanced: pure('reads'), stars: 'fit' };
 function playbook(w: World, policy: Policy) {
   const o = userOrg(w); if (!o) return;
   const ps = playOf(w, o);
@@ -156,7 +160,7 @@ export function runCareer(policy: Policy, seed: string, days: number, full: bool
   if (!full) w.flags.quickSim = 1;
   const rng = new Rng(`bot:${seed}`);
   const start = now;
-  const res: CareerResult = { policy, seed, soloPlayMin: 0, soloRealH: 0, rankedGames: 0, reachedDay: {}, finalTier: 'solo', failed: false, stuckAt: null, money: [], income: {}, retiredDay: null, peakRank: '', wonAt: {}, playedAt: {} };
+  const res: CareerResult = { policy, seed, soloPlayMin: 0, soloRealH: 0, rankedGames: 0, reachedDay: {}, finalTier: 'solo', failed: false, stuckAt: null, money: [], income: {}, retiredDay: null, peakRank: '', wonAt: {}, playedAt: {}, maxGapH: 0, gapsOver4: 0, gaps: 0, quickCups: 0 };
   const day = () => (now - start) / (24 * HOUR);
   const mark = (t: string) => { if (res.reachedDay[t] === undefined) res.reachedDay[t] = +day().toFixed(2); };
   const me = w.players[w.userPlayerId];
@@ -178,6 +182,7 @@ export function runCareer(policy: Policy, seed: string, days: number, full: bool
       } else {
         if (w.stage === 'captain' && me.peakRr < 2300) while (w.solo.energy > 0) { if (!playRanked(w, now)) break; }
         manage(w, policy, rng, now);
+        if (idleOffer(w, now) && startQuickCup(w, now)) res.quickCups++;
       }
       for (const c of [...w.cards]) {
         if (c.key === 'retire') { retire(w, true); w.cards = w.cards.filter((x) => x !== c); continue; }
@@ -213,6 +218,10 @@ export function runCareer(policy: Policy, seed: string, days: number, full: bool
     const c = w.comps[m.compId]; const t = c?.tier ?? '?';
     res.playedAt[t] = (res.playedAt[t] ?? 0) + 1; if (m.winner === w.userOrgId) res.wonAt[t] = (res.wonAt[t] ?? 0) + 1;
   }
+  // gaps between the player's matches, counting waking hours only (8:00 to 24:00)
+  const times = Object.values(w.matches).filter((m) => m.played && involvesUser(w, m)).map((m) => m.at).sort((a, b) => a - b);
+  const awakeH = (a: number, b: number) => { let h = 0; for (let t = a; t < b; t += 0.25 * HOUR) { const hod = ((t - start) / HOUR) % 24; if (hod >= 8) h += 0.25; } return h; };
+  for (let i = 1; i < times.length; i++) { const g = awakeH(times[i - 1], times[i]); res.gaps++; if (g > 4) res.gapsOver4++; res.maxGapH = Math.max(res.maxGapH, +g.toFixed(2)); }
   void tierIndex; void ageOf; void MIN;
   return res;
 }

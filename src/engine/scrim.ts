@@ -8,6 +8,7 @@ import { playOf, recordMatch, recKey, startersOf } from './playbook';
 import { STAT_KEYS } from './types';
 import { norm } from './style';
 import { MAP_IDS } from './maps/maps';
+import { unlocked } from './ladder';
 
 export interface ScrimAnswer { ok: boolean; why: string }
 
@@ -16,6 +17,7 @@ export interface ScrimAnswer { ok: boolean; why: string }
 export function scrimAnswer(w: World, oppId: string): ScrimAnswer {
   const me = w.userOrgId ? w.orgs[w.userOrgId] : null, opp = w.orgs[oppId];
   if (!me || !opp) return { ok: false, why: 'No team to ask.' };
+  if (!unlocked(w, 'scrims')) return { ok: false, why: 'Scrims unlock in Intermediate.' };
   if (opp.isRival) return { ok: false, why: `${opp.name} do not scrim with you. They never will.` };
   if ((w.scrims ?? []).some((s) => s.week === w.week && s.opp === oppId)) return { ok: false, why: 'You already scrimmed them this week.' };
   const gap = opp.rep - me.rep;

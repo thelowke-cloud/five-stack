@@ -15,6 +15,9 @@ import type { World } from '../../engine/world';
 import { cap } from '../helpers';
 import { headline } from '../../engine/text/headline';
 import { whyLine, styleOfRound } from './tactics';
+import { payHtml } from './climb';
+import { unlocked } from '../../engine/ladder';
+import type { MatchPay, Lesson } from '../../engine/ladder';
 import { userOrg } from '../../engine/game';
 import { playOf } from '../../engine/playbook';
 import { STYLE_IDS, STYLE_NAME, BEATEN_BY, mainStyle, pure, type StyleId } from '../../engine/style';
@@ -71,6 +74,9 @@ function start(app: App, arg: string) {
   }
 }
 
+/** Test hook: the live state (read-only use in Playwright). */
+export function liveState() { return L; }
+
 function curRound(): RoundSummary | null { return L ? L.res.maps[L.mapIdx]?.rounds[L.roundIdx] ?? null : null; }
 
 function scoreBefore(r: RoundSummary): [number, number] {
@@ -122,7 +128,7 @@ export function render(app: App, arg?: string): string {
     <div class="caption" id="cap"><span class="alive" id="alive">5v5</span><span id="capline"></span></div>
     <div class="speed"><button class="btn small" data-act="lpause" id="bp">${icon('pause', 'ic s')}</button><button class="btn small ${L!.speed === 1 ? 'on' : ''}" data-act="lspeed" data-arg="1">1x</button><button class="btn small ${L!.speed === 2 ? 'on' : ''}" data-act="lspeed" data-arg="2">2x</button><button class="btn small" data-act="lkill" aria-label="skip to next kill">${icon('skip', 'ic s')}</button><input type="range" id="scrub" min="0" max="1000" value="0" aria-label="scrub"/></div>
     <div class="five" id="five"></div>
-    ${live ? `<div class="calls"><div class="inner"><button class="btn" data-act="lcall" data-arg="timeout" ${L!.timeoutsLeft <= 0 ? 'disabled' : ''}>${icon('timeout', 'ic s')}Timeout · ${L!.timeoutsLeft}</button><button class="btn" data-act="lcall" data-arg="pace">${icon('gauge', 'ic s')}${L!.pace < 0 ? 'Slow' : L!.pace > 0 ? 'Fast' : 'Normal'}</button><button class="btn" data-act="lcall" data-arg="sub">${icon('swap', 'ic s')}Sub</button><button class="btn" data-act="lcall" data-arg="style" data-testid="call-style">${icon('gauge', 'ic s')}${esc(L!.styleCall ? STYLE_NAME[L!.styleCall] : 'Style')}</button></div></div>` : ''}
+    ${live ? `<div class="calls"><div class="inner"><button class="btn" data-act="lcall" data-arg="timeout" ${L!.timeoutsLeft <= 0 ? 'disabled' : ''}>${icon('timeout', 'ic s')}Timeout · ${L!.timeoutsLeft}</button><button class="btn" data-act="lcall" data-arg="pace">${icon('gauge', 'ic s')}${L!.pace < 0 ? 'Slow' : L!.pace > 0 ? 'Fast' : 'Normal'}</button><button class="btn" data-act="lcall" data-arg="sub">${icon('swap', 'ic s')}Sub</button>${unlocked(app.w!, 'halftime') ? `<button class="btn" data-act="lcall" data-arg="style" data-testid="call-style">${icon('gauge', 'ic s')}${esc(L!.styleCall ? STYLE_NAME[L!.styleCall] : 'Style')}</button>` : ''}</div></div>` : ''}
   </div>`;
 }
 
@@ -284,6 +290,7 @@ const resultView: Screen = {
     return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>${esc(d.compName)}</h1></div>
       <div class="panel"><div class="row between"><div><div class="${won ? 'lime' : 'coral'}" style="font:600 13px var(--num);letter-spacing:.1em">${won ? 'WIN' : 'LOSS'}</div><div class="headline">${esc(hl)}</div></div>${opp ? mono(opp.name, opp.color, true) : ''}</div>
       ${d.maps.map((mp) => { const why = whyLine(mp, 0); return `<div class="mt"><div class="row between" style="font-size:12px"><span class="dim">${esc(cap(mp.map))}</span><span class="num">${mp.score[0]}-${mp.score[1]}</span></div><div class="strip">${Array.from({ length: Math.max(24, mp.rounds.length) }, (_, i) => { const r = mp.rounds[i]; return `<i class="${r ? (r.winner === 0 ? 'w' : 'l') : ''}"></i>`; }).join('')}</div>${why ? `<div class="why" data-testid="why">${esc(why)}</div>` : ''}</div>`; }).join('')}</div>
+      ${payHtml(w, (d as typeof d & { pay?: MatchPay }).pay, (d as typeof d & { lessons?: Lesson[] }).lessons)}
       <div class="panel"><h2><span>Ratings</span></h2>${lines.map((l: PlayerLine) => `<div class="rating"><span>${esc(w.players[l.id]?.handle ?? '?')}</span><div class="bar"><i class="${l.rating < 1 ? 'coral' : ''}" style="width:${(l.rating / maxR) * 100}%"></i></div><span class="num" style="text-align:right">${l.rating.toFixed(2)}</span></div>`).join('')}</div>
       ${keys.length ? `<div class="panel"><h2><span>Key rounds</span></h2><div class="btns">${keys.map((k) => `<button class="btn small" data-act="open" data-arg="live|round:${id}:${k.mi}:${k.ri}">${icon('play', 'ic s')}R${k.r.n}</button>`).join('')}</div></div>` : ''}
       <button class="btn primary wide" data-act="back">Done</button>`;

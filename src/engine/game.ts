@@ -22,8 +22,12 @@ import { maybeTryoutOffer, finishTraining } from './solo';
 import { scoutingTick } from './scouting';
 import { playOf, sideStyle, readOf, recordMatch, weeklyPlaybook, patchDrift, prepLevel } from './playbook';
 import { matchupEdge, styleQ, teamFit } from './style';
+import { payForResult, lessonFromLoss, checkMilestones, peakTier, timeline, rivalsIn, UNLOCKS } from './ladder';
+import { trialsWeek } from './trials';
 
 export const LADDER: TierKey[] = ['open', 'intermediate', 'advanced', 'elite', 'contender', 'invite'];
+/** Divisions from this index up promote both finalists (Contender, Invite). */
+export const TOP_TWO_FROM = 4;
 export const STAGE_OF: Record<CompKind, number> = { ladder: 0, ranked: 0, online: 0.05, mixed: 0.2, challengers: 0.25, qualifier: 0.35, invitational: 0.4, cup: 0.5, kickoff: 0.55, masters: 0.75, champions: 0.95 };
 
 export function rngOf(w: World): Rng { return new Rng(w.rngState); }
@@ -40,8 +44,8 @@ export function feed(w: World, key: string, slots: Record<string, string | numbe
   if (w.feed.length > 400) w.feed.splice(0, w.feed.length - 400);
   return it;
 }
-export function moment(w: World, kind: Moment['kind'], title: string, sub: string) {
-  w.moments.push({ id: nid(w, 'mo'), kind, title, sub, at: w.now, seen: false });
+export function moment(w: World, kind: Moment['kind'], title: string, sub: string, extra: Partial<Pick<Moment, 'prize' | 'fans' | 'rivals' | 'unlock'>> = {}) {
+  w.moments.push({ id: nid(w, 'mo'), kind, title, sub, at: w.now, seen: false, ...extra });
 }
 
 // ------------------------------------------------------------------------------- creation
@@ -267,7 +271,7 @@ function startChallengersSplit(w: World, rng: Rng) {
   c.table = newTable(teams); c.legs = 1;
   c.prizes = [14000, 8000, 5000, 3500, 2500, 2000, 1500, 1500];
   const days = roundRobin(rng.shuffle([...teams]), 1);
-  days.forEach((day, i) => day.forEach(([a, b]) => addMatch(w, c, a, b, w.week + i, `Week ${i + 1}`, 3, { offsetH: 2.2 })));
+  days.forEach((day, i) => day.forEach(([a, b]) => addMatch(w, c, a, b, w.week + Math.floor(i / PACING.challengersMatchdaysPerWeek), `Matchday ${i + 1}`, 3, { offsetH: 0.9 + (i % PACING.challengersMatchdaysPerWeek) * 1.4 })));
   w.comps[c.id] = c;
 }
 
@@ -296,6 +300,16 @@ function scheduleElimRound(w: World, c: Competition, rng: Rng) {
     ids.push(m.id);
   });
   c.rounds!.push(ids);
+}
+
+/** Open teams keep their circuit points only if three of the five starters who earned them remain. */
+export function applyThreeOfFive(w: World, teams: string[]) {
+  for (const t of teams) {
+    const o = w.orgs[t];
+    if (!o || o.partner || !o.pointsCore.length) continue;
+    const kept = o.roster.slice(0, 5).filter((id) => o.pointsCore.includes(id)).length;
+    if (kept < 3 && o.circuitPoints > 0) { feed(w, 'pointsLost', { org: o.name, pts: o.circuitPoints }, { important: !!o.isUser }); o.circuitPoints = 0; o.pointsCore = []; }
+  }
 }
 
 function startCircuitEvent(w: World, rng: Rng, ev: (typeof CIRCUIT_SCHEDULE)[number]) {
@@ -328,13 +342,7 @@ function startCircuitEvent(w: World, rng: Rng, ev: (typeof CIRCUIT_SCHEDULE)[num
   // fixed payouts for open teams on qualifying
   const pay = OPEN_PAYOUT[ev.kind];
   if (pay) for (const t of teams) { const o = w.orgs[t]; if (!o.partner) { o.money += pay; if (o.isUser) { w.ledger.prize += pay; w.ledgerSeason.prize += pay; w.stats.incomeBySource.prize += pay; } feed(w, 'qualified', { org: o.name, event: ev.name, pay }, { important: !!o.isUser }); } }
-  // open teams keep circuit points only if three of five starters stayed
-  for (const t of teams) {
-    const o = w.orgs[t];
-    if (o.partner || !o.pointsCore.length) continue;
-    const kept = o.roster.slice(0, 5).filter((id) => o.pointsCore.includes(id)).length;
-    if (kept < 3 && o.circuitPoints > 0) { feed(w, 'pointsLost', { org: o.name, pts: o.circuitPoints }, { important: !!o.isUser }); o.circuitPoints = 0; o.pointsCore = []; }
-  }
+  applyThreeOfFive(w, teams);
   // open teams that qualify keep their Challengers place: they play the league and the circuit
   w.comps[c.id] = c;
   startElim(w, c, rng);
@@ -351,6 +359,29 @@ function startCup(w: World, rng: Rng, kind: CompKind, name: string, tiers: strin
   c.lives = 1; c.stopAt = 1; c.finalBo = bo; c.prizes = prizes; c.stage = stage; c.weekStep = 0.34;
   w.comps[c.id] = c;
   startElim(w, c, rng);
+}
+
+/** A quick cup for the player's team when nothing else is due: four teams from its tier, bo1, now. */
+export function startQuickCup(w: World, now: number): Competition | null {
+  const o = w.userOrgId ? w.orgs[w.userOrgId] : null;
+  if (!o) return null;
+  const rng = rngOf(w);
+  const tier = o.tier === 'amateur' ? 'open' : o.tier;
+  const ti = Math.max(0, tierIndex(tier));
+  const near = Object.values(w.orgs).filter((x) => !x.isUser && x.roster.length >= 5 && Math.abs(tierIndex(x.tier === 'amateur' ? 'open' : x.tier) - ti) <= 1);
+  const picks = [o.id, ...rng.shuffle(near).slice(0, 3).map((x) => x.id)];
+  if (picks.length < 4) { saveRng(w, rng); return null; }
+  w.flags.quickCups = (w.flags.quickCups ?? 0) + 1;
+  const c = compBase(w, 'online', `Quick Cup #${w.flags.quickCups}`, 'third', picks, 1);
+  c.lives = 1; c.stopAt = 1; c.finalBo = 1; c.stage = 0.05; c.weekStep = 0;
+  c.prizes = [Math.round((100 + 40 * ti * ti) / 10) * 10, Math.round((40 + 15 * ti * ti) / 10) * 10, 0, 0];
+  w.comps[c.id] = c;
+  startElim(w, c, rng);
+  // the first round starts in ten minutes
+  const at = now + 10 * 60_000;
+  for (const id of c.rounds![0]) w.matches[id].at = at;
+  saveRng(w, rng);
+  return c;
 }
 
 function busyThisWeek(w: World, orgId: string): boolean {
@@ -431,7 +462,7 @@ function payPrizes(w: World, c: Competition) {
     if (i === 0 && c.kind !== 'qualifier') {
       o.trophies.push({ name: c.name, season: c.season, tier: c.tier, place: 1, week: w.week });
       o.rep = clamp(o.rep + (c.stage * 12 + 2), 0, 100);
-      if (o.isUser) { w.trophies.push({ name: c.name, season: c.season, week: w.week, place: 1 }); moment(w, 'trophy', c.name, `${o.name} lifts it.`); }
+      if (o.isUser) { w.trophies.push({ name: c.name, season: c.season, week: w.week, place: 1 }); moment(w, 'trophy', c.name, `${o.name} lifts it.`, { prize }); timeline(w, `Won ${c.name}.`, 'trophy'); }
     }
     o.history.push({ season: c.season, tier: c.kind === 'ladder' ? c.tier : c.name, place: i + 1 });
   });
@@ -451,11 +482,19 @@ function finishElim(w: World, c: Competition) {
   if (c.kind === 'ladder' && c.parent) {
     // promotion: the playoff winner moves up, the bottom of the division above moves down
     const d = c.group ?? 0;
-    const winner = pickEligiblePromotion(w, c, d + 1);
     const parent = w.comps[c.parent];
     if (parent) { parent.done = true; }
-    if (!winner) return;
+    // Contender and Invite send both finalists up; the lower divisions send the playoff winner
+    const ups = pickEligiblePromotion(w, c, d + 1, d >= TOP_TWO_FROM ? 2 : 1);
+    for (const [k, winner] of ups.entries()) promote(w, c, d, winner, k);
+    // the bottom team of Open drops to the amateur pool, an amateur team takes its place
+    if (d === 0) refreshOpen(w);
+  }
+}
+
+function promote(w: World, c: Competition, d: number, winner: string, k: number) {
     const o = w.orgs[winner];
+    const prize = c.prizes[c.placements.indexOf(winner)] ?? 0;
     if (d + 1 < LADDER.length) {
       const upTier = LADDER[d + 1];
       const above = Object.values(w.comps).filter((x) => x.kind === 'ladder' && x.tier === upTier && !x.parent).sort((a, b) => b.startWeek - a.startWeek)[0];
@@ -464,24 +503,35 @@ function finishElim(w: World, c: Competition) {
       if (bottom && w.orgs[bottom] && w.orgs[bottom].tier === upTier) { w.orgs[bottom].tier = LADDER[d]; feed(w, 'relegated', { org: w.orgs[bottom].name, tier: tierLabel(LADDER[d]) }, { important: !!w.orgs[bottom].isUser }); if (w.orgs[bottom].isUser) moment(w, 'relegation', 'Relegated', `Down to ${tierLabel(LADDER[d])}.`); }
       for (const id of o.roster) { const p = w.players[id]; if (p) p.peakDiv = Math.max(p.peakDiv, d + 1); }
       feed(w, 'promoted', { org: o.name, tier: tierLabel(upTier) }, { important: !!o.isUser });
-      if (o.isUser) moment(w, 'promotion', tierLabel(upTier), `${o.name} goes up.`);
+      if (o.isUser) {
+        const fans = Math.round(40 * (d + 2) * (d + 2));
+        o.fans += fans;
+        const un = UNLOCKS.find((u) => u.tier === upTier);
+        peakTier(w);
+        moment(w, 'promotion', tierLabel(upTier), `${o.name} goes up.`, { prize, fans, rivals: rivalsIn(w, upTier), unlock: un?.name });
+        timeline(w, `Promoted to ${tierLabel(upTier)}.`, 'promotion');
+      }
     } else {
-      // Invite winner: waits for the next Challengers split
-      w.flags[`promo:${o.id}`] = w.week + 1;
+      // Invite: waits for the end of the Challengers split, which runs in step with the ladder
+      w.flags[`promo:${o.id}`] = w.week + 1 + (k === 0 ? 0.5 : 0);
       feed(w, 'inviteWon', { org: o.name }, { important: !!o.isUser });
-      if (o.isUser) moment(w, 'promotion', 'Invite won', `${o.name} enters Challengers next split.`);
+      if (o.isUser) {
+        const fans = Math.round(40 * 8 * 8);
+        o.fans += fans;
+        moment(w, 'promotion', 'Challengers next', `${o.name} goes up at the end of this Challengers split.`, { prize, fans, rivals: rivalsIn(w, 'challengers'), unlock: UNLOCKS.find((u) => u.tier === 'challengers')?.name });
+        timeline(w, 'Out of Invite: Challengers next split.', 'promotion');
+      }
     }
-    // the bottom team of Open drops to the amateur pool, an amateur team takes its place
-    if (d === 0) refreshOpen(w);
-  }
 }
 
-function pickEligiblePromotion(w: World, c: Competition, toDiv: number): string | null {
-  for (const t of c.placements.slice(0, 2)) {
+function pickEligiblePromotion(w: World, c: Competition, toDiv: number, n = 1): string[] {
+  const out: string[] = [];
+  for (const t of c.placements.slice(0, n + 1)) {
+    if (out.length >= n) break;
     if (toDiv >= 4 && !eligibleTop(w, t)) { if (w.orgs[t].isUser) feed(w, 'notEligible', { org: w.orgs[t].name }, { important: true }); continue; }
-    return t;
+    out.push(t);
   }
-  return null;
+  return out;
 }
 
 /** Contender and Invite only accept players who peaked Immortal 3 or played at the top of Elite. */
@@ -803,6 +853,11 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
   }
   if (user) {
     const won = m.winner === w.userOrgId;
+    // wins pay, close losses to better teams teach, milestones
+    const pay = payForResult(w, m, won);
+    const lessons = won ? [] : lessonFromLoss(w, m, maps, m.a === w.userOrgId);
+    if (detail && m.detail && w.details[m.detail]) Object.assign(w.details[m.detail], { pay, lessons });
+    peakTier(w);
     if (won && rng.chance(0.18 + (c?.stage ?? 0) * 0.3)) dropSkin(w, 'win');
     const opp = won ? lo : wo;
     feed(w, won ? 'userWin' : 'userLoss', { opp: opp.name, score: `${m.score[won ? (m.a === w.userOrgId ? 0 : 1) : (m.a === w.userOrgId ? 0 : 1)]}-${m.score[m.a === w.userOrgId ? 1 : 0]}`, comp: c?.name ?? '', maps: maps.map((s) => (m.a === w.userOrgId ? `${s[0]}-${s[1]}` : `${s[1]}-${s[0]}`)).join(', ') }, { important: true, tag: m.id });
@@ -810,6 +865,7 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
     feed(w, wo.isRival ? 'rivalWin' : 'rivalLoss', { rival: (wo.isRival ? wo : lo).name, opp: (wo.isRival ? lo : wo).name, comp: c?.name ?? '' }, {});
   }
   progressComps(w, rngOf(w));
+  if (user) checkMilestones(w);
   return detail;
 }
 
@@ -896,6 +952,7 @@ function weekly(w: World, rng: Rng) {
   transferWeek(w, rng);
   ensureRosters(w, rng);
   scoutingWeek(w, rng);
+  trialsWeek(w, rng);
   econWeek(w, rng);
   onWeekDrama(w, rng);
   weeklyPlaybook(w, rng);

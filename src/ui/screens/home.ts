@@ -9,6 +9,7 @@ import { sortTable } from '../../engine/comps';
 import { statBars, winChance, weekLabel, orgTier, oppOf, cap } from '../helpers';
 import type { StatKey } from '../../engine/types';
 import { prepPanel, prepActions } from './tactics';
+import { trackPanel, idlePanel, climbActions } from './climb';
 
 export function feedHtml(app: App, n = 3): string {
   const w = app.w!;
@@ -89,7 +90,7 @@ function teamHome(app: App): string {
   const lastM = Object.values(w.matches).filter((x) => x.played && involvesUser(w, x) && x.detail && w.details[x.detail]).sort((a, b) => b.at - a.at)[0];
   const lastHtml = lastM ? (() => { const d = w.details[lastM.detail!]; const won = d.winner === 0; const opp = w.orgs[d.vs]; return `<div class="panel" data-testid="last-match"><h2><span>Last match</span><span class="${won ? 'lime' : 'coral'}">${won ? 'Win' : 'Loss'} ${d.mapScore.join('-')}</span></h2><div class="row between"><span class="dim" style="font-size:13px">${esc(opp?.name ?? '')} · ${esc(d.compName)}</span><div class="row"><button class="btn small" data-act="watchDetail" data-arg="${lastM.detail}">${icon('film', 'ic s')}Replay</button><button class="btn small" data-act="open" data-arg="result|${lastM.detail}">Result</button></div></div></div>`; })() : '';
   return `<div class="top"><div><h1>${esc(o.name)}</h1><div class="sub">${esc(orgTier(w, o.id))} · ${weekLabel(w)}</div></div><div class="money"><div>${money(o.money)}</div><div class="fans">${num(o.fans)} fans</div></div></div>
-  <div class="screen">${next}${prepPanel(app)}${lastHtml}${held.map((x) => `<div class="panel"><div class="row between"><span>${esc(w.comps[x.compId]?.name ?? '')} · ${esc(x.label)} is waiting</span><button class="btn small primary" data-act="watchMatch" data-arg="${x.id}">Watch</button></div></div>`).join('')}${table}${captain}${feedHtml(app)}</div>`;
+  <div class="screen">${trackPanel(app)}${next}${idlePanel(app)}${prepPanel(app)}${lastHtml}${held.map((x) => `<div class="panel"><div class="row between"><span>${esc(w.comps[x.compId]?.name ?? '')} · ${esc(x.label)} is waiting</span><button class="btn small primary" data-act="watchMatch" data-arg="${x.id}">Watch</button></div></div>`).join('')}${table}${captain}${feedHtml(app)}</div>`;
 }
 
 export function render(app: App): string { return app.w!.stage === 'solo' ? soloHome(app) : teamHome(app); }
@@ -105,6 +106,7 @@ export const actions: Screen['actions'] = {
   train: (app, k) => { if (startTraining(app.w!, k as StatKey, app.now())) toast(`${DRILLS[k as StatKey].name}: back in ${dur(PACING.trainingMs)}.`); app.render(); },
   tryout: (app, id) => { const pid = attendTryout(app.w!, id, app.now()); toast(pid ? `${app.w!.players[pid].handle} has your number now.` : 'Nobody to meet.'); app.render(); },
   ...prepActions,
+  ...climbActions,
   watchDetail: (app, id) => app.push('live', `detail:${id}`),
   watchMatch: (app, id) => app.push('live', `match:${id}`),
 };

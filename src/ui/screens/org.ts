@@ -8,6 +8,8 @@ import { exportSave } from '../store';
 import type { StatKey } from '../../engine/types';
 import { STAT_LABEL, STAT_KEYS } from '../../engine/types';
 import { MAP_IDS } from '../../engine/maps/maps';
+import { shelfHtml } from './climb';
+import { unlocked } from '../../engine/ladder';
 
 export function render(app: App): string {
   const w = app.w!; const o = userOrg(w);
@@ -17,11 +19,12 @@ export function render(app: App): string {
   const skinPct = skinTotal(w);
   return `<div class="top"><div><h1>${esc(o?.name ?? 'Org')}</h1><div class="sub">${o ? `${esc(o.partner ? 'Partner org' : tierLabel(o.tier))} · rep ${Math.round(o.rep)}` : 'No org yet'}</div></div>${o ? `<div class="money"><div>${money(o.money)}</div><div class="fans">${num(o.fans)} fans</div></div>` : ''}</div>
   <div class="screen">
+    ${shelfHtml(app)}
     ${o ? `<div class="panel"><h2><span>Money</span>${sparkline(w.moneyHistory.slice(-30), 100, 26, '#C8F250')}</h2>${entries.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span class="n ${v < 0 ? 'coral' : 'lime'}">${money(v)}</span></div>`).join('') || '<div class="dim">No money moved this season.</div>'}</div>
     <div class="panel"><h2><span>Fans</span>${sparkline(w.fanHistory.slice(-30), 100, 26, '#F2C14E')}</h2><div class="dim" style="font-size:12px">Fans grow with wins, stage, trophies and streamers. Merch pays per fan.</div></div>
     <div class="panel"><h2><span>Sponsors</span></h2>${w.sponsors.filter((s) => !s.failed).map((s) => `<div class="kv"><span>${esc(s.name)}<div class="dim" style="font-size:12px">${esc(s.target.label)} by week ${s.target.byWeek % 56 + 1}${s.met ? ' · met' : ''}</div></span><span class="n">${money(s.perWeek)}/wk</span></div>`).join('') || '<div class="dim">None yet. Offers come with fans and results.</div>'}</div>
     <div class="panel"><h2><span>Staff</span><button class="btn small ghost" data-act="open" data-arg="staffMarket">Hire</button></h2>${w.staff.map((s) => `<div class="kv"><span class="row">${mono(s.name, s.color)}<span>${esc(s.name)}<div class="dim" style="font-size:12px">${esc(s.role)}${s.formerPlayer ? ' · your old self' : ''}</div></span></span><span class="n">${s.skill}</span></div>`).join('') || '<div class="dim">No coach, analyst or psychologist.</div>'}</div>
-    <div class="panel"><h2><span>Facilities</span></h2>${(['bootcamp', 'gaming', 'analysis'] as const).map((k) => { const lvl = w.facilities[k]; const next = FACILITY_BUILD[k][lvl + 1]; return `<div class="kv"><span>${esc({ bootcamp: 'Boot camp house', gaming: 'Gaming house', analysis: 'Analysis room' }[k])}<div class="dim" style="font-size:12px">level ${lvl}/3</div></span>${next ? `<button class="btn small" data-act="build" data-arg="${k}">${money(next)}</button>` : '<span class="pill">max</span>'}</div>`; }).join('')}</div>
+    <div class="panel"><h2><span>Facilities</span></h2>${(['bootcamp', 'gaming', 'analysis'] as const).map((k) => { const lvl = w.facilities[k]; const next = FACILITY_BUILD[k][lvl + 1]; return `<div class="kv"><span>${esc({ bootcamp: 'Boot camp house', gaming: 'Gaming house', analysis: 'Analysis room' }[k])}<div class="dim" style="font-size:12px">level ${lvl}/3</div></span>${k === 'bootcamp' && !unlocked(w, 'bootcamp') ? '<span class="pill">Contender</span>' : next ? `<button class="btn small" data-act="build" data-arg="${k}">${money(next)}</button>` : '<span class="pill">max</span>'}</div>`; }).join('')}</div>
     <div class="panel"><h2><span>Skins</span><span class="dim">${(skinPct * 100).toFixed(1)}% / ${(SKIN_CAP * 100).toFixed(0)}% cap</span></h2><div class="bar"><i style="width:${(skinPct / SKIN_CAP) * 100}%"></i></div><div class="mt">${w.skins.slice(-12).map((s) => `<button class="chip ${s.equipped ? 'good' : ''} ${s.rarity === 'mythic' ? 'gold' : ''}" data-act="equip" data-arg="${s.id}">${esc(s.name)}</button>`).join('') || '<span class="dim">Skins drop from wins and sponsors.</span>'}</div></div>` : ''}
     <div class="panel"><h2><span>Standing orders</span></h2>
       <div class="dim" style="font-size:12px;margin-bottom:6px">Matches played while the app is closed follow these.</div>
@@ -67,6 +70,6 @@ const staffView: Screen = {
     const market = staffMarket(w);
     return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>Hire staff</h1></div><div class="panel"><div class="list">${market.map((s, i) => `<div class="li">${mono(s.name, s.color)}<div class="main"><div class="t">${esc(s.name)}</div><div class="s">${esc(s.role)} · skill ${s.skill} · ${money(s.wage)}/wk</div></div><button class="btn small" data-act="hire" data-arg="${i}">Hire</button></div>`).join('')}</div></div>`;
   },
-  actions: { hire: (app, i) => { const s = staffMarket(app.w!)[Number(i)]; if (s && hireStaff(app.w!, s)) toast(`${s.name} starts Monday.`); app.pop(); } },
+  actions: { hire: (app, i) => { const s = staffMarket(app.w!)[Number(i)]; if (s && hireStaff(app.w!, s)) toast(`${s.name} starts Monday.`); else if (s?.role === 'analyst') toast('Analysts unlock in Advanced.'); app.pop(); } },
 };
 export const VIEWS: Record<string, Screen> = { staffMarket: staffView };

@@ -262,6 +262,22 @@ export const FEED: Record<string, string[]> = {
     'Scrimmed {opp}, {won} {score}. Both sides took notes.',
     '{opp} scrim, {won} {score}. It does not count, which is the point.',
   ],
+  trialStart: [
+    '{player} is in for a trial. Three sessions to show what the report missed.',
+    'Trial starts for {player}. The scout report is about to be tested.',
+  ],
+  trialSession: [
+    'Trial session {n} for {player}: rated {rating}. Learnt: {trait}.',
+    '{player}, trial session {n}, {rating}. What it showed: {trait}.',
+  ],
+  trialPoached: [
+    '{org} sign {player} in the middle of the trial. Should have been quicker.',
+    '{player} takes an offer from {org} before the trial ends.',
+  ],
+  milestone: [
+    'Milestone: {name}. {reward}.',
+    '{name}. Someone in the office notices: {reward}.',
+  ],
   styleShift: [
     '{org} have changed how they play. Old reviews are out of date.',
     '{org} look different lately. Someone rewrote the playbook.',

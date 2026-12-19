@@ -1,5 +1,6 @@
 // Scout: send scouts to regions, read uncertain reports, chase prospects before rivals do.
 import type { App, Screen } from '../app';
+import { startTrial, trialSession, endTrial, trialOf, TRIAL_SESSIONS } from '../../engine/trials';
 import { esc, icon, money, mono, dur, toast } from '../dom';
 import { REGIONS, REGION_BY_ID } from '../../engine/names';
 import { sendScout, scoutAgain, POT_TILES } from '../../engine/scouting';
@@ -45,7 +46,7 @@ const reportView: Screen = {
       <div class="panel"><h2><span>Traits</span></h2>${pr.shownTraits.map((t) => { const d = TRAIT_BY_ID[t]; return `<span class="chip ${d.good > 0 ? 'good' : d.good < 0 ? 'bad' : ''}">${esc(d.short)}</span>`; }).join('')}${Array.from({ length: pr.hiddenCount }, () => '<span class="chip hidden">hidden</span>').join('')}${!pr.shownTraits.length && !pr.hiddenCount ? '<span class="dim">None seen.</span>' : ''}</div>
       <div style="height:120px"></div>
       <div class="bottombar"><div class="inner"><div class="row between" style="font-size:12px;margin-bottom:8px"><span>Asks <b class="num">${money(pr.askWage)}</b>/wk</span><span class="${watcher.length ? 'coral' : 'dim'}">${watcher.length ? `${esc(watcher[0])} watching` : 'Nobody else watching'}</span></div>
-      <div class="btns"><button class="btn primary" data-act="trial" data-arg="${p.id}" ${pr.status !== 'open' || w.stage === 'solo' ? 'disabled' : ''}>Offer a trial</button><button class="btn" data-act="rescout" data-arg="${p.id}" ${pr.rescoutAt ? 'disabled' : ''}>${pr.rescoutAt ? `Back in ${dur(pr.rescoutAt - now)}` : `Scout again · ${Math.round(PACING.rescoutMs / 3600000)}h`}</button></div></div></div>`;
+      ${pr.status === 'trial' ? (() => { const t = trialOf(w, p.id); const n = t?.sessions ?? 0; return `<div class="dim" style="font-size:12px;margin-bottom:8px" data-testid="trial-state">Trial: ${n} of ${TRIAL_SESSIONS} sessions${t?.ratings.length ? ` · ratings ${t.ratings.map((r) => r.toFixed(2)).join(', ')}` : ''}</div><div class="btns"><button class="btn" data-act="trialSession" data-arg="${p.id}" ${n >= TRIAL_SESSIONS ? 'disabled' : ''}>Trial session</button><button class="btn primary" data-act="trialSign" data-arg="${p.id}">Sign</button><button class="btn" data-act="trialRelease" data-arg="${p.id}">Release</button></div>`; })() : `<div class="btns"><button class="btn primary" data-act="trial" data-arg="${p.id}" ${pr.status !== 'open' || w.stage === 'solo' ? 'disabled' : ''}>Offer a trial</button><button class="btn" data-act="rescout" data-arg="${p.id}" ${pr.rescoutAt ? 'disabled' : ''}>${pr.rescoutAt ? `Back in ${dur(pr.rescoutAt - now)}` : `Scout again · ${Math.round(PACING.rescoutMs / 3600000)}h`}</button></div>`}</div></div>`;
   },
   actions: {
     rescout: (app, id) => { if (scoutAgain(app.w!, id, app.now())) toast('Scout goes back for another look.'); app.render(); },
@@ -53,10 +54,20 @@ const reportView: Screen = {
       const w = app.w!; const pr = w.prospects.find((x) => x.playerId === id)!;
       const p = w.players[id];
       if (p.contract) { toast(`Signed with ${w.orgs[p.contract.orgId]?.name}. Make a bid from their page.`); return; }
-      const r = offerContract(w, id, pr.askWage);
-      toast(r.ok ? `${p.handle} joins after a good trial.` : r.reason ?? 'No deal.');
+      const r = startTrial(w, id, app.now());
+      toast(r.ok ? `${p.handle} starts a trial: ${TRIAL_SESSIONS} sessions, then sign or release.` : r.reason ?? 'No deal.');
+      void pr; void offerContract;
       app.render();
     },
+    trialSession: (app, id) => {
+      const r = trialSession(app.w!, id, app.now());
+      if (!r) { toast('No more sessions.'); return; }
+      toast(`Rated ${r.rating.toFixed(2)}.${r.revealed ? ` Showed: ${TRAIT_BY_ID[r.revealed]?.name ?? r.revealed}.` : ''}`);
+      app.save(true);
+      app.render();
+    },
+    trialSign: (app, id) => { const r = endTrial(app.w!, id, true); toast(r.ok ? `${app.w!.players[id].handle} signs.` : r.reason ?? 'No deal.'); app.render(); },
+    trialRelease: (app, id) => { endTrial(app.w!, id, false); toast('Released after the trial.'); app.render(); },
   },
 };
 

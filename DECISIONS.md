@@ -72,3 +72,60 @@ Decisions made without being able to ask. Newest at the bottom of each section.
   - Result at level 60, 2,000 rounds per map: Saltworks 50%, Kiln 53%, Longreach 52%, Bellhouse 49%, Quarry 55%.
   - At levels 45 and 75 every map is within 41–59%. Low-skill attack is a little weaker everywhere, because entries need aim.
   - `tests/map-sides.test.ts` checks 42–58% at level 60. The viewer invariant and variety tests still pass.
+
+### Part 1: style triangle
+
+- **A blend is played round by round.** Each round, each team draws its style for that round from its blend. A pure team always plays its style. An even blend plays each style a third of the time, which is why it sits near 50% against every pure style.
+- **Execution quality (q, 0–1) per style is roster fit times playbook familiarity.** q scales every style behaviour (how often it rushes, how tight the sync is, how likely the stall molly is held). With q near 0 a team plays like a round 1 team. Nothing adds a flat bonus.
+- **The loop comes from these sim mechanisms** (all in `round.ts`, tuning in `ST`):
+  - **Structure beats Tempo.**
+    - On defence, anchors keep a molly back. When a push is heard close to a door, they burn the path a few steps ahead of it.
+    - A Tempo team does not wait for the fire: it runs through and takes about 55 damage.
+    - Structure teams draft agents with mollies.
+    - Before executing, Structure clears the forward spots that Tempo defenders push to.
+  - **Tempo beats Reads.**
+    - Rushes land before a Reads defence rotates: Reads waits for more information, then moves fast.
+    - Tempo defenders vary their holding spots every round, so Reads cannot learn them.
+    - Tempo defenders hold forward angles longer, which catches slow defaults.
+  - **Reads beats Structure.**
+    - A Reads caller who hears a group waiting at a stage throws utility onto it. A scripted execute that is hit has to reset its timing.
+    - Reads counts the stall utility already burnt on each site and hits there.
+    - Teams remember the spots where they met enemies this map. A Reads team pre-aims a spot it has seen at least two or three times. This only works after the first 12–26 seconds: reading takes time. Structure takes the same best spot every round, so it gets read most.
+- **Two changes apply to every team, not only styled ones.**
+  - Running through fire now hurts. Before, only standing players took molly damage.
+  - A defender holding a forward angle gets the same hold bonus as one holding on site.
+  - Map sides were rechecked after both: every map is still 48–55% attack at level 60.
+- **Not tuned on one seed.** Results moved by about ±3 points between seeds at 500 maps. Tuning used four seeds of 800 maps per pairing (3,200 maps). The tests use 1,500 maps per prey pairing and 2,000 per mirror.
+- **Tendency profiles and records.**
+  - Each org has a playbook: blend, familiarity per style, a real tendency profile, and compact match records.
+  - The profile holds site preference per map, favourite execute site, pace, pistol site, save rate and the lurker. The full sim plays from it: site lean, the lurker's behaviour, and the bots' pace and eco discipline.
+  - Fast-model matches sample records from the same profile.
+  - A record is one map: attack rounds per style, A hits, pistol site, eco rounds, and average time to first contact. Each record is about 110 bytes.
+  - Each team keeps the maps of its last 10 matches, at most 24 records. Records live on the org, which `pruneWorld` never touches.
+  - **Budget: all playbooks together under 160 KB.** After 25 days they measured 142 KB, in a world of about 1 MB.
+- **Preparation reads records, never the profile.**
+  - The old "study" percentage is gone.
+  - What reaches the sim is the estimate from the records reviewed: site lean per map, pistol site and favourite execute site.
+  - A confident pistol read stacks that site on the defensive pistol round. A confident favourite-site read keeps a molly back for that site.
+  - Bots study the opponent's latest games in proportion to their analyst. Invite and above study about eight games.
+- **Review ranges are 90% bands** (z = 1.64, a little tighter with an analyst).
+  - Recent games weigh 0.82 per step back.
+  - A map counts as at most four independent observations, because rounds within a map are not independent.
+  - With this, the truth is inside the range more than 80% of the time after five games.
+- **Profiles drift** after a new season's patch, after two or more starters change, and, for bots, after three recent losses to the same style. That last case moves the blend toward the style that beats it.
+- **Familiarity.**
+  - +0.015 per map played, +0.03 per scrim map, +0.06 to +0.08 per practice slot.
+  - Fades by 0.003 a week.
+  - Changing the blend costs familiarity on all three styles, in proportion to how far it moved.
+  - A half-time adjustment runs the new calls at 85% execution.
+- **Adaptation between maps.** Invite, Challengers and circuit bots move a third of their blend toward the counter of what they just faced, at 90% execution.
+- **Prep slots.** Two per match day: practise, review (2–4 maps by analyst level), scrim or rest. Scrims are gated by reputation gap and relationship; the rival always refuses. "Hide our playbook" records generic calls for the opponent and keeps only a third of the familiarity gain.
+- **Practice-vs-stage traits.** Scrim star: +7 aim in scrims, −6 on stage. Match-day player: the reverse.
+- **Fast model.**
+  - Style matchup and preparation are fitted terms in `quickfit.json`.
+  - The matchup term is `Σ a_x b_y √(q_x q_y) · (±1)`.
+  - Weights by skill band: style 0.15–0.48, preparation about 0.04.
+  - At equal skill the fast model predicts 63.8% for every prey pairing, against 61.5–65.5% in the full sim.
+- **Balance policies are style-aware.**
+  - Each policy runs the book that suits how it recruits: aim plays Tempo, deep plays Structure, balanced plays Reads, and stars picks the style its roster fits best and counters a clear read of the opponent.
+  - All policies review the next opponent and spend the remaining prep slots practising, or resting when tired.

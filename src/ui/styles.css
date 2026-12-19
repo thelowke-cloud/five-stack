@@ -143,7 +143,13 @@ button { font: inherit; color: inherit; }
 input.text, select.text { width: 100%; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); padding: 0 12px; font: inherit; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; } .seg button { flex: 1; min-height: 40px; background: var(--panel2); border: 0; cursor: pointer; color: var(--dim); }
 .seg button.on { background: var(--lime); color: #11150A; font-weight: 600; }
-.toast { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; z-index: 90; font-size: 13px; animation: up 0.2s; max-width: 90%; }
+/* toast strip: while it shows, every layer starts below it (nothing is covered) */
+:root { --toast-h: 0px; }
+html.toasting { --toast-h: 44px; }
+.toast { position: fixed; top: 0; left: 0; right: 0; height: 44px; display: none; align-items: center; justify-content: center; padding: 0 14px; background: var(--panel2); border-bottom: 1px solid var(--line); z-index: 95; font-size: 13px; text-align: center; overflow: hidden; }
+.toast.on { display: flex; }
+#app { padding-top: var(--toast-h); }
+.overlay, .sheet, .moment { top: var(--toast-h) !important; }
 .kv { display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; } .kv:first-child { border-top: 0; } .kv .n { font-family: var(--num); }
 .pill { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
 .pill.rare { color: var(--gold); border-color: var(--gold); }
@@ -187,3 +193,27 @@ input.text, select.text { width: 100%; min-height: 44px; border-radius: 12px; bo
 .why { margin-top: 6px; font-size: 13px; color: var(--text); }
 .hud .sty { color: var(--gold); font-size: 11px; }
 .how { margin: 6px 0; font-size: 13px; color: var(--dim); } .how b { color: var(--text); font-weight: 600; }
+
+/* round 2: the climb */
+.track .steps { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin: 4px 0 10px; }
+.track .step { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10px; color: var(--faint); }
+.track .step i { width: 100%; height: 6px; border-radius: 3px; background: #232833; }
+.track .step.done i { background: rgba(200,242,80,0.45); }
+.track .step.cur i { background: var(--lime); }
+.track .step.cur span { color: var(--lime); font-weight: 600; }
+.track .need { font-size: 14px; }
+.unlock { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: var(--dim); }
+.unlock b { color: var(--gold); font-weight: 600; }
+.mstats { display: flex; gap: 28px; justify-content: center; margin-top: 18px; }
+.mstat { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; }
+.mstat b { font: 600 26px var(--num); color: var(--lime); }
+.mrivals { margin-top: 18px; text-align: center; font-size: 13px; }
+.mrivals div { margin-top: 4px; font-weight: 600; }
+.munlock { margin-top: 14px; font-size: 13px; color: var(--gold); }
+.shelf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.shelf .cup { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; font-size: 11px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 10px; }
+.shelf .cup .ic { stroke: var(--gold); fill: none; width: 26px; height: 26px; }
+.timeline .ev { display: grid; grid-template-columns: 64px 1fr; gap: 8px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.timeline .ev:last-child { border-bottom: 0; }
+.timeline .ev.promotion span:last-child { color: var(--lime); }
+.timeline .ev.trophy span:last-child { color: var(--gold); }
