@@ -19,6 +19,7 @@ import { playOf } from '../../engine/playbook';
 import { blendName, mainStyle } from '../../engine/style';
 import { sortTable } from '../../engine/comps';
 import { settings, setSetting, feedback } from '../feel';
+import { histOf, formerIn, FORMER_FORM } from '../../engine/history';
 import type { StatKey } from '../../engine/types';
 
 // ---------------------------------------------------------------- shared chrome
@@ -212,6 +213,13 @@ const tryoutsView: Screen = {
 };
 
 // ---------------------------------------------------------------- team pages
+/** Head-to-head, and former players who want to prove you wrong. */
+function rivalsLine(app: App, oppId: string): string {
+  const w = app.w!; const h = histOf(w);
+  const t = h.h2h[oppId]; const fm = formerIn(w, oppId).map((id) => w.players[id]?.handle).filter(Boolean);
+  if (!t && !fm.length) return '';
+  return `<div class="rivals" data-testid="h2h">${t ? `<span>Head to head <b class="num">${t[0]}-${t[1]}</b></span>` : ''}${fm.length ? `<span>${fm.map((n) => `<span class="pill former">former player</span> ${esc(n!)}`).join(' ')} <span class="dim">wants to prove you wrong: form +${FORMER_FORM}</span></span>` : ''}</div>`;
+}
 const nextView: Screen = {
   render(app) {
     const w = app.w!; const o = userOrg(w)!; const now = app.now();
@@ -223,6 +231,7 @@ const nextView: Screen = {
       next = `<div class="panel next" data-testid="next-match"><h2><span>${esc(c?.name ?? '')} · ${esc(m.label)}</span><span class="dim">bo${m.bo}${m.map ? ` · ${esc(cap(m.map))}` : ''}</span></h2>
         <div class="vs"><div class="team">${mono(o.name, '#C8F250')}<span>${esc(o.tag)}</span></div><div class="countdown">${ready ? (m.key ? 'Ready' : 'Live') : dur(m.at - now)}</div><div class="team">${esc(opp?.tag ?? '?')}${opp ? mono(opp.name, opp.color) : ''}</div></div>
         <div><div class="row between dim" style="font-size:12px;margin-bottom:4px"><span>Win chance ${Math.round(pc * 100)}%</span><span>${esc(opp?.name ?? '')}${opp?.isRival ? ' · rival' : ''}</span></div><div class="wcbar"><i style="width:${pc * 100}%"></i><i style="width:${(1 - pc) * 100}%"></i></div></div>
+        ${rivalsLine(app, oppId)}
         ${ready && m.key ? `<div class="btns"><button class="btn primary" data-act="watchMatch" data-arg="${m.id}">${icon('play', 'ic s')}Watch live</button><button class="btn" data-act="instantMatch" data-arg="${m.id}">Result only</button></div>` :
           `<div class="btns"><button class="btn" data-act="open" data-arg="squad">Set lineup</button><button class="btn" data-act="open" data-arg="opp|${oppId}">Their file</button></div>`}
         ${m.key && !ready ? `<div class="dim" style="font-size:12px">${icon('clock', 'ic s')} Playoff match: it waits up to 12 h for you to watch.</div>` : ''}</div>`;

@@ -20,7 +20,7 @@ import { feedback } from '../feel';
 import { trackPanel, idlePanel, climbActions } from './climb';
 
 /** Feed items worth a player's attention (what News counts as unread). */
-export function relevantFeed(w: World) { return w.feed.filter((f) => f.important || ['rankedWin', 'rankedLoss', 'trainDone', 'contactAdded', 'scoutFound', 'rivalWin', 'rivalLoss', 'rivalSigns', 'rivalWatching', 'pugPlayed', 'patch', 'transfer'].includes(f.key)); }
+export function relevantFeed(w: World) { return w.feed.filter((f) => f.important || ['rankedWin', 'rankedLoss', 'trainDone', 'contactAdded', 'scoutFound', 'rivalWin', 'rivalLoss', 'rivalSigns', 'rivalWatching', 'pugPlayed', 'patch', 'transfer', 'recordBroken', 'recordSet', 'awards', 'formerWin', 'formerLoss'].includes(f.key)); }
 
 export function feedHtml(app: App, n = 3): string {
   const w = app.w!;

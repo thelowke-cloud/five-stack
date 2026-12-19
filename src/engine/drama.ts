@@ -1,5 +1,6 @@
 // Drama cards: one sentence, two or three buttons, every button shows its effects as chips.
 // Every card is raised by a trigger in the sim (see events/ for the catalogue).
+import { markFormer } from './history';
 import { Rng, clamp } from './rng';
 import type { World, DramaCard, CardChoice, Sponsor } from './world';
 import type { Player } from './types';
@@ -60,7 +61,7 @@ function runAction(w: World, card: DramaCard, ch: CardChoice) {
     case 'resign': { const [id, wage] = arg.split(':'); const p = w.players[id]; if (p?.contract) { p.contract.wage = +wage; p.contract.untilWeek = w.week + 80; p.contract.buyout = +wage * 16; } break; }
     case 'sell': {
       const [id, buyerId] = arg.split(':'); const p = w.players[id]; const buyer = w.orgs[buyerId];
-      if (org && p && buyer) { releasePlayer(w, org, p); signPlayer(w, buyer, p, wageAsk(p, w.week)); }
+      if (org && p && buyer) { releasePlayer(w, org, p); signPlayer(w, buyer, p, wageAsk(p, w.week)); if (org.isUser) markFormer(w, p.id); }
       break;
     }
     case 'raise': break; // wage chip already applied

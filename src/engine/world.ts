@@ -117,6 +117,7 @@ export interface World {
   idSeq: number;
   flags: Record<string, number>;
   track?: import('./unlocks').TrackState;   // the continuous unlock track
+  hist?: import('./history').History;       // rankings, your maps, awards, records, pins (history.ts)
   fanHistory: number[];
   moneyHistory: number[];
   retiredAt?: number;

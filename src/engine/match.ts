@@ -45,6 +45,7 @@ export interface MatchSide {
   /** What this side's preparation says about the opponent (from reviewed records, never the truth). */
   read?: { siteA: Record<string, number>; pistolA: number; pistolConf: number; fav: Record<string, 'A' | 'B'>; conf: number };
   fav?: Record<string, 'A' | 'B'>;   // own favourite execute site per map (tendency profile)
+  formBonus?: Record<string, number>; // per player today's-form bonus (a former player against their old team)
   /** Your own player's match plan, and what you bring into this match (focus, warm-up, tilt). */
   plan?: { playerId: string; plan: MatchPlan; focus: number; warmup: number; tiltStart: boolean };
 }
@@ -327,6 +328,8 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     const spread = 1.2 + (100 - cons) / 11;
     matchForm.set(p.id, rng.gauss(-spread * 0.35, spread));
   }
+  // former players facing the team that let them go play a little above themselves (shown before the match)
+  for (const sd of [A, B]) for (const [id, v] of Object.entries(sd.formBonus ?? {})) matchForm.set(id, (matchForm.get(id) ?? 0) + v);
   // playbook memory: own habits plus what prep says about the opponent
   const mem: [TeamMemory, TeamMemory] = [newMemory(), newMemory()];
   for (const ti of [0, 1] as const) {

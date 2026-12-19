@@ -29,6 +29,8 @@ import { settings } from '../feel';
 import { isOpen } from '../../engine/unlocks';
 import { planRows, setPlanField } from './plan';
 import { unlockStrip } from './menu';
+import { pinButton } from './history';
+import { histOf } from '../../engine/history';
 import { STAT_LABEL } from '../../engine/types';
 import type { MatchGrowth } from '../../engine/world';
 
@@ -72,6 +74,14 @@ function start(app: App, arg: string) {
   const w = app.w!;
   const [kind, id, mi, ri] = arg.split(':');
   const facts = { firstKills: {}, pistolLosses: {}, streak: [0, 0] as [number, number] };
+  if (kind === 'pin') {
+    // a pinned round from the archive: it carries its own log
+    const pin = histOf(w).pins.find((p) => p.id === arg.slice(4));
+    if (!pin) return;
+    const res = { winner: 0, maps: [{ map: pin.map, pickedBy: null, score: pin.round.score, winner: pin.round.winner, rounds: [pin.round], lines: [], keyRounds: [], comps: [[], []], firstAtk: pin.round.atkTeam }], mapScore: [0, 0], veto: [], mvp: '', lines: [] } as unknown as MatchResult;
+    L = { mode: 'round', detailId: arg, res, mapIdx: 0, roundIdx: 0, player: null, speed: 1, calls: new Map(), caps: [], facts, pace: 0, timeoutsLeft: 0, oppTag: pin.vs === 'Ranked' ? 'ENEMY' : w.orgs[Object.keys(w.orgs).find((id) => w.orgs[id].name === pin.vs) ?? '']?.tag ?? 'THEM', myTag: 'YOU', myName: '', oppName: pin.vs, ending: 0, only: 0, clutchUsed: [], clutchDone: new Set() };
+    return;
+  }
   if (kind === 'ranked' && !pendingRanked) return;
   if (kind === 'ranked' && pendingRanked) {
     const { prep, res } = pendingRanked; pendingRanked = null;
@@ -141,7 +151,7 @@ function formWordLive(k: number, d: number): string {
 }
 
 export function render(app: App, arg?: string): string {
-  if (!L || (arg && !arg.startsWith(L.ranked ? 'ranked:' : L.mode === 'live' ? `match:${L.matchId}` : `${L.mode === 'round' ? 'round' : 'detail'}:${L.detailId}`))) start(app, arg!);
+  if (!L || (arg && !arg.startsWith(L.ranked ? 'ranked:' : L.mode === 'live' ? `match:${L.matchId}` : L.detailId?.startsWith('pin:') ? L.detailId : `${L.mode === 'round' ? 'round' : 'detail'}:${L.detailId}`))) start(app, arg!);
   if (!L) return `${'<div class="ohead"><button class="back" data-act="back">'}${icon('back')}</button><h1>Match</h1></div>`;
   const r = curRound();
   const mp = L!.res.maps[L!.mapIdx];
@@ -443,7 +453,7 @@ const resultView: Screen = {
       ${d.growth ? growthHtml(app, id!, d.growth) : ''}
       ${payHtml(w, (d as typeof d & { pay?: MatchPay }).pay, (d as typeof d & { lessons?: Lesson[] }).lessons)}
       <div class="panel"><h2><span>Ratings</span></h2>${lines.map((l: PlayerLine) => `<div class="rating"><span>${esc(w.players[l.id]?.handle ?? '?')}</span><div class="bar"><i class="${l.rating < 1 ? 'coral' : ''}" style="width:${(l.rating / maxR) * 100}%"></i></div><span class="num" style="text-align:right"><span data-count="rating:${id}:${l.id}" data-from="0" data-v="${l.rating.toFixed(2)}" data-fmt="r2">${l.rating.toFixed(2)}</span></span></div>`).join('')}</div>
-      ${keys.length ? `<div class="panel"><h2><span>Key rounds</span></h2><div class="btns">${keys.map((k) => `<button class="btn small" data-act="open" data-arg="live|round:${id}:${k.mi}:${k.ri}">${icon('play', 'ic s')}R${k.r.n}</button>`).join('')}</div></div>` : ''}
+      ${keys.length ? `<div class="panel"><h2><span>Key rounds</span></h2><div class="btns">${keys.map((k) => `<span class="keyround"><button class="btn small" data-act="open" data-arg="live|round:${id}:${k.mi}:${k.ri}">${icon('play', 'ic s')}R${k.r.n}</button>${pinButton(app, id!, k.mi, k.ri)}</span>`).join('')}</div></div>` : ''}
       <button class="btn primary wide" data-act="back">Done</button>`;
   },
 };

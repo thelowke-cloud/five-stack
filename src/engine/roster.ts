@@ -1,5 +1,6 @@
 // User roster operations: offers, releases, lineup, shot-caller, buying players from other orgs.
 import { clamp } from './rng';
+import { markFormer } from './history';
 import type { World } from './world';
 import type { Player } from './types';
 import { wageAsk, overall, ageOf } from './player';
@@ -44,6 +45,7 @@ export function releaseFromUser(w: World, playerId: string): boolean {
   const o = w.userOrgId ? w.orgs[w.userOrgId] : null;
   const p = w.players[playerId];
   if (!o || !p || p.isUser || !o.roster.includes(p.id)) return false;
+  markFormer(w, p.id);
   // pay out a quarter of what is left on the deal
   const left = p.contract ? Math.max(0, p.contract.untilWeek - w.week) * p.contract.wage * 0.25 : 0;
   o.money -= Math.round(left);

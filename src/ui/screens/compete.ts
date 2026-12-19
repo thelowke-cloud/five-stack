@@ -1,4 +1,5 @@
 // Compete: your competitions, tables, brackets drawn as brackets, the whole ladder, the trophy shelf.
+import { historyLinks } from './history';
 import type { App, Screen } from '../app';
 import { esc, icon, dur, mono } from '../dom';
 import { userOrg, tierLabel, LADDER, involvesUser } from '../../engine/game';
@@ -23,7 +24,9 @@ function bracketHtml(w: World, c: Competition): string {
   if (!c.rounds?.length) return '<div class="dim">Draw pending.</div>';
   const lanes = ['Upper', 'Middle', 'Lower'];
   return `<div class="bracket">${c.rounds.map((ids, r) => {
-    const ms = ids.map((id) => w.matches[id]);
+    // old brackets can point at matches the save budget has pruned (only results the user played are kept)
+    const ms = ids.map((id) => w.matches[id]).filter(Boolean);
+    if (!ms.length) return '';
     const lastRound = r === c.rounds!.length - 1 && c.done;
     return `<div class="col"><h3>${esc(ms[0]?.label === 'Grand final' ? 'Final' : `Round ${r + 1}`)}</h3>${ms.map((m) => {
       const side = (id: string | null, k: 0 | 1) => {
@@ -46,6 +49,7 @@ export function render(app: App): string {
   <div class="screen">
     ${upcoming.length ? `<div class="panel"><h2><span>Schedule</span></h2><div class="list">${upcoming.map((m) => { const opp = w.orgs[m.a === o!.id ? m.b! : m.a!]; return `<div class="li" data-act="open" data-arg="comp|${m.compId}">${mono(opp.name, opp.color)}<div class="main"><div class="t">${esc(opp.name)}${opp.isRival ? ' <span class="pill">rival</span>' : ''}</div><div class="s">${esc(w.comps[m.compId]?.name ?? '')} · ${esc(m.label)} · bo${m.bo}</div></div><span class="num dim">${m.at <= now ? 'now' : dur(m.at - now)}</span></div>`; }).join('')}</div></div>` : ''}
     ${mine.map((c) => `<div class="panel" data-act="open" data-arg="comp|${c.id}" style="cursor:pointer"><h2><span>${esc(c.name)}</span><span class="pill">${c.done ? 'done' : c.format === 'league' ? 'league' : 'bracket'}</span></h2>${c.format === 'league' && c.table ? tableHtml(w, c, `tbl:${c.id}`) : bracketHtml(w, c)}</div>`).join('')}
+    ${o ? historyLinks(app) : ''}
     <div class="panel"><h2><span>The ladder</span></h2>${[...LADDER, 'challengers', 'circuit'].map((t) => { const teams = Object.values(w.orgs).filter((x) => x.tier === t); return `<div class="kv"><span>${esc(tierLabel(t))}</span><span class="dim" style="font-size:12px;text-align:right">${teams.slice(0, 8).map((x) => `<span class="${x.isUser ? 'lime' : x.isRival ? '' : ''}" style="${x.isRival ? 'color:#E6A1FF' : ''}">${esc(x.tag)}</span>`).join(' ')}</span></div>`; }).join('')}</div>
     <div class="panel"><h2><span>Trophy shelf</span><span class="dim">${shelf.length}</span></h2><div class="shelf">${shelf.slice(-8).map((t) => `<div class="tro">${trophySvg()}<span>${esc(t.name)}</span><span class="faint">S${t.season}</span></div>`).join('')}${Array.from({ length: Math.max(0, 4 - shelf.length) }, () => '<div class="tro empty">empty</div>').join('')}</div></div>
   </div>`;

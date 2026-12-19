@@ -273,3 +273,22 @@ Decisions made without being able to ask. Newest at the bottom of each section.
 - **The fast model gets a calibration factor.** Fitted on random rosters, its weights overstated a controlled gap
   by about 1.45 times. The 0.68 factor is measured, written into `quickfit.json` and rechecked by
   `scripts/fast-vs-full.ts`. The map noise (0.5) replaces the old 0.18 "form" term.
+
+### Part 3: world and records
+- **Rankings are an Elo rating**, updated by every played match in the world (more for big stages, bo3s and
+  upsets). The places from last week are kept for the arrows. A rating needs nothing but results, so it costs
+  almost no save space and every team has one.
+- **The stats hub reads compact rows**, not stored matches: each of your maps leaves a 60-byte row (map, won, the
+  opponent's main style, pistols, pistol conversions, eco and force rounds) and heatmap bins (a 12 x 12 grid per
+  map of where your team kills and dies, taken from the round logs). So it survives the pruning of old matches.
+- **The radar** shows your five's average stats now, 4 and 12 weeks ago (a snapshot each week).
+- **Awards** at each season's end: team of the season (most wins), player and rookie of the season (form over the
+  last matches), world number one. Bot players and teams win them too.
+- **Records**: longest win streak, most wins in a season, highest world rating, your best match rating. A bot that
+  beats one of your records takes it, and the feed says so.
+- **Pins** copy the round out of the stored match, so the save budget never removes a pin.
+- **Rivals, light**: head to head on the next-match page, a "former player" tag for anyone you released or sold,
+  and +1.5 today's form for them against you (shown on the same line). The feed notes when they beat you.
+- **Retention**: stored matches were 5.4 MB after 8 days, almost all round logs. Now the last 5 keep every log,
+  the next 10 one key round a map, older ones the result screen's data only. A pre-existing bug surfaced: brackets
+  of finished competitions pointed at pruned matches and broke the Compete page; the bracket now skips them.

@@ -16,6 +16,7 @@ import * as Overlays from './screens/overlays';
 import * as Tactics from './screens/tactics';
 import * as Menu from './screens/menu';
 import * as PlanS from './screens/plan';
+import * as HistS from './screens/history';
 import { animateCountups } from './screens/climb';
 import { installPress, afterRender, captureRows, feedback, applySettings, initNative, isNative } from './feel';
 
@@ -62,7 +63,7 @@ export class App {
     this.views.scout = asPage('Scout', Scout);
     this.views.compete = asPage('Compete', Compete);
     this.views.org = asPage('Org', OrgS);
-    Object.assign(this.views, Squad.VIEWS, Scout.VIEWS, Compete.VIEWS, OrgS.VIEWS, Live.VIEWS, Home.VIEWS, Tactics.VIEWS, Menu.VIEWS, PlanS.VIEWS);
+    Object.assign(this.views, Squad.VIEWS, Scout.VIEWS, Compete.VIEWS, OrgS.VIEWS, Live.VIEWS, Home.VIEWS, Tactics.VIEWS, Menu.VIEWS, PlanS.VIEWS, HistS.VIEWS);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !this.titleMode) this.onOpen(); else this.flushSave(); });
     applySettings();
   }
@@ -293,7 +294,7 @@ export class App {
     // let the busy state paint before the work
     await nextPaint();
     const top = this.stack[this.stack.length - 1];
-    const handlers = [Overlays.actions, top ? this.views[top.kind]?.actions : undefined, Menu.actions, Home.actions, Squad.actions, Scout.actions, OrgS.actions, ...Object.values(this.views).map((v) => v.actions)];
+    const handlers = [Overlays.actions, top ? this.views[top.kind]?.actions : undefined, HistS.actions, Menu.actions, Home.actions, Squad.actions, Scout.actions, OrgS.actions, ...Object.values(this.views).map((v) => v.actions)];
     try {
       for (const h of handlers) if (h && h[act]) { await h[act](this, arg, el); this.save(); return; }
       console.warn('no handler for', act);

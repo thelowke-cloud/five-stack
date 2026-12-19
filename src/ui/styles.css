@@ -331,3 +331,23 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
 .swatch { width: 36px; height: 36px; border-radius: 10px; border: 2px solid transparent; cursor: pointer; touch-action: manipulation; }
 .swatch.on { border-color: var(--text); }
+/* round 3 part 3: rankings, stats hub, awards, records, replays, rivals */
+.rank-row .rk { width: 24px; text-align: right; color: var(--dim); }
+.rank-row.you { background: rgba(200,242,80,0.07); border-radius: 10px; }
+.mv { width: 34px; text-align: right; font: 600 11px var(--num); }
+.mv.up { color: var(--lime); } .mv.down { color: var(--coral); } .mv.same { color: var(--faint); } .mv.new { color: var(--gold); font-weight: 400; }
+.heat { width: 100%; height: auto; background: var(--panel2); border-radius: 10px; margin-top: 8px; }
+.heat .hm-node { fill: #3A4250; } .heat .hm-d { fill: var(--coral); } .heat .hm-k { fill: var(--lime); }
+.small-seg { display: inline-flex; border-radius: 10px; } .small-seg button { min-height: 28px; padding: 0 10px; font-size: 12px; }
+.radar { width: 100%; height: auto; }
+.radar .rd-ring { fill: none; stroke: var(--line); } .radar .rd-lab { fill: var(--dim); font: 10px var(--ui); }
+.radar .rd { fill-opacity: 0.12; stroke-width: 1.6; } .radar .rd.now { fill: var(--lime); stroke: var(--lime); } .radar .rd.mid { fill: var(--gold); stroke: var(--gold); } .radar .rd.old { fill: #6FB7FF; stroke: #6FB7FF; }
+.rd-key { display: flex; gap: 12px; font-size: 12px; color: var(--dim); flex-wrap: wrap; }
+.rd-k::before { content: ''; display: inline-block; width: 10px; height: 3px; margin-right: 5px; vertical-align: middle; }
+.rd-k.now::before { background: var(--lime); } .rd-k.mid::before { background: var(--gold); } .rd-k.old::before { background: #6FB7FF; }
+.award { padding: 8px 0; border-bottom: 1px solid var(--line); } .award:last-child { border-bottom: 0; }
+.award .aw-title { font: 600 12px var(--num); color: var(--gold); letter-spacing: .06em; text-transform: uppercase; }
+.award .aw-who { font-size: 15px; margin: 2px 0; } .award.you .aw-who { color: var(--lime); }
+.keyround { display: inline-flex; gap: 4px; }
+.rivals { display: flex; flex-direction: column; gap: 4px; font-size: 12px; margin-top: 8px; }
+.pill.former { color: var(--coral); border-color: rgba(255,122,102,0.4); }

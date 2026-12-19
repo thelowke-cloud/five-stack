@@ -25,6 +25,7 @@ import { matchupEdge, styleQ, teamFit } from './style';
 import { payForResult, lessonFromLoss, checkMilestones, peakTier, timeline, rivalsIn, UNLOCKS } from './ladder';
 import { trialsWeek } from './trials';
 import { addTrack, TRACK_POINTS, newTrack, isOpen } from './unlocks';
+import { onMatchPlayed, onUserDetail, weeklyHistory, formerIn, FORMER_FORM } from './history';
 
 export const LADDER: TierKey[] = ['open', 'intermediate', 'advanced', 'elite', 'contender', 'invite'];
 /** Divisions from this index up promote both finalists. Round 3: every division (a flatter skill curve made
@@ -791,6 +792,8 @@ export function userMatchArgs(w: World, m: MatchRec): { sa: MatchSide; sb: Match
   ensureFive(w, A); ensureFive(w, B);
   const sa = orgSide(w, A, B.id, m.id), sb = orgSide(w, B, A.id, m.id);
   const stage = clamp((c?.stage ?? 0) + (m.label === 'Grand final' ? 0.15 : m.key ? 0.05 : 0), 0, 1);
+  const fm = formerIn(w, oppId);
+  if (fm.length) sb.formBonus = Object.fromEntries(fm.map((id) => [id, FORMER_FORM]));
   // your own plan carries on in the team stage while you are in the five (focus is a solo-queue thing: team matches use fatigue)
   const meP = w.players[w.userPlayerId];
   if (w.solo.plan && meP && !meP.retired && isOpen(w, 'teamPlan') && sa.players.some((p) => p.id === meP.id)) sa.plan = { playerId: meP.id, plan: w.solo.plan, focus: 100, warmup: 0, tiltStart: false };
@@ -851,6 +854,8 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
   m.played = true;
   m.winner = winner === 0 ? m.a : m.b;
   if (user) addTrack(w, TRACK_POINTS.teamMatch + (m.winner === w.userOrgId ? TRACK_POINTS.teamWin : 0));
+  onMatchPlayed(w, m);
+  if (user && detail) onUserDetail(w, m.b === w.userOrgId ? detail : detail, m.a === w.userOrgId ? m.b! : m.a!);
   m.mapScores = maps;
   m.score = [maps.filter((s) => s[0] > s[1]).length, maps.filter((s) => s[1] > s[0]).length];
   const wo = w.orgs[m.winner!], lo = w.orgs[m.winner === m.a ? m.b : m.a];
@@ -940,7 +945,25 @@ function applyPlayerLines(w: World, d: MatchResult, orgs: Org[]) {
 // ------------------------------------------------------------------------------- weekly upkeep
 
 /** Keep the save small and the loop fast: forget old bot results and finished competitions. */
+/** Save budget (PACING.md): your last DETAIL_FULL stored matches keep every round log they have; the next
+ *  DETAIL_KEY keep one key round per map (so it still replays); older ones keep rounds, scores and lines only.
+ *  Pinned rounds are copied out first (history.ts), so pruning never takes a pin. */
+export const DETAIL_FULL = 5, DETAIL_KEY = 10;
+export function pruneDetails(w: World) {
+  const ds = Object.entries(w.details).sort((a, b) => b[1].at - a[1].at);
+  ds.slice(DETAIL_FULL).forEach(([, d], i) => {
+    for (const mp of d.maps) {
+      const keep = i < DETAIL_KEY ? mp.keyRounds[0] : -1;
+      mp.rounds.forEach((r, ri) => {
+        if (ri === keep) return;
+        // a round that no longer replays keeps what the result screen draws: who won it, the score, the buys
+        mp.rounds[ri] = { n: r.n, winner: r.winner, atkTeam: r.atkTeam, reason: r.reason, opening: r.opening, kills: [], planted: r.planted, buy: r.buy, clutch: null, timeout: r.timeout, score: r.score, calls: [] };
+      });
+    }
+  });
+}
 export function pruneWorld(w: World) {
+  pruneDetails(w);
   const userMs = Object.values(w.matches).filter((m) => m.played && involvesUser(w, m)).sort((a, b) => b.at - a.at);
   const keepUser = new Set(userMs.slice(0, 80).map((m) => m.id));
   for (const m of Object.values(w.matches)) {
@@ -970,6 +993,7 @@ export function pruneWorld(w: World) {
 
 function weekly(w: World, rng: Rng) {
   pruneWorld(w);
+  weeklyHistory(w);
   calendarWeek(w, rng);
   const userOrg = w.userOrgId ? w.orgs[w.userOrgId] : null;
   for (const p of Object.values(w.players)) {
