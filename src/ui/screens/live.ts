@@ -36,7 +36,7 @@ let L: LiveState | null = null;
 
 function capMem(w: World): LineMemory {
   const x = w as World & { capRecent?: string[]; __capMem?: LineMemory };
-  if (!x.__capMem) { x.capRecent ??= []; x.__capMem = { recent: x.capRecent, cap: 8000 }; Object.defineProperty(x, '__capMem', { enumerable: false, writable: true, value: x.__capMem }); }
+  if (!x.__capMem) { x.capRecent ??= []; x.__capMem = { recent: x.capRecent, cap: 20000 }; Object.defineProperty(x, '__capMem', { enumerable: false, writable: true, value: x.__capMem }); }
   return x.__capMem;
 }
 

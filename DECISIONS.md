@@ -19,3 +19,24 @@ Decisions made without being able to ask. Newest at the bottom of each section.
 - **Viewer time compression.** The viewer plays sim time through a piecewise-linear map: stretches with no contact, utility, plant or defuse run fast, everything within ~1 s of an action runs near real time. The map is scaled so each round takes 8 to 12 seconds at 1x.
 - **Easing.** Each continuous movement ("leg", a run of edges with no stop) uses a trapezoid speed profile (0.3 s accel/decel). Peak speed is at most 1.5x the leg's average speed; the invariant tests allow exactly that.
 - **Rank names.** The brief itself uses "Immortal 3", so the ranked ladder is Iron, Bronze, Silver, Gold, Platinum, Diamond, Ascendant, Immortal (1-3) and a top tier called **Apex** (not the real game's name for it).
+
+## Simulation balance
+- **Aim saturates.** Reaction time and accuracy follow an exponential in aim, so ten points of aim are worth a lot at the bottom (40 → 50) and little at the top (80 → 90). This is what makes raw aim decide low-tier rounds and other things decide top-tier ones. Measured by `scripts/ablate.ts`: +15 aim for a whole team wins ~75% of rounds at level 40, ~64% at 60, ~57% at 80.
+- **Utility quality is a sigmoid centred on utility 62.** Below ~50 smokes are thin and short, flashes barely blind, walls are half walls; above ~75 they all work. The middle of the ladder is where this is learnt.
+- **Utility pushes defenders off their angle.** A smoke or molly that lands on a holder makes them back off a node and lose their pre-aim; a flash turns them away. Attackers aim their utility at the spots defenders actually hold (teams know the common angles) and the entry waits for the flash, which is timed to pop as they step through.
+- **Game sense** sets turn time (how fast you get your crosshair onto someone off-angle), a small reaction edge (crosshair placement), defensive position choice, trap spotting and turning away from flashes.
+- **Comms** sets execute spacing (tradeability), flash timing, and how long a spotted or killing enemy stays revealed to teammates.
+- **The shot-caller** reads where the defence is light before the go, decides rotations and their speed, adapts site choice to what has worked, and makes the buy calls.
+- **Off nights cost more than good nights give.** A player's form for a match is drawn with a slight negative mean that grows with inconsistency, so an inconsistent player is worse on average across a long league.
+- **Fatigue and absences.** A bo3 every week builds fatigue faster than a week of rest removes it; fatigue costs aim, sense, consistency and comms and raises the chance a player is ill or burnt out and misses a match. Teams with a bench rotate tired starters.
+- **The market prices what wins.** Wages follow a market value that weights aim (2.6) and game sense (1.4) far above utility, comms, clutch and consistency (0.5 each), because that is what the sim rewards. Cheap-and-deep rosters exploit the underpriced stats.
+
+## Bot matches use a fitted fast model
+- Matches that do not involve the player are resolved by a fast model: a per-round logistic on the difference in team stats, with weights fitted per skill band (35, 45, …, 85) to the spatial sim by `scripts/fit-quick.ts` and stored in `src/engine/quickfit.json`. The same effective-stat adjustments (form, morale, fatigue, map practice) feed it. It is not a per-tier modifier: it is a regression of the real sim. The player's own matches always use the full spatial sim in the app.
+- The balance bot can also use the fast model for the player's matches (`quickSim` flag) to run thousands of careers; a smaller sample runs with the full spatial sim for comparison (see BALANCE.md).
+
+## Competitions
+- **Ladder sub-divisions compressed.** Six divisions (Open, Intermediate, Advanced, Elite, Contender, Invite) with one group of six each, no sub-divisions. Promotion only by winning the playoff; the bottom team of the division above swaps down. Open's bottom team drops to an unranked pool from which new teams (yours, the rival's) enter.
+- **Triple elimination** is implemented as "loss pools": each round pairs teams with the same number of losses, a team is out at three losses, and the event runs until one team is left. Drawn as columns with Upper / Middle / Lower lanes. Double elimination is the same with two lives.
+- **Held matches hold the world.** While a key match waits (up to 12 h) for the player to watch it, the calendar does not roll over. Simpler than letting the bracket run around a gap, and it never lasts more than 12 hours.
+- **Live calls re-simulate.** The round sim is deterministic per round seed, so a live call (timeout, pace, sub) is recorded for the next round and the whole match is re-simulated with the calls; every round already shown comes out identical.

@@ -155,7 +155,7 @@ export function marketValue(s: Stats): number {
 export function wageAsk(p: Player, week: number): number {
   const ov = marketValue(p.stats);
   const age = ageOf(p, week);
-  const base = Math.pow(Math.max(0, ov - 30), 2.1) * 0.55 + (p.potential - ov) * (age < 21 ? 8 : 2) + p.fame * 3;
+  const base = Math.pow(Math.max(0, ov - 30), 2.1) * PACING.wageScale + Math.max(0, p.potential - ov) * (age < 21 ? 2 : 0.5) + p.fame * 1.5;
   return Math.round(Math.max(20, base * traitNum(p.traits, 'wageMult')) / 10) * 10;
 }
 

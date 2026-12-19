@@ -6,7 +6,7 @@ import { PACING } from './pacing';
 import { overall, rankName, rankTier, IMMORTAL3_RR, levelForRR, wageAsk } from './player';
 import { playMatch, DEFAULT_ORDERS, type MatchSide, type MatchResult } from './match';
 import { MAP_IDS } from './maps/maps';
-import { feed, moment, nid, rngOf, saveRng, pickIgl, weekStart } from './game';
+import { feed, moment, nid, rngOf, saveRng, pickIgl, weekStart, quickWeights } from './game';
 import { traitNum } from './traits';
 import { makeOrgName } from './names';
 import type { Org } from './types';
@@ -49,7 +49,7 @@ export function playRanked(w: World, now: number): RankedOutcome | null {
   const A = soloSide('Your team', [me, ...mates]), B = soloSide('Enemy team', foes);
   const map = rng.pick(MAP_IDS);
   const id = nid(w, 'rk');
-  const res = playMatch(A, B, { bo: 1, stage: 0, lan: false, fixedMap: map, patch: w.patch, seed: `${w.seed}:${id}`, log: true, week: w.week });
+  const res = w.flags.quickSim ? quickRankedResult(w, [me, ...mates], foes, rng) : playMatch(A, B, { bo: 1, stage: 0, lan: false, fixedMap: map, patch: w.patch, seed: `${w.seed}:${id}`, log: true, week: w.week });
   const win = res.winner === 0;
   const line = res.lines.find((l) => l.id === me.id)!;
   // RR: win or lose, performance moves it, placements swing harder
@@ -77,7 +77,7 @@ export function playRanked(w: World, now: number): RankedOutcome | null {
   const rankDown = rankTier(me.rr) < rankTier(before);
   w.solo.history.push({ at: now, win, rrDelta: delta, rating: line.rating, k: line.k, d: line.d, a: line.a, map });
   if (w.solo.history.length > 60) w.solo.history.shift();
-  w.details[id] = { ...res, at: now, vs: 'ranked', compName: 'Ranked' };
+  if (!w.flags.quickSim) w.details[id] = { ...res, at: now, vs: 'ranked', compName: 'Ranked' };
   const keys = Object.keys(w.details); if (keys.length > 30) for (const k of keys.slice(0, keys.length - 30)) delete w.details[k];
   w.solo.lastMatchId = id;
   w.solo.playTimeSec += 95;
@@ -94,6 +94,23 @@ export function playRanked(w: World, now: number): RankedOutcome | null {
   }
   saveRng(w, rng);
   return { matchId: id, win, rrDelta: delta, rating: line.rating, rankBefore, rankAfter, rankUp, rankDown, contact, detail: res };
+}
+
+/** Balance-bot fast path: the fitted round model instead of the spatial sim. Same RR rules afterwards. */
+function quickRankedResult(w: World, mine: Player[], foes: Player[], rng: Rng): MatchResult {
+  const f = (ps: Player[]) => ['aim', 'sense', 'util', 'clutch', 'cons', 'comms'].map((k) => ps.reduce((s, p) => s + (p.stats as unknown as Record<string, number>)[k], 0) / ps.length);
+  const fa = [...f(mine), Math.max(...mine.map((p) => (p.stats.comms + p.stats.sense) / 2))], fb = [...f(foes), Math.max(...foes.map((p) => (p.stats.comms + p.stats.sense) / 2))];
+  const wt = quickWeights((fa[0] + fb[0]) / 2);
+  let z = rng.gauss(0, 0.2); for (let i = 0; i < wt.length; i++) z += wt[i] * (fa[i] - fb[i]);
+  const p = 1 / (1 + Math.exp(-z));
+  let a = 0, b = 0; while (a < 13 && b < 13) { if (rng.chance(p)) a++; else b++; }
+  const me = mine[0];
+  const lobby = [...mine, ...foes].reduce((s, x) => s + overall(x.stats), 0) / 10;
+  const rating = clamp(1 + rng.gauss(0, 0.25) + (overall(me.stats) - lobby) / 35 + (a > b ? 0.06 : -0.06), 0.3, 2.2);
+  const rounds = a + b;
+  const k = Math.round(rounds * 0.72 * rating), d = Math.round(rounds * 0.72 / Math.max(0.6, rating));
+  const line = { id: me.id, k, d, a: Math.round(rounds * 0.25), fk: 0, fd: 0, clutches: 0, plants: 0, rating, rounds, utilThrown: 0, utilUseful: 0, multi: 0, tiltPeak: 0, agent: '' };
+  return { winner: a > b ? 0 : 1, maps: [], mapScore: [a > b ? 1 : 0, a > b ? 0 : 1], veto: [], mvp: me.id, lines: [line, ...mine.slice(1).map((x) => ({ ...line, id: x.id, rating: clamp(1 + rng.gauss(0, 0.25), 0.3, 2), k: 0, d: 0 }))] };
 }
 
 export const DRILLS: Record<StatKey, { name: string; note: string }> = {

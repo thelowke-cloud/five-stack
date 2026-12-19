@@ -553,4 +553,22 @@ export const CAPTIONS: Record<string, string[]> = {
     '{score}. One round from losing.',
     'Match point against you. {score}.',
   ],
+  // fact lines: the fallback when every flavoured line has been used recently
+  'fact.start': [
+    'Round {n} on {map}. {score}, {mybuy} against {theirbuy}.',
+    '{score} going into round {n}. {mybuy} for us, {theirbuy} for {tag}.',
+    'Round {n}: {mybuy} versus {theirbuy}, {score} on the board.',
+    '{map}, round {n}. {tag} {theirbuy}, us {mybuy}. {score}.',
+    'Round {n} at {score}. Both teams on a {mybuy} and a {theirbuy}.',
+    '{score} on {map}. Round {n} is a {mybuy} for us.',
+  ],
+  'fact.end': [
+    'Round {n} to {winner}. {score}. {firstname} drew first blood.',
+    '{score} after round {n}. {kills} dead in that one.',
+    '{winner} take round {n} on {map}. {score}.',
+    'Round {n}: {kills} kills, {winner} win it, {score}.',
+    '{firstname} opened round {n}. {winner} closed it. {score}.',
+    '{score}. Round {n} done in {secs} seconds.',
+    'Round {n} lasts {secs} seconds and goes to {winner}. {score}.',
+  ],
 };

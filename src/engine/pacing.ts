@@ -17,10 +17,12 @@ export const PACING = {
   holdKeyMatchMs: 12 * HOUR,
   // ladder
   ladderGroupSize: 6,
-  ladderSplitWeeks: 7,         // 5 group matchdays + semi + final
+  ladderSplitWeeks: 4,         // 5 group matchdays over 3 weeks (two a week), then semi and final
+  ladderMatchdaysPerWeek: 2,
+  wageScale: 0.13,             // weekly wage = (market value - 30)^2.1 * wageScale
   // challengers
   challengersTeams: 8,
-  challengersSplitWeeks: 14,   // double round robin
+  challengersSplitWeeks: 7,    // single round robin of bo3s; the table also runs across the season
   // economy (per game week)
   baseFanGrowth: 0.004,
   // development
@@ -44,5 +46,5 @@ export const TIER_NAME: Record<TierKey, string> = {
 };
 /** Typical player level (stat mean) for each tier. Used to generate bot rosters. */
 export const TIER_LEVEL: Record<TierKey, number> = {
-  open: 38, intermediate: 45, advanced: 51, elite: 57, contender: 62, invite: 66, challengers: 71, circuit: 78,
+  open: 38, intermediate: 44, advanced: 49, elite: 53, contender: 56, invite: 59, challengers: 66, circuit: 78,
 };

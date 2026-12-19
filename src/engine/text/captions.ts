@@ -139,8 +139,12 @@ export function buildCaptions(r: RoundSummary, ctx: CaptionCtx, mem: LineMemory,
   keys.push(`end.${won ? 'win' : 'loss'}.${r.reason}`);
   const clutchName = r.clutch ? names[ids.indexOf(r.clutch.id)] ?? '' : '';
   const ok = say(endT, keys, { score: newScore, name: keys[0] === 'gag.pistolTilt' ? tilterName : clutchName || tilterName, n: r.clutch?.vs ?? (won ? st[0] : st[1]), tag: ctx.oppTag, site, count: ctx.facts.pistolLosses[ids.find((id) => (ctx.traits[id] ?? []).includes('pistol_tilt')) ?? ''] ?? 0 });
-  if (!ok) out.push({ t: endT, line: `Round ${r.n} on ${ctx.map.name} to ${won ? 'you' : ctx.oppTag}, ${newScore}.` });
-  if (!out.length || out[0].t > 0) out.unshift({ t: 0, line: `Round ${r.n} on ${ctx.map.name}, ${score}.` });
+  const buyWord = (b: string) => ({ pistol: 'pistol', eco: 'save', force: 'force', full: 'full buy', bonus: 'bonus' } as Record<string, string>)[b] ?? b;
+  const firstKill = kills[0];
+  const facts = { n: r.n, map: ctx.map.name, score, tag: ctx.oppTag, mybuy: buyWord(myBuy), theirbuy: buyWord(theirBuy), winner: won ? 'us' : ctx.oppTag, firstname: firstKill ? names[firstKill.p] ?? '?' : 'nobody', kills: kills.length, secs: Math.round(endT) };
+  const endFacts = { ...facts, score: newScore };
+  if (!ok && !say(endT, ['fact.end'], endFacts)) out.push({ t: endT, line: `Round ${r.n} on ${ctx.map.name}: ${newScore}, ${kills.length} kills, ${Math.round(endT)} s, first blood ${facts.firstname}.` });
+  if (!out.length || out[0].t > 0) { if (!say(0, ['fact.start'], facts)) out.unshift({ t: 0, line: `Round ${r.n} on ${ctx.map.name} at ${score} against ${ctx.oppTag}, ${facts.mybuy} vs ${facts.theirbuy}, ${Math.round(endT)} s.` }); else { const l = out.pop()!; out.unshift(l); } }
   return out;
 }
 

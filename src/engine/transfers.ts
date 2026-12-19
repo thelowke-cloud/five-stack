@@ -46,6 +46,13 @@ export function ensureRosters(w: World, rng: Rng) {
     if (rng.chance(0.012)) { const o2 = genPlayer(rng, { level: rng.range(45, 60), age: rng.range(17, 21), week: w.week, taken, archetype: 'oddgem' }); w.players[o2.id] = o2; }
     w.players[p.id] = p;
   }
+  // experienced players come back onto the market every week (released, returning, transferring in)
+  for (let i = 0; i < 2; i++) {
+    const p = genPlayer(rng, { level: rng.range(50, 74), age: rng.range(20, 26), week: w.week, taken });
+    p.peakRr = Math.max(p.peakRr, p.rr);
+    p.peakDiv = Math.max(p.peakDiv, Math.min(5, Math.floor((overall(p.stats) - 45) / 5)));
+    w.players[p.id] = p;
+  }
   w.takenHandles = [...taken];
   const fa = freeAgents(w);
   for (const o of Object.values(w.orgs)) {

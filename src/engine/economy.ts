@@ -67,9 +67,9 @@ export function econWeek(w: World, rng: Rng) {
       (w as unknown as { sponsorOffers: Record<string, Sponsor> }).sponsorOffers[sp.id] = sp;
     }
   }
-  if (o.money < -2000 && !w.failed && w.stage !== 'solo') {
+  if (o.money < -5000 && !w.failed && w.stage !== 'solo') {
     if (!w.flags.broke) { w.flags.broke = w.week; feed(w, 'broke', { money: o.money }, { important: true }); }
-    else if (w.week - w.flags.broke > 12) { w.failed = { at: w.now, reason: 'The org ran out of money.' }; moment(w, 'relegation', 'Out of money', 'The org folds.'); }
+    else if (w.week - w.flags.broke > 24) { w.failed = { at: w.now, reason: 'The org ran out of money.' }; moment(w, 'relegation', 'Out of money', 'The org folds.'); }
   } else if (o.money >= 0) delete w.flags.broke;
 }
 

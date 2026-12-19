@@ -10,7 +10,7 @@ Every line is caused by a real sim event. Players are referred to by handle; avo
 ## Captions (`src/engine/text/captionTemplates.ts`)
 One line under the live map, at most ~60 characters after filling. `us` = the user's team, `them` = the opponent.
 Templates are filled with `{slot}`; a template whose slot is missing is skipped. The picker never repeats an
-exact rendered line while it is in memory (8,000 lines), so many variants per key matter.
+exact rendered line while it is in memory (20,000 lines), so many variants per key matter.
 
 | key | when | slots |
 |---|---|---|
