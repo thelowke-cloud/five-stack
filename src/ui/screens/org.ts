@@ -1,0 +1,62 @@
+// Org: money, fans, sponsors, staff, facilities, skins, standing orders, saves.
+import type { App, Screen } from '../app';
+import { esc, icon, money, num, mono, sparkline, toast } from '../dom';
+import { userOrg, tierLabel } from '../../engine/game';
+import { staffMarket, hireStaff, buildFacility, skinTotal, SKIN_CAP } from '../../engine/career';
+import { FACILITY_BUILD } from '../../engine/economy';
+import { exportSave } from '../store';
+import type { StatKey } from '../../engine/types';
+import { STAT_LABEL, STAT_KEYS } from '../../engine/types';
+
+export function render(app: App): string {
+  const w = app.w!; const o = userOrg(w);
+  const orders = w.orders;
+  const ledger = w.ledgerSeason;
+  const entries = Object.entries(ledger).filter(([, v]) => v !== 0).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  const skinPct = skinTotal(w);
+  return `<div class="top"><div><h1>${esc(o?.name ?? 'Org')}</h1><div class="sub">${o ? `${esc(o.partner ? 'Partner org' : tierLabel(o.tier))} · rep ${Math.round(o.rep)}` : 'No org yet'}</div></div>${o ? `<div class="money"><div>${money(o.money)}</div><div class="fans">${num(o.fans)} fans</div></div>` : ''}</div>
+  <div class="screen">
+    ${o ? `<div class="panel"><h2><span>Money</span>${sparkline(w.moneyHistory.slice(-30), 100, 26, '#C8F250')}</h2>${entries.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span class="n ${v < 0 ? 'coral' : 'lime'}">${money(v)}</span></div>`).join('') || '<div class="dim">No money moved this season.</div>'}</div>
+    <div class="panel"><h2><span>Fans</span>${sparkline(w.fanHistory.slice(-30), 100, 26, '#F2C14E')}</h2><div class="dim" style="font-size:12px">Fans grow with wins, stage, trophies and streamers. Merch pays per fan.</div></div>
+    <div class="panel"><h2><span>Sponsors</span></h2>${w.sponsors.filter((s) => !s.failed).map((s) => `<div class="kv"><span>${esc(s.name)}<div class="dim" style="font-size:12px">${esc(s.target.label)} by week ${s.target.byWeek % 56 + 1}${s.met ? ' · met' : ''}</div></span><span class="n">${money(s.perWeek)}/wk</span></div>`).join('') || '<div class="dim">None yet. Offers come with fans and results.</div>'}</div>
+    <div class="panel"><h2><span>Staff</span><button class="btn small ghost" data-act="open" data-arg="staffMarket">Hire</button></h2>${w.staff.map((s) => `<div class="kv"><span class="row">${mono(s.name, s.color)}<span>${esc(s.name)}<div class="dim" style="font-size:12px">${esc(s.role)}${s.formerPlayer ? ' · your old self' : ''}</div></span></span><span class="n">${s.skill}</span></div>`).join('') || '<div class="dim">No coach, analyst or psychologist.</div>'}</div>
+    <div class="panel"><h2><span>Facilities</span></h2>${(['bootcamp', 'gaming', 'analysis'] as const).map((k) => { const lvl = w.facilities[k]; const next = FACILITY_BUILD[k][lvl + 1]; return `<div class="kv"><span>${esc({ bootcamp: 'Boot camp house', gaming: 'Gaming house', analysis: 'Analysis room' }[k])}<div class="dim" style="font-size:12px">level ${lvl}/3</div></span>${next ? `<button class="btn small" data-act="build" data-arg="${k}">${money(next)}</button>` : '<span class="pill">max</span>'}</div>`; }).join('')}</div>
+    <div class="panel"><h2><span>Skins</span><span class="dim">${(skinPct * 100).toFixed(1)}% / ${(SKIN_CAP * 100).toFixed(0)}% cap</span></h2><div class="bar"><i style="width:${(skinPct / SKIN_CAP) * 100}%"></i></div><div class="mt">${w.skins.slice(-12).map((s) => `<button class="chip ${s.equipped ? 'good' : ''} ${s.rarity === 'mythic' ? 'gold' : ''}" data-act="equip" data-arg="${s.id}">${esc(s.name)}</button>`).join('') || '<span class="dim">Skins drop from wins and sponsors.</span>'}</div></div>` : ''}
+    <div class="panel"><h2><span>Standing orders</span></h2>
+      <div class="dim" style="font-size:12px;margin-bottom:6px">Matches played while the app is closed follow these.</div>
+      <div class="kv"><span>Pace</span><span class="seg" style="width:180px">${[-1, 0, 1].map((p) => `<button class="${orders.pace === p ? 'on' : ''}" data-act="pace" data-arg="${p}">${['Slow', 'Normal', 'Fast'][p + 1]}</button>`).join('')}</span></div>
+      <div class="kv"><span>Auto timeouts</span><button class="btn small" data-act="autoTimeout">${orders.autoTimeout ? 'On' : 'Off'}</button></div>
+      <div class="kv"><span>Eco discipline</span><span class="seg" style="width:180px">${[0.3, 0.6, 0.9].map((p) => `<button class="${Math.abs(orders.ecoDiscipline - p) < 0.05 ? 'on' : ''}" data-act="eco" data-arg="${p}">${p < 0.5 ? 'Loose' : p < 0.8 ? 'Normal' : 'Strict'}</button>`).join('')}</span></div>
+      <div class="kv"><span>Third-party cups</span><button class="btn small" data-act="cups">${w.flags.skipCups === 1 ? 'Skip' : 'Enter'}</button></div>
+      <div class="kv"><span>Training focus</span><select class="text" style="width:160px;min-height:36px" data-change="focus"><option value="">Balanced</option>${STAT_KEYS.map((k) => `<option value="${k}" ${w.trainingFocus === k ? 'selected' : ''}>${STAT_LABEL[k]}</option>`).join('')}</select></div>
+    </div>
+    <div class="panel"><h2><span>Save</span></h2><div class="btns"><button class="btn" data-act="export">${icon('save', 'ic s')}Export</button><label class="btn" for="imp">Import<input id="imp" type="file" accept="application/json" style="display:none" data-change="importSave"></label></div><button class="btn ghost wide mt" data-act="resetGame">Start over</button></div>
+  </div>`;
+}
+
+export const actions: Screen['actions'] = {
+  pace: (app, v) => { app.w!.orders.pace = Number(v); app.render(); },
+  autoTimeout: (app) => { app.w!.orders.autoTimeout = !app.w!.orders.autoTimeout; app.render(); },
+  eco: (app, v) => { app.w!.orders.ecoDiscipline = Number(v); app.render(); },
+  cups: (app) => { if (app.w!.flags.skipCups === 1) delete app.w!.flags.skipCups; else app.w!.flags.skipCups = 1; app.render(); },
+  focus: (app, v) => { app.w!.trainingFocus = (v || null) as StatKey | null; app.render(); },
+  build: (app, k) => { if (buildFacility(app.w!, k as 'bootcamp')) toast('Built.'); else toast('Not enough money.'); app.render(); },
+  equip: (app, id) => {
+    const s = app.w!.skins.find((x) => x.id === id); if (!s) return;
+    s.equipped = !s.equipped;
+    if (s.equipped && app.w!.skins.filter((x) => x.equipped).length > 5) { s.equipped = false; toast('Five equipped at most.'); }
+    app.render();
+  },
+  export: (app) => { const b = exportSave(app.w!); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `five-stack-s${app.w!.season}w${app.w!.week}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); },
+  resetGame: async (app) => { if (confirm('Delete this save and start over?')) await app.reset(); },
+};
+
+const staffView: Screen = {
+  render(app) {
+    const w = app.w!;
+    const market = staffMarket(w);
+    return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>Hire staff</h1></div><div class="panel"><div class="list">${market.map((s, i) => `<div class="li">${mono(s.name, s.color)}<div class="main"><div class="t">${esc(s.name)}</div><div class="s">${esc(s.role)} · skill ${s.skill} · ${money(s.wage)}/wk</div></div><button class="btn small" data-act="hire" data-arg="${i}">Hire</button></div>`).join('')}</div></div>`;
+  },
+  actions: { hire: (app, i) => { const s = staffMarket(app.w!)[Number(i)]; if (s && hireStaff(app.w!, s)) toast(`${s.name} starts Monday.`); app.pop(); } },
+};
+export const VIEWS: Record<string, Screen> = { staffMarket: staffView };

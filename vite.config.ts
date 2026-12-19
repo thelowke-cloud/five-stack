@@ -1,8 +1,32 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { resolve } from 'node:path';
+import { readdirSync, statSync } from 'node:fs';
+
+/** Emit a cache-first service worker that precaches every built file, so the game runs fully offline. */
+function offlineSW(): Plugin {
+  return {
+    name: 'five-stack-sw',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      const walk = (dir: string, base = ''): string[] => readdirSync(dir).flatMap((f) => statSync(`${dir}/${f}`).isDirectory() ? walk(`${dir}/${f}`, `${base}${f}/`) : [`${base}${f}`]);
+      const files = ['./', ...Object.keys(bundle).filter((f) => f !== 'viewer.html'), ...walk(resolve(__dirname, 'public'))].map((f) => (f.startsWith('.') ? f : `./${f}`));
+      const version = Date.now().toString(36);
+      const src = `const CACHE = 'five-stack-${version}';
+const FILES = ${JSON.stringify(files)};
+self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('fetch', (e) => {
+  if (e.request.method !== 'GET') return;
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || caches.match('./').then((idx) => (e.request.mode === 'navigate' && idx) ? idx : fetch(e.request))));
+});`;
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: src });
+    },
+  };
+}
 
 export default defineConfig({
   base: './',
+  plugins: [offlineSW()],
   build: {
     target: 'es2020',
     rollupOptions: {

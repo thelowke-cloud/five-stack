@@ -1,0 +1,77 @@
+// Squad: roster and lineup, player pages, the free-agent market.
+import type { App, Screen } from '../app';
+import { esc, icon, money, mono, sparkline, toast } from '../dom';
+import { userOrg, userPlayer, tierLabel } from '../../engine/game';
+import { overall, ageOf, formWord, rankName, wageAsk } from '../../engine/player';
+import { setLineup, setIgl, offerContract, releaseFromUser, askingWage, bidForPlayer } from '../../engine/roster';
+import { statBars, traitChips, cap, playerRow } from '../helpers';
+import { AGENT_BY_ID } from '../../engine/agents';
+import type { Player } from '../../engine/types';
+
+export function render(app: App): string {
+  const w = app.w!;
+  const o = userOrg(w);
+  if (!o) {
+    const me = userPlayer(w);
+    return `<div class="top"><div><h1>Squad</h1><div class="sub">Solo queue: it is just you.</div></div></div><div class="screen"><div class="panel">${playerRow(w, me)}</div>
+      <div class="panel"><h2><span>Contacts</span><span class="dim">${w.solo.contacts.length}</span></h2><div class="list">${w.solo.contacts.map((id) => w.players[id]).filter(Boolean).map((p) => playerRow(w, p, `${cap(p.role)} · ${rankName(p.rr)}${p.contract ? ` · signed by ${w.orgs[p.contract.orgId]?.name ?? '?'}` : ''}`)).join('') || '<div class="dim">Nobody yet. Win ranked games with people.</div>'}</div></div></div>`;
+  }
+  const ps = o.roster.map((id) => w.players[id]).filter(Boolean);
+  const row = (p: Player, i: number) => {
+    const fw = formWord(p);
+    return `<div class="li" data-testid="roster-row">${mono(p.handle, p.isUser ? '#C8F250' : p.id === o.igl ? '#F2C14E' : '#A3ACB8')}<div class="main" data-act="open" data-arg="player|${p.id}"><div class="t">${esc(p.handle)}${p.id === o.igl ? ' <span class="pill">IGL</span>' : ''}</div><div class="s">${cap(p.role)} · <span class="fw ${fw}">${fw}</span> · fatigue ${Math.round(p.fatigue)} · morale ${Math.round(p.morale)}</div></div>${sparkline(p.formHistory.slice(-8), 46, 20, fw === 'tilted' ? '#FF7A66' : '#C8F250', 1)}<span class="num" style="width:24px;text-align:right">${Math.round(overall(p.stats))}</span><div style="display:flex;flex-direction:column"><button class="btn small ghost" style="min-height:22px;padding:0 6px" data-act="moveUp" data-arg="${i}" aria-label="up">${icon('up', 'ic s')}</button><button class="btn small ghost" style="min-height:22px;padding:0 6px" data-act="moveDown" data-arg="${i}" aria-label="down">${icon('down', 'ic s')}</button></div></div>`;
+  };
+  const wages = ps.reduce((s, p) => s + (p.contract?.wage ?? 0), 0);
+  return `<div class="top"><div><h1>Squad</h1><div class="sub">${ps.length}/8 players · wages ${money(wages)}/wk</div></div><div class="money"><div>${money(o.money)}</div></div></div>
+  <div class="screen">
+    <div class="panel"><h2><span>Starting five</span><span class="dim">order = lineup</span></h2><div class="list">${ps.slice(0, 5).map(row).join('')}</div></div>
+    <div class="panel"><h2><span>Bench</span></h2><div class="list">${ps.slice(5).map((p, i) => row(p, i + 5)).join('') || '<div class="dim">Empty. Busy schedules wear starters down.</div>'}</div></div>
+    <div class="panel"><div class="row between"><div><div>Rotate tired starters</div><div class="dim" style="font-size:12px">Bench a starter over 60 fatigue if someone fresh is close</div></div><button class="btn small" data-act="toggleRotate">${w.orders.rotateTired !== false ? 'On' : 'Off'}</button></div></div>
+    <button class="btn wide" data-act="open" data-arg="market">${icon('users', 'ic s')}Free agents</button>
+  </div>`;
+}
+
+export const actions: Screen['actions'] = {
+  moveUp: (app, i) => { const o = userOrg(app.w!)!; const k = Number(i); if (k <= 0) return; const r = [...o.roster]; [r[k - 1], r[k]] = [r[k], r[k - 1]]; setLineup(app.w!, r); app.render(); },
+  moveDown: (app, i) => { const o = userOrg(app.w!)!; const k = Number(i); if (k >= o.roster.length - 1) return; const r = [...o.roster]; [r[k + 1], r[k]] = [r[k], r[k + 1]]; setLineup(app.w!, r); app.render(); },
+  toggleRotate: (app) => { app.w!.orders.rotateTired = app.w!.orders.rotateTired === false; app.render(); },
+};
+
+const playerView: Screen = {
+  render(app, id) {
+    const w = app.w!; const p = w.players[id!]; const o = userOrg(w);
+    if (!p) return '';
+    const mine = !!o && o.roster.includes(p.id);
+    const known = mine || p.isUser ? null : p.revealed;
+    const org = p.contract ? w.orgs[p.contract.orgId] : null;
+    const ask = askingWage(w, p.id);
+    return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>${esc(p.handle)}</h1></div>
+      <div class="panel"><div class="row between"><div class="row">${mono(p.handle, p.isUser ? '#C8F250' : '#A3ACB8', true)}<div><div style="font-weight:600">${esc(p.handle)}</div><div class="dim" style="font-size:12px">${cap(p.role)} · ${Math.floor(ageOf(p, w.week))} · ${esc(rankName(p.peakRr))} peak</div><div class="dim" style="font-size:12px">${org ? esc(org.name) : 'Free agent'} · ${Math.round(overall(p.stats))} overall</div></div></div><div class="center">${sparkline(p.formHistory.slice(-12), 90, 30, '#C8F250', 1)}<div class="dim" style="font-size:11px">form</div></div></div>
+      <div class="mt">${statBars(p)}</div><div class="mt">${traitChips(p, known)}</div></div>
+      <div class="panel"><h2><span>Agents</span></h2>${p.agents.map((a) => `<div class="kv"><span>${esc(AGENT_BY_ID[a.agent]?.name ?? a.agent)} <span class="dim">${esc(AGENT_BY_ID[a.agent]?.role ?? '')}</span></span><span class="n">${Math.round(a.prof * 100)}%</span></div>`).join('')}</div>
+      <div class="panel"><div class="kv"><span>Matches</span><span class="n">${p.matches}</span></div><div class="kv"><span>K / D</span><span class="n">${p.kills} / ${p.deaths}</span></div><div class="kv"><span>Morale</span><span class="n">${Math.round(p.morale)}</span></div><div class="kv"><span>Fatigue</span><span class="n">${Math.round(p.fatigue)}</span></div>${p.contract ? `<div class="kv"><span>Wage</span><span class="n">${money(p.contract.wage)}/wk</span></div><div class="kv"><span>Contract</span><span class="n">${Math.max(0, p.contract.untilWeek - w.week)} wks</span></div><div class="kv"><span>Buyout</span><span class="n">${money(p.contract.buyout)}</span></div>` : ''}</div>
+      ${mine && !p.isUser ? `<div class="btns"><button class="btn" data-act="makeIgl" data-arg="${p.id}">Make IGL</button><button class="btn" data-act="release" data-arg="${p.id}">Release</button></div>` : ''}
+      ${!mine && !p.isUser && o ? (p.contract ? `<button class="btn primary wide" data-act="bid" data-arg="${p.id}">Bid ${money(p.contract.buyout)} + ${money(ask)}/wk</button>` : `<button class="btn primary wide" data-act="offer" data-arg="${p.id}">Offer ${money(ask)}/wk</button>`) : ''}`;
+  },
+  actions: {
+    makeIgl: (app, id) => { setIgl(app.w!, id); toast('New shot-caller.'); app.render(); },
+    release: (app, id) => { if (releaseFromUser(app.w!, id)) { toast('Released.'); app.pop(); } },
+    offer: (app, id) => { const r = offerContract(app.w!, id, askingWage(app.w!, id)); toast(r.ok ? 'Signed.' : r.reason ?? 'No.'); app.render(); },
+    bid: (app, id) => { const p = app.w!.players[id]; const r = bidForPlayer(app.w!, id, p.contract!.buyout, askingWage(app.w!, id)); toast(r.ok ? 'Bought out and signed.' : r.reason ?? 'No.'); app.render(); },
+  },
+};
+
+const marketView: Screen = {
+  render(app) {
+    const w = app.w!; const o = userOrg(w);
+    const role = (app as App & { mRole?: string }).mRole ?? 'all';
+    const fa = Object.values(w.players).filter((p) => !p.contract && !p.retired && !p.isUser && (role === 'all' || p.role === role)).sort((a, b) => overall(b.stats) - overall(a.stats)).slice(0, 40);
+    return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>Free agents</h1></div>
+      <div class="seg">${['all', 'duelist', 'initiator', 'controller', 'sentinel'].map((r) => `<button class="${role === r ? 'on' : ''}" data-act="mRole" data-arg="${r}">${r === 'all' ? 'All' : cap(r).slice(0, 4)}</button>`).join('')}</div>
+      <div class="panel"><div class="list">${fa.map((p) => playerRow(w, p, `${cap(p.role)} · ${Math.floor(ageOf(p, w.week))} · aim ${Math.round(p.stats.aim)} · ${money(o ? askingWage(w, p.id) : wageAsk(p, w.week))}/wk`)).join('')}</div></div>`;
+  },
+  actions: { mRole: (app, r) => { (app as App & { mRole?: string }).mRole = r; app.render(); } },
+};
+
+export const VIEWS: Record<string, Screen> = { player: playerView, market: marketView };
+void tierLabel;

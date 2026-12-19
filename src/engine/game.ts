@@ -617,7 +617,19 @@ export function quickMatch(w: World, m: MatchRec, rng: Rng): { winner: 0 | 1; ma
 
 export function involvesUser(w: World, m: MatchRec): boolean { return !!w.userOrgId && (m.a === w.userOrgId || m.b === w.userOrgId); }
 
-export interface PlayOpts { full?: boolean; hook?: LiveHook; log?: boolean }
+export interface PlayOpts { full?: boolean; hook?: LiveHook; log?: boolean; result?: MatchResult }
+
+/** Simulate a user match with the user's team as team 0 (what the live viewer and result screen show). */
+export function simulateUserMatch(w: World, m: MatchRec, hook?: LiveHook): MatchResult {
+  const c = w.comps[m.compId];
+  const meId = w.userOrgId!;
+  const oppId = m.a === meId ? m.b! : m.a!;
+  const A = w.orgs[meId], B = w.orgs[oppId];
+  ensureFive(w, A); ensureFive(w, B);
+  const sa = orgSide(w, A, B.id, m.id), sb = orgSide(w, B, A.id, m.id);
+  const stage = clamp((c?.stage ?? 0) + (m.label === 'Grand final' ? 0.15 : m.key ? 0.05 : 0), 0, 1);
+  return playMatch(sa, sb, { bo: m.bo, stage, lan: !!c?.lan, fixedMap: m.map, patch: w.patch, seed: `${w.seed}:${m.id}`, log: true, week: w.week }, hook);
+}
 
 export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchResult | null {
   if (m.played || !m.a || !m.b) return null;
@@ -629,13 +641,20 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
   let detail: MatchResult | null = null;
   let winner: 0 | 1;
   let maps: [number, number][];
-  if (user || opts.full) {
+  if (user) {
+    // the user's team is always team 0 in the stored detail
+    detail = opts.result ?? simulateUserMatch(w, m, opts.hook);
+    const flip = m.b === w.userOrgId;
+    winner = (flip ? 1 - detail.winner : detail.winner) as 0 | 1;
+    maps = detail.maps.map((x) => (flip ? [x.score[1], x.score[0]] : [x.score[0], x.score[1]]) as [number, number]);
+    applyPlayerLines(w, detail, [A, B]);
+  } else if (opts.full) {
     const sa = orgSide(w, A, B.id, m.id), sb = orgSide(w, B, A.id, m.id);
     const stage = clamp((c?.stage ?? 0) + (m.label === 'Grand final' ? 0.15 : m.key ? 0.05 : 0), 0, 1);
-    detail = playMatch(sa, sb, { bo: m.bo, stage, lan: !!c?.lan, fixedMap: m.map, patch: w.patch, seed: `${w.seed}:${m.id}`, log: opts.log ?? user, week: w.week }, opts.hook);
-    winner = detail.winner;
-    maps = detail.maps.map((x) => x.score);
-    applyPlayerLines(w, detail, [A, B]);
+    const d = playMatch(sa, sb, { bo: m.bo, stage, lan: !!c?.lan, fixedMap: m.map, patch: w.patch, seed: `${w.seed}:${m.id}`, log: false, week: w.week });
+    winner = d.winner;
+    maps = d.maps.map((x) => x.score);
+    applyPlayerLines(w, d, [A, B]);
   } else {
     const q = quickMatch(w, m, rng);
     winner = q.winner; maps = q.maps;
@@ -681,7 +700,7 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
     const did = nid(w, 'd');
     // keep event logs only for the newest user match plus key rounds of older ones
     for (const d of Object.values(w.details)) for (const mp of d.maps) mp.rounds.forEach((r, i) => { if (!mp.keyRounds.includes(i)) { delete r.events; } });
-    w.details[did] = { ...detail, at: w.now, vs: (m.a === w.userOrgId ? B : A).id, compName: c?.name ?? '' };
+    w.details[did] = { ...detail, at: w.now, vs: (m.a === w.userOrgId ? B : A).id, compName: c?.name ?? '', matchId: m.id } as World['details'][string];
     m.detail = did;
     const keys = Object.keys(w.details);
     if (keys.length > 30) for (const k of keys.slice(0, keys.length - 30)) delete w.details[k];
@@ -791,7 +810,7 @@ export function tierIndex(t: string): number {
 
 // ------------------------------------------------------------------------------- advancing time
 
-export interface AdvanceOpts { present?: boolean; maxSteps?: number; full?: boolean }
+export interface AdvanceOpts { present?: boolean; maxSteps?: number; full?: boolean; autoKey?: boolean }
 
 /** Next time something happens: the next week boundary or the next due match. */
 export function nextUserMatch(w: World): MatchRec | null {
@@ -812,10 +831,7 @@ export function advance(w: World, now: number, opts: AdvanceOpts = {}): { played
     for (const m of due) {
       if (m.at >= nextWeekAt) break;
       const user = involvesUser(w, m);
-      if (user && m.key) {
-        if (opts.present) { held.push(m); continue; }
-        if (now < m.at + PACING.holdKeyMatchMs) { m.heldSince = m.heldSince ?? m.at; held.push(m); continue; }
-      }
+      if (user && m.key && now < m.at + PACING.holdKeyMatchMs && !opts.autoKey) { m.heldSince = m.heldSince ?? m.at; held.push(m); continue; }
       w.now = Math.max(w.now, m.at);
       playMatchRec(w, m, { full: opts.full });
       played.push(m.id);

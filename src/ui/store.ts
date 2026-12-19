@@ -1,0 +1,74 @@
+// Save to IndexedDB with a version number and a migration path. Export and import a save file.
+import { SAVE_VERSION, type World, emptyLedger } from '../engine/world';
+
+const DB = 'five-stack';
+const STORE = 'saves';
+const KEY = 'slot1';
+
+function open(): Promise<IDBDatabase> {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore(STORE); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+
+export async function saveWorld(w: World): Promise<void> {
+  const db = await open();
+  await new Promise<void>((res, rej) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put(JSON.stringify(w), KEY);
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+  db.close();
+}
+
+export async function loadWorld(): Promise<World | null> {
+  try {
+    const db = await open();
+    const raw = await new Promise<string | undefined>((res, rej) => {
+      const tx = db.transaction(STORE, 'readonly');
+      const q = tx.objectStore(STORE).get(KEY);
+      q.onsuccess = () => res(q.result as string | undefined);
+      q.onerror = () => rej(q.error);
+    });
+    db.close();
+    if (!raw) return null;
+    return migrate(JSON.parse(raw));
+  } catch { return null; }
+}
+
+export async function clearSave(): Promise<void> {
+  const db = await open();
+  await new Promise<void>((res) => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).delete(KEY); tx.oncomplete = () => res(); });
+  db.close();
+}
+
+/** Bring an older save up to the current shape. Each step only adds what the next version needs. */
+export function migrate(raw: Record<string, unknown>): World {
+  const w = raw as unknown as World & Record<string, unknown>;
+  let v = (w.version as number) ?? 1;
+  if (v < 2) {
+    // v2 added skins, facilities and the season ledger
+    w.skins ??= []; w.facilities ??= { bootcamp: 0, gaming: 0, analysis: 0 }; w.ledgerSeason ??= emptyLedger();
+    v = 2;
+  }
+  if (v < 3) {
+    // v3 added practice focus, training focus and income tracking
+    w.practiceFocus ??= {}; w.trainingFocus ??= null; w.stats ??= { incomeBySource: emptyLedger(), gamesPlayed: 0 };
+    w.moments ??= []; w.cardLog ??= [];
+    v = 3;
+  }
+  w.version = SAVE_VERSION;
+  return w;
+}
+
+export function exportSave(w: World): Blob { return new Blob([JSON.stringify({ app: 'five-stack', version: SAVE_VERSION, world: w })], { type: 'application/json' }); }
+export async function importSave(file: File): Promise<World> {
+  const txt = await file.text();
+  const data = JSON.parse(txt);
+  if (data?.app !== 'five-stack' || !data.world) throw new Error('Not a Five Stack save.');
+  return migrate(data.world);
+}
