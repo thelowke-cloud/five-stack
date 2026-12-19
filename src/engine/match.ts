@@ -43,6 +43,7 @@ export interface MatchSide {
   forcedAgents?: Record<string, string>; // player id -> agent the player chose (else auto)
   style?: StyleIn;            // playstyle blend and execution quality (fit x familiarity)
   lurker?: string | null;     // who takes the lurks (tendency profile)
+  move?: import('./plan').Movement;  // team-wide movement call (balance checks)
   adapt?: boolean;            // changes style between maps toward what beats the opponent
   /** What this side's preparation says about the opponent (from reviewed records, never the truth). */
   read?: { siteA: Record<string, number>; pistolA: number; pistolConf: number; fav: Record<string, 'A' | 'B'>; conf: number };
@@ -509,7 +510,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
           ...(isPlan && planNow ? { plan: planNow, clutch: calls?.clutch } : {}),
         };
       });
-      const tin: TeamIn = { players, igl: shotCaller(me, ps, tiltOf), memory: mem[ti], pace: pace[ti], style: styleNow[ti] };
+      const tin: TeamIn = { players, igl: shotCaller(me, ps, tiltOf), memory: mem[ti], pace: pace[ti], style: styleNow[ti], ...(me.move ? { move: me.move } : {}) };
       // counters a review unlocks: stack their pistol site, keep a molly back for their favourite execute
       if (sideOf(ti) === 'def' && me.read) {
         if (pistol && me.read.pistolConf >= 0.5) tin.stackFor = me.read.pistolA >= 0.5 ? 'A' : 'B';

@@ -409,3 +409,33 @@ Decisions made without being able to ask. Newest at the bottom of each section.
   A spot on the tape is pre-aimed from the first second by any style, and movers check it first. On defence, the
   crossfire on their favourite site is rehearsed: it is set up whatever the team's comms. Synced utility cannot undo
   a pre-aimed angle. Prep row: 48.6% with these effects off, 53.9% with them on (2,000 maps).
+- **Skill curve shape** `SKILL` gap 0.33 → 0.29, curve 0.036 → 0.05. Perception made skill gaps count for more in
+  the middle (sense now drives noticing, glances, calls and corner choice). A flatter, more convex curve keeps +4
+  near its band and +15 at or above 88% for all three matchups.
+- **Fast model.** Reaction joins `teamFeatures()` and the fit as its own feature, in stat-point units
+  (2 ms ≈ 1 point, the sim's compression). Refit on 1,500 maps a band (`scripts/fit-quick.ts`). The fitted style
+  and prep weights swing from band to band (−0.08 to +0.24 for style), as they did before. So both are now one
+  value across bands, chosen so that the fast model matches the full sim: style 0.14 gives a 59.6% loop, and prep
+  0.10 gives about 54%. Stat calibration 0.68 → 0.72.
+- **Ladder pace** (Part 0, item 3). The skill curve was not steepened. Instead:
+  - Splits are 9 hours instead of 12, with three matchdays a week.
+  - Open, Intermediate and Advanced play 3 of the 5 round-robin matchdays.
+  - The team that tops the regular season goes up even if its playoff went wrong (on top of both finalists).
+  - Challengers splits run in step: 3 weeks, three matchdays a week.
+- **The next ranked lobby is drawn ahead** (`nextLobby`) and shown on the ranked page: its average rank, how the
+  enemy five aim against you, and your recent record on the chosen map. What it shows is what you get.
+- **Risk now depends on the lobby, in the direction the sim gives.** First, risk now moves you in the entry order:
+  aggressive takes the opening duel, safe goes in behind and trades. Then 800 paired games at each lobby strength:
+  - Safe: +0.23 logit against a lobby 150 RR weaker, +0.17 against an even lobby, +0.07 against one 150 RR
+    stronger.
+  - Aggressive: −0.07, −0.08 and +0.09 against the same three lobbies.
+  
+  So holding angles pays most against weaker aimers (they die peeking you). Against a much stronger lobby, taking
+  the first duel is worth as much, because the first shot is how you beat a better aimer. This is the reverse of
+  the prompt's example ("aggressive against worse aimers"), and it is kept because it is what the sim does and it
+  makes sense. The risk sheet says it in words. `riskEdge()` carries it into the fast path.
+- **Lurking against fast rotators was not built as a lobby read.** A lurk measured −1.1, −1.3 and 0.0 points
+  against weaker, even and stronger lobbies, and the lobby has no reliable rotation tell yet. The lobby line shows
+  rank, aim and map record only.
+- **Bot policies.** Sensible reads the lobby line: aggressive when "they aim better than you", otherwise safe.
+  Expert takes the best measured edge for the lobby.

@@ -89,9 +89,9 @@ function mapRecord(app: App, m: string): string {
 function lobbyLine(app: App, map: string): string {
   const L = lobbyInfo(app.w!);
   if (!L) return '';
-  const aim = L.aimGap <= -4 ? 'they aim worse than you' : L.aimGap >= 4 ? 'they aim better than you' : 'about your aim';
+  const aim = L.aimGap <= -4 ? 'they aim worse' : L.aimGap >= 4 ? 'they aim better' : 'aim like yours';
   const rec = map ? mapRecord(app, map) : '';
-  return `<div class="ps-line dim" data-testid="lobby-line">Lobby ${esc(L.rank)} · ${aim}${rec ? ` · ${esc(cap(map))}: ${esc(rec.replace(/^Your last \d+: /, ''))}` : ''}</div>`;
+  return `<div class="ps-line lobby dim" data-testid="lobby-line">Lobby ${esc(L.rank)} · ${aim}${rec ? ` · ${esc(cap(map))}: ${esc(rec.replace(/^Your last \d+: /, ''))}` : ''}</div>`;
 }
 let sheetFor: string | null = null;
 

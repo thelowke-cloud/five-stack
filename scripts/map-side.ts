@@ -3,6 +3,12 @@ import { MAP_IDS, getMap } from '../src/engine/maps/maps';
 import { simulateRound } from '../src/engine/round';
 import { quickTeam } from '../src/engine/dev';
 import { Rng } from '../src/engine/rng';
+import { VIS, ST } from '../src/engine/round';
+if (process.env.VISX) Object.assign(VIS, JSON.parse(process.env.VISX));
+if (process.env.ST) Object.assign(ST, JSON.parse(process.env.ST));
+import { SND, PREP, T } from '../src/engine/round';
+if (process.env.SNDX) Object.assign(SND, JSON.parse(process.env.SNDX));
+if (process.env.TX) Object.assign(T, JSON.parse(process.env.TX));
 const N = +(process.argv[2] ?? 1500);
 const lvls = (process.argv[3] ?? '45,60,75').split(',').map(Number);
 for (const id of (process.argv[4]?.split(',') ?? MAP_IDS)) {

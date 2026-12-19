@@ -28,7 +28,9 @@ test('ranked: plan page, Play it, half-time plan, clutch card, growth and review
   await expect(page.locator('[data-testid="opt-risk"]')).toContainText('Aggressive');
   await expect(page.locator('[data-testid="opt-sheet"]')).toHaveCount(0);
   // the whole page fits a 360 x 640 screen: no scrolling, the bar always visible
-  const fits = await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1 && document.querySelector('.opt-grid')!.getBoundingClientRect().bottom <= document.querySelector('.go-bar')!.getBoundingClientRect().top + 1);
+  const m = await page.evaluate(() => ({ sh: document.documentElement.scrollHeight, ih: innerHeight, grid: Math.round(document.querySelector('.opt-grid')!.getBoundingClientRect().bottom), bar: Math.round(document.querySelector('.go-bar')!.getBoundingClientRect().top), sum: Math.round(document.querySelector('.plan-summary')!.getBoundingClientRect().height) }));
+  console.log('plan page at', info.project.name, JSON.stringify(m));
+  const fits = m.sh <= m.ih + 1 && m.grid <= m.bar + 1;
   if (info.project.name === 'phone-360') expect(fits).toBe(true);
   await page.screenshot({ path: `screenshots/${dir}/r3-plan.png`, fullPage: true });
   await page.click('[data-testid="q-play"]');

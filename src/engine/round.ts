@@ -57,6 +57,7 @@ export interface TeamIn {
   style?: StyleIn;
   stackFor?: 'A' | 'B';   // preparation: stack this site (their pistol habit)
   holdFor?: 'A' | 'B';    // preparation: keep a molly back for their favourite execute
+  move?: import('./plan').Movement;   // a team-wide movement call (players with their own plan keep theirs)
 }
 
 export interface RoundInput {
@@ -98,6 +99,7 @@ export interface RoundResult {
   setup: string;
   kills: KillRec[];
   planted: boolean;
+  plantT: number;          // when the spike went down (-1 if it did not)
   planter: number;
   defuser: number;
   survivors: number[];
@@ -155,7 +157,7 @@ const DT = 0.2;
 /** Duel and utility tuning (see BALANCE.md for how these were set). */
 export const T = {
   reactFloor: 0.14, reactSpan: 0.55, reactScale: 22, accSpan: 1.0, accScale: 25, utilMid: 62, utilWidth: 6, senseReact: 0.0014, turnBase: 0.6, turnSense: 0.0048, clutchReact: 0.0016,
-  accBase: 1.3, accDiv: 320, flashDelay: 0.45, flashRadius: 15, flashBase: 0.3, flashUtil: 1.3, holdBonus: 0.06, revealReact: 0.06,
+  accBase: 1.3, accDiv: 320, flashDelay: 0.45, flashRadius: 15, flashBase: 0.3, flashUtil: 1.3, holdBonus: 0.02, safeBonus: 0.036, revealReact: 0.06,
   calloutReveal: 2.2, spotReveal: 1.6, lapse: 0.0015, rotateDelayPerIgl: 0.085, aimReact: 0,
 };
 /** Style tuning: how strongly each style's habits show at full execution quality. */
@@ -164,9 +166,9 @@ export const UT = { syncBase: 0.05, syncSpan: 0.9, cover: 0.12, coverT: 5, noSyn
 /** Vision cones (perception round). Angles are half-widths: a clear cone of 100 degrees, a peripheral band to 160. */
 export const VIS = { clear: (50 * Math.PI) / 180, peri: (80 * Math.PI) / 180, periDelay: 0.12, periSense: 0.002, turnShot: 0.05, turnShotSense: 0.001,
   preaim: 0.5, preaimReact: 0.015, offTurn: 0.08, offReact: 0.02, openReact: 0.02, checkT: 0.6, double: 0.45, on: 1,
-  corners: 1, glances: 1, calls: 1, cross: 1, flank: 1, turnShotOn: 1, pack: 16, packCall: 0.15 };
+  corners: 1, glances: 1, calls: 1, cross: 1, flank: 1, turnShotOn: 1, pack: 22, packCall: 0.15 };
 /** Preparation (a reviewed opponent): their hold spots pre-aimed, a rehearsed crossfire on their favourite site. */
-export const PREP = { on: 1, spot: 1.1, cross: 1, spotsPerSite: 3 };
+export const PREP = { on: 1, spot: 0.6, cross: 0.5, spotsPerSite: 3 };
 /** Sound: radius in map units by action. Walking makes none. Hearing gives an area and a direction, not a position. */
 export const SND = { run: 14, dash: 18, util: 16, plant: 20, defuse: 20, shot: 34, every: 0.9, err: 9, turnBase: 0.3, revert: 2.5,
   readsWalk: 1, callLag: 0, turns: 1, threatRun: 0.5, threatUtil: 2.0, fakeMem: 0.6, fakeMemReads: 0.3, heardFor: 2.5, groupFor: 8, on: 1 };
@@ -178,7 +180,7 @@ export const ST = {
   sExec: 1.5, sDrill: 1, sDrillOff: 0, sHabit: 3, sSync: 0.7, sRepeat: 1.0, sExecT: [16, 28] as [number, number], sNoRead: 0.7,
   rDefault: 1.5, rFake: 3, rRead: 1.5, rSwitch: 1.2, rLurk: 0.6, rExecT: [24, 38] as [number, number], rUtilRead: 3, rFine: 0.5,
   // defence
-  tPeek: 0.3, riskOrder: 3, tPeekHold: [28, 42] as [number, number], tVary: 1,
+  tPeek: 0.45, riskOrder: 3, tPeekHold: [28, 42] as [number, number], tVary: 1.6,
   sStallDist: 7, sStallFar: 18, sLead: 4, sChain: 0, sStallReact: 0.5, sCall: 0, sClear: 1, sDur: 9, sRotSlow: 2, sBurn: 55, sBurnWait: 2.0,
   rStack: 2, rRotFast: -1.5, rMid: 1.0, rGroupDist: 32, rGroupMin: 2, rExecN: 3, rReset: 6, rExecCall: 0, rExecAlways: 0,
   // reads: pre-aiming spots the enemy has been met on before (needs repeats and round time)
@@ -360,7 +362,7 @@ export class RoundSim {
     const a = this.m.nodes[p.node], b = this.m.nodes[nx];
     const len = Math.hypot(a.x - b.x, a.y - b.y);
     // your movement choice: quiet always walks, mixed walks near the sites; Reads walks its approach
-    const mv = p.inp.plan?.move;
+    const mv = p.inp.plan?.move ?? p.team.move;
     const nearSite = Math.min(this.tac.distToSite.A[nx], this.tac.distToSite.B[nx]) < 18;
     if (p.speed <= RUN_SPEED * 1.1 && p.speed > WALK_SPEED && (mv === 'quiet' || (mv === 'mixed' && nearSite) || (!mv && SND.on > 0 && SND.readsWalk > 0 && p.side === 'atk' && this.as === 'reads' && !this.executed && nearSite && this.rng.chance(this.qa * SND.readsWalk)))) p.speed = WALK_SPEED;
     else if ((mv === 'run' && p.speed < RUN_SPEED) || (mv === 'mixed' && !nearSite && p.speed === WALK_SPEED)) p.speed = RUN_SPEED;
@@ -690,7 +692,7 @@ export class RoundSim {
     // risk: an aggressive player takes the initiative, and is easier to find; a safe one waits on angles
     if (p.inp.plan?.risk === 'aggressive') reaction -= 0.03;
     if (q.inp.plan?.risk === 'aggressive') reaction -= 0.025;
-    if (p.inp.plan?.risk === 'safe' && !p.moving) reaction -= T.holdBonus * 0.6;
+    if (p.inp.plan?.risk === 'safe' && !p.moving) reaction -= T.safeBonus;
     if (this.t < q.revealedUntil) { turn *= 0.2; reaction -= T.revealReact; }
     // reads: an enemy standing where this team has met them before is pre-aimed
     const myStyle = p.side === 'atk' ? this.as : this.ds;
@@ -1950,7 +1952,7 @@ export class RoundSim {
       lurkers: this.ps.filter((p) => p.group === 2).map((p) => p.i), planSave: this.planSave, clutchT: this.clutchT, clutchP: this.clutchP, clutchMode: this.clutchMode,
       winner, reason, duration: this.t, opening: this.opening, site: hit, setup: this.setup,
       kills: this.kills, planted: this.plantedAt >= 0, planter: this.planter, defuser: this.defuser, survivors, clutch,
-      events: this.ev, calls: this.calls, firstContactT: this.firstContactT, perc: this.finishPerc(),
+      events: this.ev, calls: this.calls, firstContactT: this.firstContactT, perc: this.finishPerc(), plantT: this.plantedAt,
       utilThrown: this.ps.map((p) => p.utilThrown), utilUseful: this.ps.map((p) => p.utilUseful),
     };
   }
