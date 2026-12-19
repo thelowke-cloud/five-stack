@@ -101,103 +101,7 @@ Skins: max bonus (5%) wins 51.1% of identical bo3s vs 50.0% without (90 matches)
 The skin bonus is hard-capped at 5% of confidence (aim and consistency scale), including set bonuses.
 
 
-## 5. Balance-bot careers (2,000 per policy, 35 days each)
-The four policies:
-- **aim-only recruiter:** signs by aim.
-- **balanced builder:** covers the four roles and values a shot-caller.
-- **cheap-and-deep:** eight players, consistency per dollar, rotates the tired.
-- **star-chaser:** puts about 70% of the wage budget into two players.
-
-Every policy plays the solo stage the same way (ranked with all its energy, drills, pick-up games, tryouts) and forms a team as soon as it can. In the team stages each policy:
-- plays ranked until Immortal 3;
-- checks in every 4 hours from 8:00 to 24:00;
-- keeps scouts travelling;
-- studies opponents before key matches;
-- watches key matches when awake (standing orders otherwise);
-- answers drama cards with a simple rule.
-
-The engine never reads the clock: the bot passes it in.
-
-**Solo stage** (play minutes / real hours to form a team / ranked games)
-
-| policy | median play min | p10–p90 play min | median real h | median ranked games |
-|---|---|---|---|---|
-| aim | 85.9 | 69.5–104.4 | 56.0 | 48 |
-| balanced | 85.9 | 69.5–104.4 | 56.0 | 48 |
-| deep | 85.9 | 69.5–104.4 | 56.0 | 48 |
-| stars | 85.9 | 69.5–104.4 | 56.0 | 48 |
-
-**Median day each tier is first reached** (share of careers that reach it)
-
-| policy | open | intermediate | advanced | elite | contender | invite | challengers | circuit | partner |
-|---|---|---|---|---|---|---|---|---|---|
-| aim | 2.3 (100%) | 3.2 (100%) | 4.0 (98%) | 5.5 (94%) | 7.0 (91%) | 12.0 (84%) | 16.7 (70%) | 25.0 (11%) | 33.8 (4%) |
-| balanced | 2.3 (100%) | 3.2 (100%) | 5.0 (94%) | 6.5 (82%) | 8.5 (76%) | 14.5 (69%) | 21.0 (52%) | 25.0 (8%) | 33.8 (4%) |
-| deep | 2.3 (100%) | 3.2 (100%) | 5.2 (93%) | 7.0 (79%) | 9.0 (70%) | 14.5 (61%) | 22.0 (38%) | 29.2 (1%) | 33.8 (0%) |
-| stars | 2.3 (100%) | 3.2 (100%) | 4.2 (100%) | 5.5 (97%) | 7.0 (94%) | 11.0 (90%) | 13.2 (78%) | 22.2 (38%) | 27.2 (23%) |
-
-**Ladder and Challengers durations** (days, median over careers that complete the step)
-
-| policy | Open → Challengers | Challengers → circuit event | reach circuit | partner |
-|---|---|---|---|---|
-| aim | 14.2 | 12.5 | 11% | 4% |
-| balanced | 18.8 | 11.7 | 8% | 4% |
-| deep | 19.5 | 16.2 | 1% | 0% |
-| stars | 10.7 | 9.8 | 38% | 23% |
-
-**Match win rate by tier and policy** (the roster type that wins most is in bold)
-
-| tier | aim | balanced | deep | stars |
-|---|---|---|---|---|
-| open | **90%** | 75% | 72% | 88% |
-| intermediate | 65% | 56% | 55% | **68%** |
-| advanced | 62% | 58% | 56% | **65%** |
-| elite | 63% | 60% | 60% | **65%** |
-| contender | 52% | 51% | 52% | **53%** |
-| invite | 54% | 51% | 47% | **54%** |
-| challengers | 71% | 64% | 42% | **88%** |
-| circuit | 37% | 44% | 21% | **54%** |
-| third | 60% | 48% | 45% | **62%** |
-
-**Stuck** (no new tier in the final 7 days) and failed (bankrupt)
-
-| policy | stuck | where (top 3) | failed |
-|---|---|---|---|
-| aim | 76% | challengers 39%, invite 15%, contender 11% | 9% |
-| balanced | 70% | challengers 22%, invite 14%, contender 10% | 24% |
-| deep | 78% | invite 18%, contender 15%, challengers 14% | 28% |
-| stars | 58% | challengers 33%, invite 9%, contender 8% | 6% |
-
-**Money** (median org money at day 7, 14, 21, 28, 35) and income by source (median totals)
-
-| policy | d7 | d14 | d21 | d28 | d35 | prize | sponsor | merch | stipend | wages | staff |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| aim | 9853 | 55167 | 140302 | 269256 | 432644 | 197100 | 577440 | 35013 | 0 | -337132 | -11440 |
-| balanced | 4337 | 29539 | 78735 | 155382 | 260129 | 147960 | 402060 | 27886 | 0 | -250386 | -11440 |
-| deep | 3518 | 23444 | 65571 | 131244 | 203654 | 122190 | 336840 | 25650 | 0 | -229004 | -11440 |
-| stars | 10328 | 71073 | 181457 | 364631 | 670064 | 287460 | 810220 | 51557 | 0 | -488409 | -11440 |
-
-
-### What the career numbers say
-- **The solo stage is the right length.** About 85 minutes of active play spread over two to three days of check-ins.
-- **The ladder is too slow.** The median best-policy career needs 10.7 days to go from Open to Challengers (target: about 7).
-  - The time goes into Contender and Invite, where bot teams are strong and you must win the playoff.
-  - Invite winners also wait for a Challengers split to end before they move up.
-  - I tightened the tier strength gaps and shortened splits to about 12 hours. Pushing further would make the ladder trivial for the star policy, which already moves through the lower divisions in about a day each.
-  - To hit a week, the next lever is promoting the top two from Contender and Invite, or letting an Invite winner replace the bottom Challengers team immediately.
-- **The circuit is hard.** Most careers that stall do so at Challengers, which needs a top-five finish and then a top-four finish in a 12-team open qualifier. Within 35 days, 38% of star-chaser careers reach a circuit event and 23% become a partner org. Every other policy stays under 12%.
-- **Policies by tier.**
-  - In careers, the star-chaser wins most matches from Intermediate up. The aim recruiter is best at Open.
-  - This is weaker separation than the controlled test, for two reasons. The policies differ in how well they spend money as well as in roster shape. And the fast model that resolves the player's matches in these runs carries the sim's average stat weights per level, not the full interactions (roles, utility timing, fatigue and absences).
-  - The full-sim cross-check sample (section 6) shows how far that matters.
-- **Money.**
-  - Sponsors are the dominant income source: about 70% of all income for every policy. Prize money is second (20–25%), merch small, and the partner stipend only matters once partnered.
-  - If sponsors feel too generous in play, `econWeek` in `src/engine/economy.ts` is the knob.
-  - Bankruptcy ends 6–28% of careers, mostly teams that overspend and then get relegated with long contracts. The cheap-and-deep policy fails most, because it churns players and pays release fees.
-- **Getting stuck** (no new tier in the last 7 of 35 days) is common for every policy: 58–78%. Challengers is the wall.
-
-## 6. Full-sim cross-check
-FULLSIM
+CAREERS_SECTION
 
 ## Tuning log
 1. **First career run (100 per policy):** every policy went bankrupt by day 14, and nobody passed Contender.
@@ -215,3 +119,8 @@ FULLSIM
    - Aim saturates; sense drives turn time; utility quality is a sigmoid; utility displaces holders; flashes are timed to the entry; there is a shot-caller read; fatigue and absences exist.
    - The market prices aim and sense highest.
    - Final: aim at the bottom, balanced in the middle, stars at the top.
+8. **Full-sim cross-check disagreed with the fast model.**
+   - With the full sim playing the player's matches, the star-chaser reached the circuit in 76% of careers, against 38% under the fast model.
+   - Cause: the fast model ignored chemistry and agent proficiency. Both are now applied (DECISIONS.md), and the two agree within noise on matched fixtures.
+   - Circuit strength was then set against the full sim: 84 gave 52%, 85 gave 68%, 87 gave 16% (25 careers each, ±10 points), so the final value is 86.
+   - The final runs below use this configuration.

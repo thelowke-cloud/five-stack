@@ -107,8 +107,8 @@ const DT = 0.2;
 /** Duel and utility tuning (see BALANCE.md for how these were set). */
 export const T = {
   reactFloor: 0.14, reactSpan: 0.55, reactScale: 22, accSpan: 1.0, accScale: 25, utilMid: 62, utilWidth: 6, senseReact: 0.0014, turnBase: 0.6, turnSense: 0.0048, clutchReact: 0.0016,
-  accBase: 1.3, accDiv: 320, flashDelay: 0.45, flashRadius: 15, flashBase: 0.3, flashUtil: 1.3, holdBonus: 0.12, revealReact: 0.06,
-  calloutReveal: 2.2, spotReveal: 1.6, rotateDelayPerIgl: 0.085,
+  accBase: 1.3, accDiv: 320, flashDelay: 0.45, flashRadius: 15, flashBase: 0.3, flashUtil: 1.3, holdBonus: 0.06, revealReact: 0.06,
+  calloutReveal: 2.2, spotReveal: 1.6, lapse: 0.0015, rotateDelayPerIgl: 0.085,
 };
 const TAU = Math.PI * 2;
 
@@ -387,9 +387,11 @@ export class RoundSim {
     if (p.inp.loadout === 2 && dist > 24) rangePen = 1.15;
     const armorF = q.inp.armor >= 50 ? 1.08 : q.inp.armor >= 25 ? 1.0 : 0.85;
     const acc = 1 + T.accSpan * Math.exp(-aim / T.accScale);
-    const sd = 0.16 + (100 - cons) * 0.0045;
+    // everyone has the same spread of good and bad shots; inconsistency only ever adds time (lapses)
+    const sd = 0.22;
     const noise = Math.exp(this.rng.normal() * sd - (sd * sd) / 2);
-    let tt = reaction + turn + shoot * acc * rangePen * armorF * noise;
+    const lapse = Math.abs(this.rng.normal()) * (100 - cons) * T.lapse;
+    let tt = reaction + turn + lapse + shoot * acc * rangePen * armorF * noise;
     if (q.hp < 50) tt *= 0.62;
     if (this.t < p.stunUntil) tt += 0.4;
     if (this.t - p.lastKillT < 0.6) tt += 0.12;

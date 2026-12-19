@@ -51,3 +51,11 @@ Decisions made without being able to ask. Newest at the bottom of each section.
 - **Experienced free agents return to the market every week** (two per week, level 50–74). Without them, nobody above level 60 was ever available to sign and the ladder stalled at Contender.
 - **The balance bot uses the fitted fast model for the player's own matches** so 8,000 careers fit in the night. A 100-career sample with the full spatial sim is reported alongside it.
 - **The service worker matches cached files with `ignoreVary`.** Vite's preview server sends `Vary: Origin`, and module scripts carry an Origin header. Without this, the offline reload served the HTML but no scripts.
+- **The fast model is calibrated against the full sim, not only against round outcomes.**
+  - A first comparison on real mid-career fixtures showed the fast model about 9 points pessimistic for the player's team.
+  - It now applies the same agent-proficiency cost (off-role agents) and the same chemistry (shared language, friendships, egos, time together) that the full sim applies.
+  - It also has a star-concentration term, which fitted to about zero.
+  - After this, predicted and full-sim win rates on the same fixtures agree within noise (56% vs 53% over 16 fixtures).
+- **Circuit strength was set against full-sim careers.** The player's matches in the app always use the full sim, so the 40% circuit cap was checked against a full-sim sample. The fast-model run is used for the large-sample numbers.
+  - The threshold is steep: bot circuit teams at level 84 let the star-chaser reach the circuit in about half of careers, at 87 in about a sixth.
+  - 86 is the final value.
