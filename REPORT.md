@@ -30,7 +30,7 @@ and careers can also fail (bankruptcy, getting stuck). Details and numbers below
 - **Saves.** IndexedDB with a version number and a migration path, plus export and import of a save file. Reloading the page restores the game; the e2e reopen test depends on it.
 
 ## Built but not verified
-- **Android APK.** The Capacitor project is in `android/` and `.github/workflows/android-apk.yml` builds `five-stack-debug.apk` on push. There is no Android SDK in this container, so I have not run the workflow and no APK exists here.
+- **Android APK, built but not installed.** The GitHub Actions workflow built `five-stack-debug.apk` (about 4 MB) after the branch was pushed: https://github.com/thelowke-cloud/five-stack/actions/runs/50483997727. The first run failed on `android-actions/setup-android` and was fixed by using the runner's preinstalled SDK. Nobody has installed it on a phone yet.
 - **Owner stage through the UI.** The retirement card, retiring into owner, your old player as coach, and the full scouting staff all work in the engine: the balance bot goes through them in careers. Playwright never drove a career that far in the browser.
 - **Live calls.** Timeout, pace and sub re-simulate the match from the next round. The e2e taps the pace call when the first match is watched live, but when the first match is played on standing orders (as on most runs) that path is skipped. Determinism means the rounds already shown come out the same, but I did not write a test for that.
 - **Save import, export and migration.** The code exists and has not been exercised end to end.
