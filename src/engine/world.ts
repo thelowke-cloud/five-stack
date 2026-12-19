@@ -4,7 +4,7 @@ import type { Competition, MatchRec } from './comps';
 import type { Patch } from './agents';
 import type { StandingOrders, MatchResult } from './match';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export type CareerStage = 'solo' | 'captain' | 'owner';
 

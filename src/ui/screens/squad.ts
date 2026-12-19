@@ -1,5 +1,7 @@
 // Squad: roster and lineup, player pages, the free-agent market.
 import type { App, Screen } from '../app';
+import { playOf } from '../../engine/playbook';
+import { blendName } from '../../engine/style';
 import { esc, icon, money, mono, sparkline, toast } from '../dom';
 import { userOrg, userPlayer, tierLabel } from '../../engine/game';
 import { overall, ageOf, formWord, rankName, wageAsk } from '../../engine/player';
@@ -24,6 +26,7 @@ export function render(app: App): string {
   const wages = ps.reduce((s, p) => s + (p.contract?.wage ?? 0), 0);
   return `<div class="top"><div><h1>Squad</h1><div class="sub">${ps.length}/8 players · wages ${money(wages)}/wk</div></div><div class="money"><div>${money(o.money)}</div></div></div>
   <div class="screen">
+    <div class="panel"><div class="row between"><div><div>Playbook: ${esc(blendName(playOf(w, o).blend))}</div><div class="dim" style="font-size:12px">How the team plays, and who fits it</div></div><button class="btn small" data-act="open" data-arg="tactics" data-testid="open-tactics">Tactics</button></div></div>
     <div class="panel"><h2><span>Starting five</span><span class="dim">order = lineup</span></h2><div class="list">${ps.slice(0, 5).map(row).join('')}</div></div>
     <div class="panel"><h2><span>Bench</span></h2><div class="list">${ps.slice(5).map((p, i) => row(p, i + 5)).join('') || '<div class="dim">Empty. Busy schedules wear starters down.</div>'}</div></div>
     <div class="panel"><div class="row between"><div><div>Rotate tired starters</div><div class="dim" style="font-size:12px">Bench a starter over 60 fatigue if someone fresh is close</div></div><button class="btn small" data-act="toggleRotate">${w.orders.rotateTired !== false ? 'On' : 'Off'}</button></div></div>

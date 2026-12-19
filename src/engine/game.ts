@@ -643,8 +643,21 @@ export function styleTerm(w: World, aId: string, bId: string): number {
   const sa = A.roster.slice(0, 5).map((id) => w.players[id]).filter(Boolean), sb = B.roster.slice(0, 5).map((id) => w.players[id]).filter(Boolean);
   const pa = playOf(w, A), pb = playOf(w, B);
   const qa = styleQ(teamFit(sa, A.igl), pa.fam), qb = styleQ(teamFit(sb, B.igl), pb.fam);
-  const fit = QUICKFIT as { style?: number; prep?: number };
-  return (fit.style ?? 0) * matchupEdge(pa.blend, qa, pb.blend, qb) + (fit.prep ?? 0) * (prepLevel(w, A, bId) - prepLevel(w, B, aId));
+  const lvl = (sa.concat(sb).reduce((s, p) => s + p.stats.aim + p.stats.sense + p.stats.util, 0)) / Math.max(1, 3 * (sa.length + sb.length));
+  const [ws, wp] = quickStyleWeights(lvl);
+  return ws * matchupEdge(pa.blend, qa, pb.blend, qb) + wp * (prepLevel(w, A, bId) - prepLevel(w, B, aId));
+}
+/** Fitted style-matchup and preparation weights for a skill level. */
+export function quickStyleWeights(level: number): [number, number] {
+  const bands = (QUICKFIT as { bands: { level: number; w: Record<string, number> }[] }).bands;
+  const v = (b: { w: Record<string, number> }): [number, number] => [b.w.style ?? 0, b.w.prep ?? 0];
+  if (level <= bands[0].level) return v(bands[0]);
+  for (let i = 1; i < bands.length; i++) if (level <= bands[i].level) {
+    const t = (level - bands[i - 1].level) / (bands[i].level - bands[i - 1].level);
+    const a = v(bands[i - 1]), b = v(bands[i]);
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  }
+  return v(bands[bands.length - 1]);
 }
 
 /** Fast match model for bot-vs-bot games: per-round logistic on fitted feature weights. */

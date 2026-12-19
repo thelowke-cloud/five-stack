@@ -257,4 +257,13 @@ export const FEED: Record<string, string[]> = {
     '{player} calls in sick. Fatigue, the physio says, in a tone.',
     '{player} sits this one out. Burnt out, apparently.',
   ],
+  scrim: [
+    'Scrim with {opp}: {won} {score}. Nobody will remember the score.',
+    'Scrimmed {opp}, {won} {score}. Both sides took notes.',
+    '{opp} scrim, {won} {score}. It does not count, which is the point.',
+  ],
+  styleShift: [
+    '{org} have changed how they play. Old reviews are out of date.',
+    '{org} look different lately. Someone rewrote the playbook.',
+  ],
 };

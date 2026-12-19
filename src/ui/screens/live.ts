@@ -14,6 +14,10 @@ import { Rng } from '../../engine/rng';
 import type { World } from '../../engine/world';
 import { cap } from '../helpers';
 import { headline } from '../../engine/text/headline';
+import { whyLine, styleOfRound } from './tactics';
+import { userOrg } from '../../engine/game';
+import { playOf } from '../../engine/playbook';
+import { STYLE_IDS, STYLE_NAME, BEATEN_BY, mainStyle, pure, type StyleId } from '../../engine/style';
 
 interface LiveState {
   mode: 'live' | 'replay' | 'round';
@@ -31,6 +35,7 @@ interface LiveState {
   oppTag: string; myTag: string; myName: string; oppName: string;
   ending: number;
   only?: number;            // single round replay
+  styleCall?: StyleId;      // half-time adjustment chosen
 }
 let L: LiveState | null = null;
 
@@ -113,11 +118,11 @@ export function render(app: App, arg?: string): string {
     <div class="scoreboard"><div class="tm">${esc(L!.myTag)}<div class="buy" id="buy0">${r ? BUY_LABEL[r.buy[0]] : ''}</div></div><div class="big"><span class="lime" id="s0">${sb[0]}</span> : <span class="coral" id="s1">${sb[1]}</span></div><div class="tm r">${esc(L!.oppTag)}<div class="buy" id="buy1">${r ? BUY_LABEL[r.buy[1]] : ''}</div></div></div>
     ${mapScore[0] + mapScore[1] > 0 ? `<div class="center dim" style="font-size:12px">Maps ${mapScore[0]}-${mapScore[1]}</div>` : ''}
     <div class="strip">${strip}</div>
-    <div class="mapbox"><div class="hud"><span>R${r?.n ?? ''}</span><span id="clock">1:40</span></div><canvas id="cv"></canvas></div>
+    <div class="mapbox"><div class="hud"><span>R${r?.n ?? ''}</span><span class="sty" data-testid="round-style">${esc(styleOfRound(r?.st))}</span><span id="clock">1:40</span></div><canvas id="cv"></canvas></div>
     <div class="caption" id="cap"><span class="alive" id="alive">5v5</span><span id="capline"></span></div>
     <div class="speed"><button class="btn small" data-act="lpause" id="bp">${icon('pause', 'ic s')}</button><button class="btn small ${L!.speed === 1 ? 'on' : ''}" data-act="lspeed" data-arg="1">1x</button><button class="btn small ${L!.speed === 2 ? 'on' : ''}" data-act="lspeed" data-arg="2">2x</button><button class="btn small" data-act="lkill" aria-label="skip to next kill">${icon('skip', 'ic s')}</button><input type="range" id="scrub" min="0" max="1000" value="0" aria-label="scrub"/></div>
     <div class="five" id="five"></div>
-    ${live ? `<div class="calls"><div class="inner"><button class="btn" data-act="lcall" data-arg="timeout" ${L!.timeoutsLeft <= 0 ? 'disabled' : ''}>${icon('timeout', 'ic s')}Timeout · ${L!.timeoutsLeft}</button><button class="btn" data-act="lcall" data-arg="pace">${icon('gauge', 'ic s')}${L!.pace < 0 ? 'Slow' : L!.pace > 0 ? 'Fast' : 'Normal'}</button><button class="btn" data-act="lcall" data-arg="sub">${icon('swap', 'ic s')}Sub</button></div></div>` : ''}
+    ${live ? `<div class="calls"><div class="inner"><button class="btn" data-act="lcall" data-arg="timeout" ${L!.timeoutsLeft <= 0 ? 'disabled' : ''}>${icon('timeout', 'ic s')}Timeout · ${L!.timeoutsLeft}</button><button class="btn" data-act="lcall" data-arg="pace">${icon('gauge', 'ic s')}${L!.pace < 0 ? 'Slow' : L!.pace > 0 ? 'Fast' : 'Normal'}</button><button class="btn" data-act="lcall" data-arg="sub">${icon('swap', 'ic s')}Sub</button><button class="btn" data-act="lcall" data-arg="style" data-testid="call-style">${icon('gauge', 'ic s')}${esc(L!.styleCall ? STYLE_NAME[L!.styleCall] : 'Style')}</button></div></div>` : ''}
   </div>`;
 }
 
@@ -236,12 +241,27 @@ export const actions: Screen['actions'] = {
       c.sub = { out: worst.id, in: bench[0].id };
       toast(`${bench[0].handle} in for ${worst.name} next round.`);
     }
+    if (what === 'style') {
+      // a half-time change: cycle to the style that beats what they have shown, then the others
+      const w = app.w!; const o = userOrg(w);
+      const mp = L.res.maps[L.mapIdx];
+      const theirs: Record<StyleId, number> = { tempo: 0, structure: 0, reads: 0 };
+      for (const x of mp.rounds.slice(0, L.roundIdx + 1)) { const s = x.st?.[1]; if (s) theirs[s]++; }
+      const counter = BEATEN_BY[STYLE_IDS.reduce((a, k) => (theirs[k] > theirs[a] ? k : a), 'tempo' as StyleId)];
+      const cur = L.styleCall ?? (o ? mainStyle(playOf(w, o).blend) : 'tempo');
+      const order = [counter, ...STYLE_IDS.filter((k) => k !== counter)];
+      const next = L.styleCall === undefined ? counter : order[(order.indexOf(cur) + 1) % 3];
+      L.styleCall = next;
+      c.style = pure(next);
+      toast(`${STYLE_NAME[next]} from the next half. New calls run a little rough at first.`);
+    }
     L.calls.set(key, c);
     reSim(app);
     const btns = app.root.querySelectorAll('.calls .btn');
     btns[0]?.toggleAttribute('disabled', L.timeoutsLeft <= 0);
     if (btns[0]) btns[0].innerHTML = `${icon('timeout', 'ic s')}Timeout · ${L.timeoutsLeft}`;
     if (btns[1]) btns[1].innerHTML = `${icon('gauge', 'ic s')}${L.pace < 0 ? 'Slow' : L.pace > 0 ? 'Fast' : 'Normal'}`;
+    if (btns[3]) btns[3].innerHTML = `${icon('gauge', 'ic s')}${esc(L.styleCall ? STYLE_NAME[L.styleCall] : 'Style')}`;
   },
 };
 
@@ -263,7 +283,7 @@ const resultView: Screen = {
     const keys = d.maps.flatMap((mp, mi) => mp.keyRounds.map((ri) => ({ mi, ri, r: mp.rounds[ri] }))).filter((x) => x.r?.events).slice(0, 3);
     return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>${esc(d.compName)}</h1></div>
       <div class="panel"><div class="row between"><div><div class="${won ? 'lime' : 'coral'}" style="font:600 13px var(--num);letter-spacing:.1em">${won ? 'WIN' : 'LOSS'}</div><div class="headline">${esc(hl)}</div></div>${opp ? mono(opp.name, opp.color, true) : ''}</div>
-      ${d.maps.map((mp) => `<div class="mt"><div class="row between" style="font-size:12px"><span class="dim">${esc(cap(mp.map))}</span><span class="num">${mp.score[0]}-${mp.score[1]}</span></div><div class="strip">${Array.from({ length: Math.max(24, mp.rounds.length) }, (_, i) => { const r = mp.rounds[i]; return `<i class="${r ? (r.winner === 0 ? 'w' : 'l') : ''}"></i>`; }).join('')}</div></div>`).join('')}</div>
+      ${d.maps.map((mp) => { const why = whyLine(mp, 0); return `<div class="mt"><div class="row between" style="font-size:12px"><span class="dim">${esc(cap(mp.map))}</span><span class="num">${mp.score[0]}-${mp.score[1]}</span></div><div class="strip">${Array.from({ length: Math.max(24, mp.rounds.length) }, (_, i) => { const r = mp.rounds[i]; return `<i class="${r ? (r.winner === 0 ? 'w' : 'l') : ''}"></i>`; }).join('')}</div>${why ? `<div class="why" data-testid="why">${esc(why)}</div>` : ''}</div>`; }).join('')}</div>
       <div class="panel"><h2><span>Ratings</span></h2>${lines.map((l: PlayerLine) => `<div class="rating"><span>${esc(w.players[l.id]?.handle ?? '?')}</span><div class="bar"><i class="${l.rating < 1 ? 'coral' : ''}" style="width:${(l.rating / maxR) * 100}%"></i></div><span class="num" style="text-align:right">${l.rating.toFixed(2)}</span></div>`).join('')}</div>
       ${keys.length ? `<div class="panel"><h2><span>Key rounds</span></h2><div class="btns">${keys.map((k) => `<button class="btn small" data-act="open" data-arg="live|round:${id}:${k.mi}:${k.ri}">${icon('play', 'ic s')}R${k.r.n}</button>`).join('')}</div></div>` : ''}
       <button class="btn primary wide" data-act="back">Done</button>`;

@@ -157,3 +157,33 @@ input.text, select.text { width: 100%; min-height: 44px; border-radius: 12px; bo
 
 .stat.range { grid-template-columns: 84px 1fr 52px; }
 .stat.range .v { white-space: nowrap; }
+
+/* round 2: tactics, opponent file, prep */
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.btn.on { border-color: var(--lime); color: var(--lime); }
+.tri { width: 100%; height: auto; display: block; touch-action: manipulation; cursor: crosshair; }
+.tri-body { fill: #1B2029; stroke: var(--line); stroke-width: 1.5; }
+.tri-corner { fill: var(--panel); stroke: var(--dim); stroke-width: 1.5; }
+.tri-label { fill: var(--text); font: 600 13px var(--num); }
+.tri-arrow { stroke: var(--gold); stroke-width: 1.6; opacity: 0.85; }
+.tri-head { fill: var(--gold); }
+.tri-reason { fill: var(--gold); font: 10.5px var(--ui); opacity: 0.9; }
+.tri-player circle { fill: #7FB3FF; opacity: 0.9; }
+.tri-player text { fill: var(--dim); font: 9.5px var(--ui); }
+.tri-team { fill: var(--lime); stroke: #11150A; stroke-width: 2; }
+.tri-teamlab { fill: #11150A; font: 700 8px var(--num); pointer-events: none; }
+.tri-opp { fill: var(--coral); opacity: 0.85; }
+.tri-opplab { fill: var(--coral); font: 600 9px var(--num); }
+.bar.dual > b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--gold); }
+.rangebar { display: grid; grid-template-columns: 96px 1fr 72px; gap: 8px; align-items: center; margin: 8px 0; font-size: 13px; }
+.rangebar .v { text-align: right; font-family: var(--num); font-size: 12px; }
+.rb { position: relative; height: 10px; background: #232833; border-radius: 5px; }
+.rb > i { position: absolute; top: 0; bottom: 0; background: rgba(242,193,78,0.5); border-radius: 5px; }
+.rb > b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--gold); }
+.matchline { font-size: 14px; color: var(--text); }
+.slots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.slot { border: 1px dashed var(--line); border-radius: 10px; padding: 8px 10px; font-size: 12px; color: var(--faint); text-align: center; }
+.slot.used { border-style: solid; color: var(--lime); border-color: rgba(200,242,80,0.4); }
+.why { margin-top: 6px; font-size: 13px; color: var(--text); }
+.hud .sty { color: var(--gold); font-size: 11px; }
+.how { margin: 6px 0; font-size: 13px; color: var(--dim); } .how b { color: var(--text); font-weight: 600; }

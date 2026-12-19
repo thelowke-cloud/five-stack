@@ -12,6 +12,7 @@ import * as Compete from './screens/compete';
 import * as OrgS from './screens/org';
 import * as Live from './screens/live';
 import * as Overlays from './screens/overlays';
+import * as Tactics from './screens/tactics';
 
 export type Tab = 'home' | 'squad' | 'scout' | 'compete' | 'org';
 export interface View { kind: string; arg?: string }
@@ -50,7 +51,7 @@ export class App {
     root.addEventListener('click', (e) => this.onClick(e));
     root.addEventListener('change', (e) => this.onChange(e));
     for (const t of TABS) this.views[`tab:${t.id}`] = t.screen;
-    Object.assign(this.views, Squad.VIEWS, Scout.VIEWS, Compete.VIEWS, OrgS.VIEWS, Live.VIEWS, Home.VIEWS);
+    Object.assign(this.views, Squad.VIEWS, Scout.VIEWS, Compete.VIEWS, OrgS.VIEWS, Live.VIEWS, Home.VIEWS, Tactics.VIEWS);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.onOpen(); else this.flushSave(); });
   }
 
