@@ -1,0 +1,28 @@
+name: Android debug APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - run: npx cap sync android
+      - run: ./gradlew assembleDebug
+        working-directory: android
+      - run: mkdir -p dist-apk && cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/five-stack-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: five-stack-debug-apk
+          path: dist-apk/five-stack-debug.apk

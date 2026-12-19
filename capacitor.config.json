@@ -1,0 +1,6 @@
+{
+  "appId": "app.fivestack.game",
+  "appName": "Five Stack",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#0D1014" }
+}
