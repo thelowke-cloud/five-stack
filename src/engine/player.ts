@@ -147,9 +147,20 @@ export function formWord(p: Player, tilt = 0): 'hot' | 'wild' | 'ok' | 'tilted' 
   return 'ok';
 }
 
+/** What the market pays for: weighted toward what wins rounds (aim and game sense). */
+export function marketValue(s: Stats): number {
+  return (s.aim * 2.6 + s.sense * 1.4 + s.util * 0.5 + s.clutch * 0.5 + s.comms * 0.5 + s.cons * 0.5) / 6.0;
+}
+
 export function wageAsk(p: Player, week: number): number {
-  const ov = overall(p.stats);
+  const ov = marketValue(p.stats);
   const age = ageOf(p, week);
   const base = Math.pow(Math.max(0, ov - 30), 2.1) * 0.55 + (p.potential - ov) * (age < 21 ? 8 : 2) + p.fame * 3;
   return Math.round(Math.max(20, base * traitNum(p.traits, 'wageMult')) / 10) * 10;
+}
+
+/** Chance a player misses a match: illness and burnout, driven by fatigue. */
+export function absenceChance(p: Player): number {
+  const f = Math.max(0, p.fatigue - 35) / 65;
+  return clamp(0.012 + f * f * 0.45 * (p.traits.includes('glass') ? 1.5 : 1), 0, 0.6);
 }

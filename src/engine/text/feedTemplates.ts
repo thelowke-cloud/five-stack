@@ -252,4 +252,9 @@ export const FEED: Record<string, string[]> = {
     'Level {level} {facility} done. The builders left a mess.',
     'The {facility} reaches level {level}.',
   ],
+  absent: [
+    '{player} is ill and misses the match. The bench gets a game.',
+    '{player} calls in sick. Fatigue, the physio says, in a tone.',
+    '{player} sits this one out. Burnt out, apparently.',
+  ],
 };

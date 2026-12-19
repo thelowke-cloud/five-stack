@@ -2,7 +2,7 @@
 // Everything is driven by an injected clock value passed in as `now`.
 import { Rng, clamp } from './rng';
 import { PACING, TIER_LEVEL, type TierKey } from './pacing';
-import { genPlayer, overall, developWeek, weeklyRecovery, ageOf, wageAsk, IMMORTAL3_RR, rankTier, rankName } from './player';
+import { genPlayer, overall, developWeek, weeklyRecovery, ageOf, wageAsk, IMMORTAL3_RR, rankTier, rankName, absenceChance } from './player';
 import { makeOrgName, makePersonName, REGIONS } from './names';
 import { makePatch, AGENT_BY_ID } from './agents';
 import { MAP_IDS } from './maps/maps';
@@ -16,6 +16,7 @@ import { scoutingWeek } from './scouting';
 import { transferWeek, ensureRosters } from './transfers';
 import { econWeek } from './economy';
 import { renderFeed } from './text/feed';
+import QUICKFIT from './quickfit.json';
 import { retirementCheck, dropSkin } from './career';
 import { maybeTryoutOffer, finishTraining } from './solo';
 import { scoutingTick } from './scouting';
@@ -494,9 +495,23 @@ function progressComps(w: World, rng: Rng) {
 // ------------------------------------------------------------------------------- match sides
 
 export function orgSide(w: World, org: Org, oppId: string | null, matchId?: string): MatchSide {
-  const ps = org.roster.map((id) => w.players[id]).filter((p) => p && !p.retired);
-  const starters = ps.slice(0, 5);
-  const bench = ps.slice(5);
+  const all = org.roster.map((id) => w.players[id]).filter((p) => p && !p.retired);
+  // illness and burnout: tired players can miss a match; the bench covers
+  const ar = new Rng(`abs:${matchId ?? w.week}:${org.id}`);
+  const out = all.slice(0, 5).filter((p) => !p.isUser && ar.chance(absenceChance(p)));
+  let ps = all.filter((p) => !out.includes(p));
+  if (ps.length < 5) ps = all; // nobody to cover: they play through it
+  else if (org.isUser && matchId && out.length) for (const p of out) feed(w, 'absent', { player: p.handle }, { important: true });
+  // rotate tired starters when a fresh bench player is close enough
+  const rotate = org.isUser ? w.orders.rotateTired !== false : true;
+  const st0 = ps.slice(0, 5), bn0 = ps.slice(5);
+  if (rotate) for (let i = 0; i < st0.length; i++) {
+    if (st0[i].isUser) continue;
+    const b = bn0.findIndex((x) => st0[i].fatigue > 60 && x.fatigue < st0[i].fatigue - 25 && overall(x.stats) >= overall(st0[i].stats) - 6);
+    if (b >= 0) { const t = st0[i]; st0[i] = bn0[b]; bn0[b] = t; }
+  }
+  const starters = st0;
+  const bench = bn0;
   const langs = new Map<string, number>();
   for (const p of starters) langs.set(p.lang, (langs.get(p.lang) ?? 0) + 1);
   const shared = Math.max(...langs.values(), 0);
@@ -526,23 +541,48 @@ export function skinSetBonus(w: World): number {
   return b;
 }
 
-/** A team's strength for the fast model and seeding. Coefficients fitted to the spatial sim (see BALANCE.md). */
-export const QUICK = { aim: 0.33, sense: 0.17, util: 0.13, clutch: 0.08, cons: 0.1, comms: 0.06, igl: 0.13, map: 9, scale: 7.5 };
-export function teamPowerQuick(w: World, orgId: string, map?: string): number {
+/** Team features for the fast model: the same effective-stat adjustments the full sim applies. */
+export function teamFeatures(w: World, orgId: string, map?: string): number[] {
   const o = w.orgs[orgId];
-  if (!o) return 0;
-  const st = o.roster.slice(0, 5).map((id) => w.players[id]).filter(Boolean);
-  if (!st.length) return 0;
-  let s = 0;
-  for (const p of st) s += p.stats.aim * QUICK.aim + p.stats.sense * QUICK.sense + p.stats.util * QUICK.util + p.stats.clutch * QUICK.clutch + p.stats.cons * QUICK.cons + p.stats.comms * QUICK.comms + p.form * 0.5 - p.fatigue * 0.06 + (p.morale - 50) * 0.04;
-  s /= st.length;
-  const igl = st.find((p) => p.id === o.igl);
-  s += (igl ? (igl.stats.comms + igl.stats.sense) / 2 : 30) * QUICK.igl;
-  if (map) s += ((o.mapPrefs[map] ?? 0.3) - 0.5) * QUICK.map;
-  return s / (QUICK.aim + QUICK.sense + QUICK.util + QUICK.clutch + QUICK.cons + QUICK.comms + QUICK.igl);
+  const st = o ? o.roster.slice(0, 5).map((id) => w.players[id]).filter(Boolean) : [];
+  if (!st.length) return [30, 30, 30, 30, 30, 30, 30];
+  const adj = (p: Player, k: keyof Player['stats']) => {
+    let v = p.stats[k] + p.form * 0.6 + (p.morale - 50) / 10 * (k === 'aim' ? 0.6 : k === 'cons' ? 0.8 : 0.3);
+    v -= p.fatigue * ({ aim: 0.12, cons: 0.15, sense: 0.08, comms: 0.06, util: 0.06, clutch: 0 } as Record<string, number>)[k];
+    if (map && (k === 'util' || k === 'sense')) v += ((o!.mapPrefs[map] ?? 0.3) - 0.5) * (k === 'util' ? 16 : 10);
+    return v;
+  };
+  const keys = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms'] as const;
+  const f: number[] = keys.map((k) => st.reduce((s, p) => s + adj(p, k), 0) / st.length);
+  const igl = st.find((p) => p.id === o!.igl);
+  f.push(igl ? (igl.stats.comms + igl.stats.sense) / 2 : 30);
+  return f;
 }
 
-/** Fast match model for bot-vs-bot games: per-round logistic on team strength, same economy-free scoring. */
+/** Fitted per-band round-win weights (scripts/fit-quick.ts), interpolated by level. */
+export function quickWeights(level: number): number[] {
+  const bands = (QUICKFIT as { bands: { level: number; w: Record<string, number> }[] }).bands;
+  const keys = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl'];
+  const vec = (b: { w: Record<string, number> }) => keys.map((k) => b.w[k] ?? 0);
+  if (level <= bands[0].level) return vec(bands[0]);
+  for (let i = 1; i < bands.length; i++) if (level <= bands[i].level) {
+    const t = (level - bands[i - 1].level) / (bands[i].level - bands[i - 1].level);
+    const a = vec(bands[i - 1]), b = vec(bands[i]);
+    return a.map((x, j) => x + (b[j] - x) * t);
+  }
+  return vec(bands[bands.length - 1]);
+}
+
+/** Strength for seeding: features weighted at the team's own level, in rough stat points. */
+export function teamPowerQuick(w: World, orgId: string, map?: string): number {
+  const f = teamFeatures(w, orgId, map);
+  const lvl = (f[0] + f[1] + f[2]) / 3;
+  const wt = quickWeights(lvl);
+  const norm = wt.reduce((s, x) => s + Math.max(0, x), 0) || 1;
+  return f.reduce((s, x, i) => s + x * Math.max(0, wt[i]), 0) / norm;
+}
+
+/** Fast match model for bot-vs-bot games: per-round logistic on fitted feature weights. */
 export function quickMatch(w: World, m: MatchRec, rng: Rng): { winner: 0 | 1; maps: [number, number][] } {
   const need = Math.ceil(m.bo / 2);
   const won: [number, number] = [0, 0];
@@ -551,9 +591,13 @@ export function quickMatch(w: World, m: MatchRec, rng: Rng): { winner: 0 | 1; ma
   let k = 0;
   while (won[0] < need && won[1] < need) {
     const map = pool[k++ % pool.length];
-    const pa = teamPowerQuick(w, m.a!, map), pb = teamPowerQuick(w, m.b!, map);
-    const form = rng.gauss(0, 2.2);
-    const p = 1 / (1 + Math.exp(-((pa - pb) + form) / QUICK.scale));
+    const fa = teamFeatures(w, m.a!, map), fb = teamFeatures(w, m.b!, map);
+    const lvl = (fa[0] + fb[0] + fa[1] + fb[1]) / 4;
+    const wt = quickWeights(lvl);
+    let z = 0;
+    for (let i = 0; i < wt.length; i++) z += wt[i] * (fa[i] - fb[i]);
+    z += rng.gauss(0, 0.18); // today's form
+    const p = 1 / (1 + Math.exp(-z));
     const sc: [number, number] = [0, 0];
     let n = 0;
     while (true) {

@@ -18,6 +18,7 @@ export interface StandingOrders {
   vetoAuto: boolean;
   mapBans?: string[];        // user-preferred bans, in order
   mapPicks?: string[];
+  rotateTired?: boolean;     // bench tired starters when a fresh player is close enough
 }
 export const DEFAULT_ORDERS: StandingOrders = { pace: 0, autoTimeout: true, ecoDiscipline: 0.6, vetoAuto: true };
 
@@ -172,7 +173,7 @@ function effStats(p: Player, side: MatchSide, ctx: MatchCtx, live: Live, map: st
   s.aim -= live.tilt * 0.11; s.sense -= live.tilt * 0.09; s.cons -= live.tilt * 0.12; s.comms -= live.tilt * 0.06;
   s.aim += live.conf; s.cons += live.conf;
   // fatigue
-  s.aim -= p.fatigue * 0.07; s.cons -= p.fatigue * 0.09; s.sense -= p.fatigue * 0.04;
+  s.aim -= p.fatigue * 0.12; s.cons -= p.fatigue * 0.15; s.sense -= p.fatigue * 0.08; s.comms -= p.fatigue * 0.06; s.util -= p.fatigue * 0.06;
   // stage pressure: composure from clutch and big-match experience
   const exp = Math.min(1, p.matches / 120);
   const composure = clamp(1 - p.stats.clutch / 110 - exp * 0.25, 0, 1);
@@ -182,7 +183,7 @@ function effStats(p: Player, side: MatchSide, ctx: MatchCtx, live: Live, map: st
   s.util += (ms - 0.5) * 16; s.sense += (ms - 0.5) * 10;
   // agent proficiency
   const pr = profOn(p, situ.agent);
-  s.util -= (1 - pr) * 14; s.aim -= (1 - pr) * 4;
+  s.util -= (1 - pr) * 26; s.aim -= (1 - pr) * 6; s.sense -= (1 - pr) * 6;
   // chemistry and skins (capped)
   s.comms += side.chemistry * 0.8; s.sense += side.chemistry * 0.25;
   const skin = Math.min(0.05, side.skinBonus);
@@ -230,7 +231,9 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
   const matchForm = new Map<string, number>();
   for (const t of [...starters, A.bench, B.bench]) for (const p of t) {
     const cons = clamp(p.stats.cons + traitMods(p.traits, 'always').cons! || p.stats.cons, 1, 100);
-    matchForm.set(p.id, rng.gauss(0, 1.2 + (100 - cons) / 11));
+    // off nights cost more than good nights give: an inconsistent player is worse on average over a season
+    const spread = 1.2 + (100 - cons) / 11;
+    matchForm.set(p.id, rng.gauss(-spread * 0.35, spread));
   }
   // playbook memory: own habits plus what prep says about the opponent
   const mem: [TeamMemory, TeamMemory] = [newMemory(), newMemory()];

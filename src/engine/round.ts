@@ -106,9 +106,9 @@ interface ActiveUtil { id: number; u: UtilKind; x: number; y: number; x2: number
 const DT = 0.2;
 /** Duel and utility tuning (see BALANCE.md for how these were set). */
 export const T = {
-  reactFloor: 0.14, reactSpan: 0.5, reactScale: 28, accSpan: 0.9, accScale: 35, utilMid: 55, utilWidth: 7, senseReact: 0.0014, turnBase: 0.6, turnSense: 0.0048, clutchReact: 0.0016,
+  reactFloor: 0.14, reactSpan: 0.55, reactScale: 22, accSpan: 1.0, accScale: 25, utilMid: 62, utilWidth: 6, senseReact: 0.0014, turnBase: 0.6, turnSense: 0.0048, clutchReact: 0.0016,
   accBase: 1.3, accDiv: 320, flashDelay: 0.45, flashRadius: 15, flashBase: 0.3, flashUtil: 1.3, holdBonus: 0.12, revealReact: 0.06,
-  calloutReveal: 2.2, spotReveal: 1.6, rotateDelayPerIgl: 0.055,
+  calloutReveal: 2.2, spotReveal: 1.6, rotateDelayPerIgl: 0.085,
 };
 const TAU = Math.PI * 2;
 
@@ -704,7 +704,7 @@ export class RoundSim {
     carrier.spikeCarrier = true;
     this.emit({ t: 0, k: 'pickup', p: carrier.i });
     for (const p of sorted) {
-      const spacing = 1.1 + Math.abs(this.rng.normal()) * (100 - comms) / 45;
+      const spacing = 1.0 + Math.abs(this.rng.normal()) * (100 - comms) / 28;
       if (p === lurkerCandidate && this.stratType !== 'rush') {
         p.group = 2;
         const other = this.tac.lanes[this.altSite];
@@ -759,7 +759,10 @@ export class RoundSim {
     const atk = this.ps.filter((p) => p.side === 'atk' && p.alive);
     const comms = atk.reduce((s, p) => s + this.stat(p, 'comms'), 0) / Math.max(1, atk.length);
     // utility before the go: controller smokes the holds, initiator reveals, sentinel walls
-    const holds = this.tac.smokeSpots[site];
+    // the standard spots: where defenders who watch this door actually stand (teams know the common angles)
+    const lane0 = this.lanes[0];
+    const occupied = this.ps.filter((q) => q.alive && q.side === 'def' && !q.moving && (this.tac.inSite[site][q.node] || this.tac.distToSite[site][q.node] < 5) && this.m.sight[q.node * this.n + lane0.door]).map((q) => q.node);
+    const holds = occupied.length ? [...occupied, ...this.tac.smokeSpots[site]] : this.tac.smokeSpots[site];
     let delay = 0;
     for (const p of atk) {
       if (p.fetching) continue;
@@ -780,8 +783,8 @@ export class RoundSim {
       }
       if ((p.util.molly ?? 0) > 0 && this.tac.holds[site].length) {
         // burn the angle that watches the door
-        const h = this.tac.holds[site].find((x) => x.watch === lane.door) ?? this.tac.holds[site][0];
-        const hn = this.m.nodes[h.node];
+        const h = occupied[occupied.length - 1] ?? (this.tac.holds[site].find((x) => x.watch === lane.door) ?? this.tac.holds[site][0]).node;
+        const hn = this.m.nodes[h];
         this.schedule(this.t + 0.8 + this.rng.range(0, 0.6), () => this.throwUtil(p, 'molly', hn.x, hn.y));
       }
       if (p.inp.util.recon) {
@@ -823,7 +826,9 @@ export class RoundSim {
     if (!flasher) return;
     const site = this.siteOfNode(nextNode)!;
     const c = this.m.nodes[this.tac.siteCenter[site]], d = this.m.nodes[nextNode];
-    const tx = d.x + (c.x - d.x) * 0.35, ty = d.y + (c.y - d.y) * 0.35;
+    const watcher = this.ps.find((q) => q.alive && q.side === 'def' && !q.moving && this.m.sight[q.node * this.n + nextNode]);
+    const aimAt = watcher ? this.m.nodes[watcher.node] : c;
+    const tx = d.x + (aimAt.x - d.x) * 0.4, ty = d.y + (aimAt.y - d.y) * 0.4;
     // timed to pop as the entry steps through the door; poor comms gets the timing wrong
     const a = this.m.nodes[p.node];
     const travel = Math.hypot(d.x - a.x, d.y - a.y) / Math.max(p.speed, WALK_SPEED);
@@ -1156,7 +1161,7 @@ export class RoundSim {
       // the shot-caller's read: what the team has seen of the defence decides where the go goes
       const igl = this.inp.atk.igl;
       let s: 'A' | 'B' = this.site;
-      const readChance = this.stratType === 'default' ? igl / 100 : Math.max(0, (igl - 35) / 90);
+      const readChance = this.stratType === 'default' ? igl / 100 : clamp((igl - 30) / 55, 0, 0.95);
       if (this.rng.chance(readChance)) {
         const nA = this.defNear('A'), nB = this.defNear('B');
         if (Math.abs(nA - nB) >= 1) s = nA < nB ? 'A' : 'B';

@@ -96,6 +96,7 @@ One line, at most 90 characters after filling. Three are visible on Home.
 | facilityBuilt | facility, level |
 | signed | player, wage |
 | released | player |
+| absent | player |
 
 ## Drama cards (`src/engine/events/*.ts`)
 A card is a portrait monogram, one sentence, two or three buttons. Each button shows its effects as chips
