@@ -26,6 +26,8 @@ Scripts: `scripts/r4-checks.ts` (`plays`, `depth`, `pool`, `rest`, `copy`; full 
   the whole save is under its budget (history test).
 
 ### New checks
+Measured before the final loop retune (the stall timing, the Tempo drill, Reads' pre-aim and recon), which changes
+only styled rounds; the field here plays an even blend.
 
 | Check | Result | Status |
 |---|---|---|
