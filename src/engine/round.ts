@@ -10,6 +10,7 @@ import {
   type RoundEvent, type UtilKind, type SoundKind, ROUND_TIME, SPIKE_TIME, PLANT_TIME, DEFUSE_TIME, RUN_SPEED, WALK_SPEED, DASH_SPEED,
 } from './events';
 import { spotsOf, type Spots } from './spots';
+import { playById, type PlayDef } from './plays';
 import { mapTactics, type Lane, type MapTactics } from './tactics';
 
 export interface SimPlayerIn {
@@ -58,6 +59,7 @@ export interface TeamIn {
   stackFor?: 'A' | 'B';   // preparation: stack this site (their pistol habit)
   holdFor?: 'A' | 'B';    // preparation: keep a molly back for their favourite execute
   move?: import('./plan').Movement;   // a team-wide movement call (players with their own plan keep theirs)
+  play?: { id: string; fam: number };  // the play the caller chose for this round (plays.ts) and how well it is known
 }
 
 export interface RoundInput {
@@ -97,6 +99,7 @@ export interface RoundResult {
   opening: string;
   site: 'A' | 'B' | null;
   setup: string;
+  plays: [string | null, string | null];   // [atk, def] play ids from the teams' books (null: improvised)
   kills: KillRec[];
   planted: boolean;
   plantT: number;          // when the spike went down (-1 if it did not)
@@ -251,6 +254,8 @@ export class RoundSim {
   heardGroup = { A: new Map<number, number>(), B: new Map<number, number>() };   // attacker -> last time heard near the site
   fakeBit = false;
   setupCount = { A: 0, B: 0, mid: 0 };
+  atkPlay: PlayDef | null = null; defPlay: PlayDef | null = null;
+  famA = 1; famD = 1;   // how well each side knows the play it runs this round (1 when no play is set)
 
   constructor(public inp: RoundInput) {
     this.m = inp.map; this.rng = inp.rng; this.log = inp.log; this.n = inp.map.nodes.length;
@@ -1057,7 +1062,10 @@ export class RoundSim {
       // good callers vary; a structured team runs its rehearsed execute again
       if (mem.lastStrat === o.id) o.w *= st === 'structure' ? 1 + ST.sRepeat * q : 0.55 + (100 - igl) / 200;
     }
-    const pick = this.inp.forceStrat ?? this.rng.weighted(opts.map((o) => o.id), opts.map((o) => o.w));
+    // a play from the team's book fixes the opening; without one the caller improvises as before
+    const ap = this.inp.atk.play ? playById(this.inp.atk.play.id) : undefined;
+    if (ap?.atk) { this.atkPlay = ap; this.famA = this.inp.atk.play!.fam; }
+    const pick = this.inp.forceStrat ?? ap?.atk?.opening ?? this.rng.weighted(opts.map((o) => o.id), opts.map((o) => o.w));
     this.opening = pick;
     const type = pick.split(':')[0];
     const rest = pick.slice(type.length + 1);
@@ -1108,7 +1116,7 @@ export class RoundSim {
     const sorted = [...atk].sort((a, b) => order[a.inp.role] - order[b.inp.role] + pw(a) - pw(b) + (a.inp.behaviour === 'aggressive' ? -0.5 : 0) - (b.inp.behaviour === 'aggressive' ? -0.5 : 0));
     const planLurker = atk.find((p) => p.inp.plan?.job === 'lurker');
     const lurkP = this.as === 'reads' ? 0.35 + ST.rLurk * this.qa : this.as ? 0.35 * (1 - this.qa) : 0.35;
-    const lurkerCandidate = planLurker ?? (this.as && this.as !== 'reads' && this.qa > 0.5 ? undefined : atk.find((p) => p.inp.behaviour === 'lurker')) ?? (this.stratType !== 'rush' && this.rng.chance(lurkP) ? sorted[3] : undefined);
+    const lurkerCandidate = planLurker ?? (this.atkPlay?.atk?.lurker ? atk.find((p) => p.inp.behaviour === 'lurker') ?? sorted[3] : undefined) ?? (this.as && this.as !== 'reads' && this.qa > 0.5 ? undefined : atk.find((p) => p.inp.behaviour === 'lurker')) ?? (this.stratType !== 'rush' && this.rng.chance(lurkP) ? sorted[3] : undefined);
     const spaceK = this.as === 'tempo' ? 1 - ST.tSpacing * this.qa : this.as === 'structure' ? 1 - 0.25 * this.qa : 1;
     const comms = atk.reduce((s, p) => s + this.stat(p, 'comms'), 0) / 5;
     let k = 0;
@@ -1198,12 +1206,14 @@ export class RoundSim {
         continue;
       }
       const lane = this.lanes.length > 1 && p.group <= 1 ? this.lanes[p.group % this.lanes.length] : this.lanes[0];
-      const timingErr = Math.abs(this.rng.normal()) * (100 - this.stat(p, 'comms')) / 40 * sync * syncErr;
+      // a play the team barely knows: utility goes out of step and people arrive late
+      const unk = 1 - this.famA;
+      const timingErr = Math.abs(this.rng.normal()) * (100 - this.stat(p, 'comms')) / 40 * sync * syncErr * (1 + 2 * unk) + this.rng.range(0, 1.5 * unk);
       if (p.inp.util.smoke && holds.length) {
         for (let s = 0; s < Math.min(p.inp.util.smoke ?? 0, 2); s++) {
           const h = holds[s % holds.length];
           const [sx, sy] = this.tac.ctDoors[site].includes(h) ? [this.m.nodes[h].x, this.m.nodes[h].y] : this.tac.smokePoint(h, lane.door);
-          this.schedule(this.t + 0.3 + s * 0.4 + this.rng.range(-0.5, 0.5) * (100 - comms) / 50 * sync, () => this.throwUtil(p, 'smoke', sx, sy));
+          this.schedule(this.t + 0.3 + s * 0.4 + this.rng.range(-0.5, 0.5) * (100 - comms) / 50 * sync * (1 + 2 * (1 - this.famA)), () => this.throwUtil(p, 'smoke', sx, sy));
         }
       }
       if ((p.util.molly ?? 0) > 0 && this.tac.holds[site].length) {
@@ -1269,7 +1279,7 @@ export class RoundSim {
     // timed to pop as the entry steps through the door; poor comms gets the timing wrong
     const a = this.m.nodes[p.node];
     const travel = Math.hypot(d.x - a.x, d.y - a.y) / Math.max(p.speed, WALK_SPEED);
-    const err = this.rng.normal() * (100 - (this.stat(p, 'comms') + this.stat(flasher, 'util')) / 2) / 120 * (this.as === 'structure' ? 1 - ST.sSync * this.qa : 1);
+    const err = this.rng.normal() * (100 - (this.stat(p, 'comms') + this.stat(flasher, 'util')) / 2) / 120 * (this.as === 'structure' ? 1 - ST.sSync * this.qa : 1) * (1 + 1.5 * (1 - this.famA));
     const pause = 0.5;
     p.waitUntil = Math.max(p.waitUntil, this.t + pause);
     this.schedule(this.t + pause + Math.max(0.05, travel * 0.85 + err), () => { if (flasher.alive) this.throwUtil(flasher, 'flash', tx, ty); });
@@ -1299,7 +1309,9 @@ export class RoundSim {
     ];
     if (ds === 'structure') for (const x of setups) x.w *= x.id === '2-1-2' || x.id === '3-0-2' || x.id === '2-0-3' ? 1 + 2 * qd : 1 - 0.8 * qd;
     if (ds === 'reads') for (const x of setups) if (x.mid >= 2) x.w *= 1 + ST.rMid * qd * Math.max(0, 1 - Math.abs(lean) / 1.5);
-    const s = this.rng.weighted(setups, setups.map((x) => x.w));
+    const dp = this.inp.def.play ? playById(this.inp.def.play.id) : undefined;
+    if (dp?.def) { this.defPlay = dp; this.famD = this.inp.def.play!.fam; }
+    const s = (dp?.def && setups.find((x) => x.id === dp.def!.setup)) || this.rng.weighted(setups, setups.map((x) => x.w));
     this.setup = s.id;
     this.setupCount = { A: s.a, B: s.b, mid: s.mid };
     // assign: sentinels anchor, duelists to mid/aggressive, rest fill
@@ -1354,7 +1366,7 @@ export class RoundSim {
       let h = this.rng.weighted(list, pickW);
       const f0 = firstOn[slot];
       // preparation: the crossfire on their favourite site is set up in practice, not called on the fly
-      const prepX = PREP.on && this.inp.def.holdFor === slot ? PREP.cross * (this.inp.def.memory.prep ?? 0) : 0;
+      const prepX = Math.max(PREP.on && this.inp.def.holdFor === slot ? PREP.cross * (this.inp.def.memory.prep ?? 0) : 0, this.defPlay?.def?.cross === slot ? 0.4 + 0.6 * this.famD : 0);
       if (VIS.on && VIS.cross && f0 && slot !== 'mid' && this.rng.chance(Math.max(prepX, clamp((comms - 40) / 45, 0, 0.9)))) {
         const w0 = this.dirTo(f0.node, f0.watch);
         const cross = list.filter((c) => c.watch === f0.watch && c.node !== f0.node && angDiff(w0, this.dirTo(c.node, c.watch)) > Math.PI / 4);
@@ -1366,7 +1378,7 @@ export class RoundSim {
       // tempo: everyone but the anchors pushes forward for an early pick
       const peekP = p.inp.behaviour === 'aggressive' ? 0.6 : p.inp.role === 'duelist' ? 0.15 : 0;
       const pr = p.inp.plan?.risk;
-      const wantPeek = p.inp.plan ? (pr === 'aggressive' || (p.inp.plan.job === 'entry' && pr !== 'safe')) && p.inp.plan.job !== 'anchor' : ds === 'tempo' ? this.rng.chance(Math.max(peekP, p.inp.role === 'sentinel' ? 0.1 * qd : ST.tPeek * qd)) : ds === 'structure' ? this.rng.chance(peekP * (1 - 0.8 * qd)) : this.rng.chance(peekP);
+      const wantPeek = this.defPlay?.def?.push && !p.inp.plan ? p.inp.role !== 'sentinel' && slot !== 'mid' : p.inp.plan ? (pr === 'aggressive' || (p.inp.plan.job === 'entry' && pr !== 'safe')) && p.inp.plan.job !== 'anchor' : ds === 'tempo' ? this.rng.chance(Math.max(peekP, p.inp.role === 'sentinel' ? 0.1 * qd : ST.tPeek * qd)) : ds === 'structure' ? this.rng.chance(peekP * (1 - 0.8 * qd)) : this.rng.chance(peekP);
       if (slot !== 'mid' && wantPeek && this.tac.peeks[slot].length) {
         const pk = this.rng.pick(this.tac.peeks[slot]);
         this.setPath(p, pk.node, 'peek', { speed: RUN_SPEED });
@@ -1405,6 +1417,10 @@ export class RoundSim {
       }
     }
     for (const p of def) if ((p as P & { slot?: string }).slot === 'A') mem; // noop: keep slot info
+    // a setup the team barely knows: people get to their spots late
+    if (this.defPlay) for (const p of def) p.waitUntil = Math.max(p.waitUntil, this.t + this.rng.range(0, 2.5 * (1 - this.famD)));
+    if (this.atkPlay) this.emit({ t: 0, k: 'call', side: 'atk', c: 'play:' + this.atkPlay.name });
+    if (this.defPlay) this.emit({ t: 0, k: 'call', side: 'def', c: 'play:' + this.defPlay.name });
   }
 
   defRotate(site: 'A' | 'B', reason: string) {
@@ -1951,7 +1967,7 @@ export class RoundSim {
     this.result = {
       styles: [this.as, this.ds], sc: this.sc,
       lurkers: this.ps.filter((p) => p.group === 2).map((p) => p.i), planSave: this.planSave, clutchT: this.clutchT, clutchP: this.clutchP, clutchMode: this.clutchMode,
-      winner, reason, duration: this.t, opening: this.opening, site: hit, setup: this.setup,
+      winner, reason, duration: this.t, opening: this.opening, site: hit, setup: this.setup, plays: [this.atkPlay?.id ?? null, this.defPlay?.id ?? null],
       kills: this.kills, planted: this.plantedAt >= 0, planter: this.planter, defuser: this.defuser, survivors, clutch,
       events: this.ev, calls: this.calls, firstContactT: this.firstContactT, perc: this.finishPerc(), plantT: this.plantedAt,
       utilThrown: this.ps.map((p) => p.utilThrown), utilUseful: this.ps.map((p) => p.utilUseful),

@@ -130,7 +130,7 @@ export interface World {
   practiceFocus: Record<string, number>;  // map -> practice weight
   trainingFocus: StatKey | null;
   reviews?: Record<string, string[]>;      // opponent org id -> reviewed record keys
-  prep?: { key: string; used: string[] };  // prep slots spent for the next match
+  prep?: { key: string; used: string[]; answer?: Record<string, string> };  // prep slots spent for the next match; per map, the defence play set as the answer
   scrims?: { at: number; week: number; opp: string; won: boolean; score: string; hidden: boolean; detail?: string }[];
   relations?: Record<string, number>;      // org id -> relationship (-10..10), for scrim requests
   milestones?: Record<string, number>;     // milestone id -> when reached

@@ -5,7 +5,9 @@ import type { World } from './world';
 import type { Org, Player } from './types';
 import type { MatchSide, MapResult } from './match';
 import type { StyleIn } from './round';
-import { PACING } from './pacing';
+import { PACING, TIER_KEYS } from './pacing';
+import { starterBook, botBook, weeklyFade, practiseBook, useFam, encodePl, samplePl, BOOK, type Book } from './plays';
+import { isOpen } from './unlocks';
 import {
   initPlay, teamFit, styleInput, styleQ, pushRec, sampleRec, practise, driftProfile, mainStyle, estimate, adaptiveTier,
   type PlayState, type PlayRec, type StyleBlend, type StyleId, type Estimate, STYLE_IDS,
@@ -33,6 +35,27 @@ export function sideStyle(w: World, org: Org, st: Player[]): { style: StyleIn; f
   const ps = playOf(w, org);
   const fit = teamFit(st, org.igl);
   return { style: styleInput(ps.blend, fit, ps.fam), fit, q: styleQ(fit, ps.fam) };
+}
+
+// ------------------------------------------------------------------------------- the book (plays.ts)
+const botBooks = new Map<string, { key: string; book: Book }>();
+/** How many plays a side can keep active on a map: four, then more through the unlock track (bots: by tier). */
+export function bookCap(w: World, org: Org): number {
+  if (org.isUser) return BOOK.startCap + (isOpen(w, 'book5') ? 1 : 0) + (isOpen(w, 'book6') ? 1 : 0) + (isOpen(w, 'book7') ? 1 : 0);
+  return Math.min(BOOK.maxCap, BOOK.startCap + Math.floor(Math.max(0, TIER_KEYS.indexOf(org.tier as typeof TIER_KEYS[number])) / 2));
+}
+/** A team's playbook. Yours is stored and grows; a bot's is derived from its style, familiarity and tier, and changes
+ *  only when its version moves (slowly, or when it changes its style), so it costs nothing in the save. */
+export function bookOf(w: World, org: Org): Book {
+  if (org.isUser) return (org.book ??= starterBook());
+  const ps = playOf(w, org);
+  const cap = bookCap(w, org);
+  const key = `${org.bookV ?? 0}:${cap}:${STYLE_IDS.map((k) => Math.round(ps.blend[k] * 10) + '/' + Math.round(ps.fam[k] * 10)).join(',')}`;
+  const hit = botBooks.get(org.id);
+  if (hit && hit.key === key) return hit.book;
+  const book = botBook(ps.blend, ps.fam, cap, new Rng(`book:${w.seed}:${org.id}:${org.bookV ?? 0}`));
+  botBooks.set(org.id, { key, book });
+  return book;
 }
 
 // ------------------------------------------------------------------------------- reviews
@@ -98,7 +121,10 @@ function recFromMap(mr: MapResult, ti: 0 | 1, id: string, week: number, opp: str
     if (r.fc !== undefined && r.fc >= 0) { x += r.fc; xn++; }
     if ((r.n === 1 || r.n === 13) && r.site && !p) p = r.site === 'A' ? 1 : 2;
   }
-  return { id, w: week, o: opp, m: mr.map, r: atk.length, st, a, h, p, e, x: xn ? Math.round(x / xn * 10) / 10 : 0, ...(scrim ? { sc: true } : {}) };
+  const counts: Record<string, number> = {};
+  for (const r of mr.rounds) { const id = r.plays?.[ti]; if (id) counts[id] = (counts[id] ?? 0) + 1; }
+  const pl = encodePl(mr.map, counts);
+  return { id, w: week, o: opp, m: mr.map, r: atk.length, st, a, h, p, e, x: xn ? Math.round(x / xn * 10) / 10 : 0, ...(scrim ? { sc: true } : {}), ...(pl ? { pl } : {}) };
 }
 
 /** After every match: records for both teams, playbook familiarity, and the drift trigger. */
@@ -112,7 +138,10 @@ export function recordMatch(w: World, matchId: string, aId: string, bId: string,
       const rec = mp.full ? recFromMap(mp.full, ti, matchId, w.week, opp.id, scrim)
         : sampleRec(ps.prof, matchId, w.week, opp.id, mp.map, Math.round((mp.score[0] + mp.score[1]) / 2), rng);
       if (scrim) rec.sc = true;
+      if (!mp.full) { const n = Math.round((mp.score[0] + mp.score[1]) / 2); const pl = samplePl(bookOf(w, org), mp.map, n, n, rng); if (pl) rec.pl = pl; }
       pushRec(ps, rec);
+      // your plays: every round run makes the team a little more familiar with it
+      if (org.isUser && mp.full?.playRecs) for (const [id, [a, b]] of Object.entries(mp.full.playRecs[ti])) useFam(bookOf(w, org), id, a + b);
     }
     // playing the book is practising it
     practise(ps, ps.blend, (scrim ? 0.03 : 0.015) * maps.length);
@@ -124,6 +153,7 @@ export function recordMatch(w: World, matchId: string, aId: string, bId: string,
       // a third loss to the same counter: the team changes its book
       if (ps.lossesTo[oppMain] >= 3 && rng.chance(0.5)) {
         driftProfile(ps, rng, w.week, 'counter', startersOf(w, org));
+        org.bookV = (org.bookV ?? 0) + 1;
       }
     }
   }
@@ -145,6 +175,9 @@ export function weeklyPlaybook(w: World, rng: Rng) {
     if (!org.isUser) ps.adapt = adaptiveTier(org.tier);
     // a playbook nobody runs fades a little
     for (const k of STYLE_IDS) ps.fam[k] = clamp(ps.fam[k] - 0.003, 0.1, 1);
+    // plays: a bot swaps part of its book now and then; yours fades where you did not use it
+    if (!org.isUser && rng.chance(0.02)) org.bookV = (org.bookV ?? 0) + 1;
+    if (org.isUser && org.book) weeklyFade(org.book);
   }
 }
 /** A new patch: every team's habits move. */
@@ -170,6 +203,7 @@ export function usePrep(w: World, matchId: string, oppId: string, action: PrepAc
   if (action === 'practice') {
     const before = ps.fam[mainStyle(ps.blend)];
     practise(ps, ps.blend, 0.06 + analystOf(w, org) * 0.02);
+    practiseBook(bookOf(w, org), BOOK.practice + analystOf(w, org) * 0.02);
     line = `Playbook ${Math.round(before * 100)} → ${Math.round(ps.fam[mainStyle(ps.blend)] * 100)}`;
   } else if (action === 'review') {
     const n = reviewMore(w, oppId);

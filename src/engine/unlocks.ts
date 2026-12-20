@@ -46,6 +46,9 @@ const AUTHORED: TrackItem[] = [
   // team stage (points counted from the day the team was formed)
   { id: 'compete', name: 'Compete', what: 'Tables, brackets and the season calendar.', xp: 0, team: true, go: 'compete' },
   { id: 'squad', name: 'Squad', what: 'Your five, the bench, contracts.', xp: 0, team: true, go: 'squad' },
+  { id: 'book5', name: 'A fifth play', what: 'Five active plays per map and side instead of four.', xp: 30, team: true, go: 'playbook' },
+  { id: 'book6', name: 'A sixth play', what: 'Six active plays per map and side.', xp: 72, team: true, go: 'playbook' },
+  { id: 'book7', name: 'A seventh play', what: 'Seven active plays per map and side.', xp: 140, team: true, go: 'playbook' },
   { id: 'scout', name: 'Scouting', what: 'Send a scout on a trip; they come back with names.', xp: 6, team: true, go: 'scout' },
   { id: 'org', name: 'The org', what: 'Money, sponsors, fans and the budget.', xp: 14, team: true, go: 'org' },
   { id: 'quickCups', name: 'Quick cups', what: 'Nothing due? Enter a quick online cup.', xp: 24, team: true, go: 'compete' },

@@ -80,6 +80,8 @@ export interface Org {
   staff: string[];
   facilities: Record<string, number>;
   play?: import('./style').PlayState;   // playstyle, familiarity, tendency profile, match records
+  book?: import('./plays').Book;         // the user's playbook (bots derive theirs from style and tier: plays.ts)
+  bookV?: number;                        // a bot's playbook version: bumps slowly, and when it changes its book
 }
 
 export type OrgStyle = 'aim' | 'balanced' | 'deep' | 'stars' | 'youth';

@@ -97,6 +97,7 @@ export interface PlayRec {
   e: number;                       // eco (saved) rounds
   x: number;                       // average time to first contact on attack (s)
   sc?: boolean;                    // a scrim
+  pl?: string;                     // plays run, both sides: "libraryIndex:rounds,..." (plays.ts libraryOf(map))
 }
 export const RECS_MATCHES = 10;    // keep each team's last 10 matches
 export const RECS_HARD_CAP = 24;   // never more than 24 map records per team (bo3s)

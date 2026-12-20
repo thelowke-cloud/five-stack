@@ -113,6 +113,6 @@ describe('match records', () => {
     const withTen = active.filter((o) => new Set(playOf(w, o).recs.map((r) => r.id)).size >= 10);
     expect(withTen.length).toBeGreaterThan(active.length * 0.5);
     const bytes = Object.values(w.orgs).reduce((a, o) => a + JSON.stringify(o.play ?? {}).length, 0);
-    expect(bytes).toBeLessThan(160 * 1024); // budget: playbooks under 160 KB in total
+    expect(bytes).toBeLessThan(200 * 1024); // budget: playbooks under 200 KB in total (160 before per-play records, round 4)
   }, 120000);
 });

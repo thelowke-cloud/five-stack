@@ -20,7 +20,7 @@ import QUICKFIT from './quickfit.json';
 import { retirementCheck, dropSkin } from './career';
 import { maybeTryoutOffer } from './solo';
 import { scoutingTick } from './scouting';
-import { playOf, sideStyle, readOf, recordMatch, weeklyPlaybook, patchDrift, prepLevel } from './playbook';
+import { playOf, sideStyle, readOf, recordMatch, weeklyPlaybook, patchDrift, prepLevel, bookOf } from './playbook';
 import { matchupEdge, styleQ, teamFit } from './style';
 import { payForResult, lessonFromLoss, checkMilestones, peakTier, timeline, rivalsIn, UNLOCKS } from './ladder';
 import { trialsWeek } from './trials';
@@ -634,6 +634,7 @@ export function orgSide(w: World, org: Org, oppId: string | null, matchId?: stri
     orgId: org.id, name: org.name, tag: org.tag, players: starters, bench, iglId: org.igl, mapSkill, tendency, prep, orders: org.isUser ? w.orders : botOrders, skinBonus, chemistry: chem, analyst, coach,
     forcedAgents: org.isUser ? (w as World & { agentPicks?: Record<string, string> }).agentPicks ?? {} : undefined,
     style, lurker: book.prof.lurker, adapt: !org.isUser && book.adapt, read, fav: book.prof.fav,
+    book: bookOf(w, org), ...(org.isUser && matchId && w.prep?.key === matchId && w.prep.answer ? { answer: w.prep.answer } : {}),
   };
 }
 

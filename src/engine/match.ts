@@ -2,6 +2,7 @@
 import { Rng, clamp } from './rng';
 import { getMap, MAP_IDS } from './maps/maps';
 import { mapTactics } from './tactics';
+import { activeOn, pickPlay, playById, type Book } from './plays';
 import { simulateRound, newMemory, STYLE_IDS, PREP, type SimPlayerIn, type TeamIn, type TeamMemory, type RoundResult, type StyleIn, type StyleId, type StyleBlend } from './round';
 import { AGENT_BY_ID, agentsForRole, type Patch, type AbilityKind } from './agents';
 import type { Player, Stats, StatDelta, Side } from './types';
@@ -44,6 +45,8 @@ export interface MatchSide {
   style?: StyleIn;            // playstyle blend and execution quality (fit x familiarity)
   lurker?: string | null;     // who takes the lurks (tendency profile)
   move?: import('./plan').Movement;  // team-wide movement call (balance checks)
+  book?: Book;                // the team's playbook: active plays per map and side, familiarity per play (plays.ts)
+  answer?: Record<string, string>;   // preparation: per map, the defence play set as the answer to what they run
   adapt?: boolean;            // changes style between maps toward what beats the opponent
   /** What this side's preparation says about the opponent (from reviewed records, never the truth). */
   read?: { siteA: Record<string, number>; pistolA: number; pistolConf: number; fav: Record<string, 'A' | 'B'>; conf: number };
@@ -81,6 +84,7 @@ export interface RoundSummary {
   buy: [BuyType, BuyType];
   clutch: { id: string; vs: number; won: boolean } | null;
   timeout: 0 | 1 | null;
+  plays?: [string | null, string | null];   // the play each team ran this round (by team index)
   events?: RoundEvent[];
   names?: string[];     // 10 names in sim index order
   ids?: string[];
@@ -121,6 +125,7 @@ export interface MapResult {
   tally?: [StyleTally, StyleTally];
   planTally?: PlanTally;        // what your own plan did on this map
   perc?: [PercTeam, PercTeam];  // positioning and perception counts per team (index 0 = team A)
+  playRecs?: [Record<string, [number, number]>, Record<string, [number, number]>];  // round record per play, per team
   blends?: [StyleBlend | null, StyleBlend | null]; // style each team set out with on this map
 }
 
@@ -346,6 +351,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
   let pendingPlan: MatchPlan | null = null;
   const planTally = newPlanTally();
   const perc: [PercTeam, PercTeam] = [newPercTeam(), newPercTeam()];
+  const playRecs: [Record<string, [number, number]>, Record<string, [number, number]>] = [{}, {}];
   if (pl) { const L = live.get(pl.playerId); if (L) { L.conf = Math.min(3, pl.warmup); if (pl.tiltStart) L.tilt = 25; } }
   // today's form: consistency sets the spread
   const matchForm = new Map<string, number>();
@@ -516,6 +522,15 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
         if (pistol && me.read.pistolConf >= 0.5) tin.stackFor = me.read.pistolA >= 0.5 ? 'A' : 'B';
         else if (me.read.conf >= 0.5 && me.read.fav[map]) tin.holdFor = me.read.fav[map];
       }
+      // the caller picks this round's play from the team's active set (no book: improvised as before)
+      const pp = pickPlay(activeOn(me.book, map, sideOf(ti)), { pistol, oppSaving: buys[1 - ti] === 'eco', mem: mem[ti], igl: tin.igl, blend: tin.style?.blend ?? me.style?.blend,
+        favSite: sideOf(ti) === 'def' && me.read && me.read.conf >= 0.5 ? me.read.fav[map] : undefined, answer: sideOf(ti) === 'def' ? me.answer?.[map] : undefined, last: (mem[ti] as TeamMemory & { lastPlay?: string }).lastPlay }, rng);
+      if (pp) {
+        tin.play = pp;
+        const d = playById(pp.id)!;
+        if (d.atk?.move && !me.move) tin.move = d.atk.move;
+        if (d.def?.hold && !tin.holdFor) tin.holdFor = d.def.hold;
+      }
       return tin;
     };
     const atkIn = mkTeam(atkTeam), defIn = mkTeam((1 - atkTeam) as 0 | 1);
@@ -577,6 +592,15 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     const am = mem[atkTeam];
     am.stratScore[opening] = (am.stratScore[opening] ?? 0) * 0.7 + (res.winner === 'atk' ? 1 : -1);
     am.lastStrat = opening;
+    // plays: what worked this map, and each team's round record per play
+    for (const [k, id] of res.plays.entries()) {
+      if (!id) continue;
+      const ti = (k === 0 ? atkTeam : 1 - atkTeam) as 0 | 1;
+      const won = (res.winner === 'atk') === (k === 0);
+      mem[ti].stratScore['play:' + id] = (mem[ti].stratScore['play:' + id] ?? 0) * 0.7 + (won ? 1 : -1);
+      (mem[ti] as TeamMemory & { lastPlay?: string }).lastPlay = id;
+      const r = (playRecs[ti][id] ??= [0, 0]); r[won ? 0 : 1]++;
+    }
     const dm = mem[1 - atkTeam];
     if (res.site) dm.oppSiteHits[res.site] = dm.oppSiteHits[res.site] * 0.85 + 1;
     const setupA = +(res.setup.split('-')[0] ?? 2), setupB = +(res.setup.split('-')[2] ?? 2);
@@ -632,7 +656,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     rounds.push({
       n: rnd, winner: winTeam, atkTeam, reason: res.reason, opening: res.opening,
       kills: res.kills.map((k) => ({ t: k.t, killer: allIds[k.killer], victim: allIds[k.victim], trade: k.trade, first: k.first })),
-      planted: res.planted, buy: buys, clutch, timeout: timeoutBy, score: [...score] as [number, number], calls: res.calls,
+      planted: res.planted, buy: buys, clutch, timeout: timeoutBy, plays: (atkTeam === 0 ? [res.plays[0], res.plays[1]] : [res.plays[1], res.plays[0]]) as [string | null, string | null], score: [...score] as [number, number], calls: res.calls,
       st: (atkTeam === 0 ? [res.styles[0], res.styles[1]] : [res.styles[1], res.styles[0]]) as [StyleId | null, StyleId | null], site: res.site, fc: Math.round(res.firstContactT * 10) / 10,
       ...(res.clutchP >= 0 ? { clutchT: Math.round(res.clutchT * 10) / 10, clutchMode: res.clutchMode ?? undefined } : {}),
       ...(ctx.log ? { events: res.events, names, ids: allIds, seed } : {}),
@@ -662,7 +686,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     if (swing <= 1 && r.n > 20) s += 1.5;
     return { i, s };
   }).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.i).sort((a, b) => a - b);
-  return { map, pickedBy, score, winner: score[0] > score[1] ? 0 : 1, rounds, lines: [...lines.values()], keyRounds: keyScore, comps, firstAtk, tally, perc, ...(pl ? { planTally } : {}), blends: [A.style?.blend ?? null, B.style?.blend ?? null] };
+  return { map, pickedBy, score, winner: score[0] > score[1] ? 0 : 1, rounds, lines: [...lines.values()], keyRounds: keyScore, comps, firstAtk, tally, perc, playRecs, ...(pl ? { planTally } : {}), blends: [A.style?.blend ?? null, B.style?.blend ?? null] };
 }
 
 export function playMatch(A: MatchSide, B: MatchSide, ctx: MatchCtx, hook?: LiveHook): MatchResult {
