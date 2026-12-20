@@ -24,6 +24,8 @@ import type { Org } from '../../engine/types';
 import { blendName, mainStyle } from '../../engine/style';
 import { sortTable } from '../../engine/comps';
 import { settings, setSetting, feedback } from '../feel';
+import { versionLine } from '../version';
+import { SAVE_VERSION } from '../../engine/world';
 import { histOf, formerIn, FORMER_FORM } from '../../engine/history';
 import type { StatKey } from '../../engine/types';
 
@@ -54,9 +56,16 @@ const titleView: Screen = {
         <button class="btn big ${w ? '' : 'primary'}" data-act="open" data-arg="newCareer" data-testid="t-new">New career</button>
         <button class="btn big" data-act="open" data-arg="settings">Settings</button>
       </div>
+      ${updateNote(app)}
+      <div class="dim version" data-testid="version">${esc(versionLine())}</div>
     </div>`;
   },
 };
+/** Round 5: the first run after an update that changed the save says so once, and where the backup is. */
+function updateNote(app: App): string {
+  if (app.migratedFrom == null || localStorage.getItem('fs.updateNoted') === String(SAVE_VERSION)) return '';
+  return `<div class="panel update-note" data-testid="update-note"><div style="font-size:13px">This update moved your save from version ${app.migratedFrom} to ${SAVE_VERSION}. Your career came with it.</div><div class="dim" style="font-size:12px;margin-top:4px">Settings has Export and Import, to keep a copy of the save outside the game.</div><div class="btns"><button class="btn small" data-act="open" data-arg="settings">Settings</button><button class="btn small ghost" data-act="dismissUpdate">Got it</button></div></div>`;
+}
 const newCareerView: Screen = {
   render(app) {
     return `${pageHead('New career')}
@@ -68,13 +77,16 @@ const newCareerView: Screen = {
   },
 };
 const settingsView: Screen = {
-  render() {
+  render(app) {
     const s = settings();
     const row = (k: keyof typeof s, name: string, sub: string) => `<div class="kv toggle-row"><span>${esc(name)}<div class="dim" style="font-size:12px">${esc(sub)}</div></span><button class="btn small ${s[k] ? 'on' : ''}" data-act="toggleSetting" data-arg="${k}" data-testid="set-${k}" role="switch" aria-checked="${s[k]}">${s[k] ? 'On' : 'Off'}</button></div>`;
     return `${pageHead('Settings')}<div class="panel">${row('haptics', 'Haptics', 'A short tick on taps, a stronger one on rewards')}${row('sound', 'Sounds', 'Quiet interface sounds')}${row('reduceMotion', 'Reduce motion', 'No slides, counts or bursts')}${row('clutchCards', 'Clutch cards', 'Off: your plan\u2019s risk decides clutches for you')}</div>
       <div class="panel"><h2><span>Viewer</span></h2>
         <div class="kv toggle-row"><span>Vision cones<div class="dim" style="font-size:12px">When to draw where players look</div></span><span class="seg small-seg">${(['off', 'tap', 'mine', 'all'] as const).map((v) => `<button class="${s.cones === v ? 'on' : ''}" data-act="setChoice" data-arg="cones|${v}" data-testid="set-cones-${v}">${({ off: 'Off', tap: 'On tap', mine: 'Mine', all: 'All' } as const)[v]}</button>`).join('')}</span></div>
-        <div class="kv toggle-row"><span>Sound rings<div class="dim" style="font-size:12px">Only the ones that changed something, or every sound</div></span><span class="seg small-seg">${(['changed', 'all'] as const).map((v) => `<button class="${s.rings === v ? 'on' : ''}" data-act="setChoice" data-arg="rings|${v}">${v === 'changed' ? 'Telling' : 'All'}</button>`).join('')}</span></div></div>`;
+        <div class="kv toggle-row"><span>Sound rings<div class="dim" style="font-size:12px">Only the ones that changed something, or every sound</div></span><span class="seg small-seg">${(['changed', 'all'] as const).map((v) => `<button class="${s.rings === v ? 'on' : ''}" data-act="setChoice" data-arg="rings|${v}">${v === 'changed' ? 'Telling' : 'All'}</button>`).join('')}</span></div></div>
+      <div class="panel" data-testid="save-panel"><h2><span>Save</span></h2><div class="dim" style="font-size:12px;margin-bottom:8px">A copy of the career as a file. Import replaces the career in the game with the file's.</div>
+        <div class="btns">${app.w ? `<button class="btn" data-act="export" data-testid="export-save">${icon('save', 'ic s')}Export</button>` : ''}<label class="btn" for="setImport">Import<input id="setImport" type="file" accept="application/json" style="display:none" data-change="importSave"></label></div></div>
+      <div class="dim version" data-testid="settings-version">${esc(versionLine())}</div>`;
   },
 };
 
@@ -316,6 +328,7 @@ const awayView: Screen = {
 
 export const actions: Screen['actions'] = {
   continueGame: async (app) => { await app.continueGame(); },
+  dismissUpdate: (app) => { localStorage.setItem('fs.updateNoted', String(SAVE_VERSION)); app.render(); },
   start: async (app) => {
     const v = (app.root.querySelector('#handle') as HTMLInputElement)?.value ?? '';
     if (!v.trim()) { toast('Pick a handle.'); return; }

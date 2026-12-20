@@ -620,3 +620,132 @@ Decisions made without being able to ask. Newest at the bottom of each section.
   63.5.
 - **The slow blend test runs 1,000 maps a row instead of 400.** At 400 one standard error is 2.5 points. The fixed
   seed gave 57.3% for an even blend against Reads, while 1,500 maps give 49.5%. The band (45–55) is unchanged.
+
+## Round 5: in-game days, updates that keep the save, systems that decide matches
+
+### Part 1: the whole game runs on in-game days
+Nothing in the game reads the real clock any more. The world's clock (`w.now`) is game time, and it moves only when
+the player sleeps (or, in tests, through `devAdvance`). A static test fails if `Date.now(` or `new Date()` appears
+in `src/engine`, `src/ui` or `src/main.ts`, or `performance.now` in the engine. A Playwright test moves the
+browser's clock a week forward with the app closed and checks that the week, day, clock and news are unchanged.
+
+**Real-time rules removed** (each listed in the prompt):
+- **Focus recovery per real minute, and the 45-minute session gap.** Focus is per day now. You wake with it; how full
+  it is depends on how you went to bed (below). It comes back only by sleeping. A break still gives a little back
+  (6, 4, 2, 1, then nothing in one day); a warm-up costs 1.
+- **Matches at real hours, and finals held for 12 hours.** Matches sit on game days. A match of yours waits until you
+  play it (`holdKeyMatchMs: Infinity`), by Autopilot or Play it. Sleep is refused while one is waiting today; the
+  Sleep button then offers "Autopilot, then sleep".
+- **Scouts returning after real hours.** A trip takes 4 days, a second look 3 (a skilled scout is a little quicker).
+- **"A quick cup after 2 idle hours".** Now 2 game days with nothing of yours on the calendar.
+- **The catch-up simulation on open, and "While you were away".** Opening the app shows the world as it was left. The
+  catching-up overlay and the away screen are gone. The news has an "Overnight" section (what happened while you
+  slept) and "This week".
+- **Real-time countdowns** ("in 30m", "back in 3h 20m") became day wording: "today", "tomorrow", "in 3 days".
+- `SystemClock` is gone. A new career seeds from `crypto.getRandomValues`, not from the time.
+
+**The day.**
+- A day is a seventh of a game week (`DAY_MS`). A season is 56 weeks, which is 392 days and one year of age.
+- Each morning (`dayTick`):
+  - focus is set by how you slept;
+  - the day's counters reset;
+  - form cools: the player's by 8%, the team's by 4%;
+  - money moves: the solo stage pays a living cost of $25 a day from $3,000 of savings, and in the team stage wages,
+    staff and facilities are charged daily;
+  - rivals move on the ranked ladder (bots within 450 RR of you drift toward their level).
+- League tables, deadlines and offers move with the calendar, as they already did with weeks.
+- The menu's top strip shows:
+  - age with days, and the season day ("Age 17, day 42 · season 1, day 43 of 392");
+  - up to three agenda items;
+  - focus and "about N games left";
+  - "To next match" and "Sleep".
+- Sleep shows an overnight screen: how you slept, what moved (ladder places, table places, money), the news and today.
+- "To next match" sleeps up to 30 nights. It stops early on:
+  - a match today;
+  - a drama card;
+  - a tryout offer;
+  - a scout report;
+  - an injury or burnout;
+  - an unseen moment;
+  - a deadline.
+
+**Focus per day and the tired spiral.**
+- Ranked and drill costs: 3.75 each (4.25 for a game you play yourself). That gives 8 games at full strength above
+  the tired line (70).
+- A day of drills costs the same focus and grows clearly more (the drill table below). A day given to training, with
+  no ranked game yet, gets 15% more from each block.
+- Below the line, the plan screen's go-bar shows the cost ("Tired: aim −7, consistency −9, 45% chance to start
+  tilted") with a Sleep button next to it. The result screen's first why line is the tiredness or the tilt.
+- The rank pull toward the player's level scales with the gap: `gap/30 + (|gap| − 80)/8` past 80 RR, capped at 40 a
+  game. 300 RR under your level, about 10 decent games bring you back within 80.
+- The rank screen says which way you are drifting ("You are playing above this rank"). My player says "Rank follows
+  results, and results follow all six stats, not aim alone".
+
+**Sleep quality.**
+- Going to bed at 40 focus or more gives a full morning.
+- Below that, each point under 40 costs 0.6 of the next morning's focus. A day ended at 0 wakes at 76.
+
+**The practice curve, and tired reps teach less.** This was found by the rest-policy bot.
+- With focus per day, a player could queue every day. A month of solo queue grew the player by +34 to +54 overall,
+  and the grinder dominated.
+- Two stated mechanisms fix it:
+  - **Practice curve.** Each rep (a ranked game or a drill block) teaches `(60 / (60 + reps))^1.5` as much as the
+    first. Practice alone can add about 20 overall over a career; the rest is age and potential, weekly as before.
+  - **Tired reps teach less.** Below the tired line a rep's lesson shrinks with focus, to 30% at zero. The drill toast
+    says "tired, so less sticks".
+- Both are visible: the gains on the result and drill screens are the actual numbers.
+- An old save's rep count starts at its ranked games played.
+
+**Rest policies** (30 days of solo queue, 12 careers each, `scripts/rest-policies.ts`, slow test
+`tests/slow/rest-policies.test.ts`):
+
+| policy | games a day | wakes with | final RR | level RR | days >150 RR under level |
+|---|---|---|---|---|---|
+| cautious (stops at 82) | 4.9 | 100 | 1401 | 1332 | 0% |
+| balanced (stops at the line) | 7.9 | 100 | 1451 | 1385 | 0% |
+| grinder (stops at 30) | 15.5 | 96 | 1437 | 1396 | 0% |
+| keeps queueing (20 a day) | 20.0 | 77 | 1228 | 1290 | 3% (longest run 1 day) |
+
+At 90 days: 1587 / 1602 / 1508 / 1285. None of the first three dominates. Keeps-queueing ends 220–320 RR below
+rested, but it is never more than 150 RR below its own level for long: the pull brings it back.
+
+**Durations in days** (the full table is in PACING.md):
+- scout trip: 4 days;
+- second look: 3 days;
+- a trial: its sessions, which are played and not timed;
+- quick-cup idle wait: 2 days;
+- a drill's "still at the range" for drama cards: the rest of the day.
+
+Contract talks, injuries and burnout breaks were already counted in game weeks; they now show in days.
+
+**Save version 7.**
+- The world keeps its clock, and gets its day index.
+- Focus starts full; the solo stage gets its savings; the day's counters reset.
+- A scout trip ends within 4 days.
+- The rep count starts at ranked games played.
+- Matches that were waiting stay waiting.
+- Tested from a v6 save.
+
+### Part 2: updates install over the old version and keep the save
+- **One fixed signing key.**
+  - `android/app/five-stack.keystore` (PKCS12, RSA 2048, valid 20,000 days) is committed, with its passwords in
+    `android/app/build.gradle`.
+  - **This is a personal game that is never published to any store.** The key exists only so that every build,
+    from any machine or CI run, carries the same certificate and installs over the last one. The comment in
+    `build.gradle` says so. It must not be reused.
+  - Debug and release builds both sign with it.
+- **`versionCode` is the CI run number** (`GITHUB_RUN_NUMBER`, 1 locally), and `versionName` is `0.5.<run>`.
+- The title screen and Settings show "Version 0.5.<run> · <commit>". The values are set at build time from
+  `APP_BUILD` and `APP_COMMIT`, falling back to `local` and the git commit.
+- **CI checks the certificate.**
+  - After the build, `apksigner verify --print-certs` reads the APK's certificate digest. It must match
+    `android/app/signing-cert.sha256` and the previous successful run's APK; the job fails if not.
+  - The artifact is now named `five-stack-apk`. A previous run built before the fixed key has no such artifact, so
+    the first build checks the fingerprint only.
+- **The first install of this build needs one uninstall.** Earlier APKs were signed with each CI machine's own debug
+  key. After that, every update installs over the last and keeps the save.
+- **Export and Import are in Settings** (and still in the org page and on the new-career page).
+  - On Android, Export writes the file to the app's cache and opens the share sheet (`@capacitor/filesystem`,
+    `@capacitor/share`), because a download link does nothing in the WebView.
+  - After an update that changed the save version, the title screen says so once ("moved your save from version 6
+    to 7"), and points to Settings.

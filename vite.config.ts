@@ -1,6 +1,12 @@
 import { defineConfig, type Plugin } from 'vite';
 import { resolve } from 'node:path';
 import { readdirSync, statSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+
+// round 5: the build number (CI run number) and commit, shown on the title screen and in Settings
+const gitCommit = (() => { try { return execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return 'unknown'; } })();
+const APP_BUILD = process.env.APP_BUILD ?? 'local';
+const APP_COMMIT = (process.env.APP_COMMIT ?? gitCommit).slice(0, 7);
 
 /** Emit a cache-first service worker that precaches every built file, so the game runs fully offline. */
 function offlineSW(): Plugin {
@@ -27,6 +33,7 @@ self.addEventListener('fetch', (e) => {
 export default defineConfig({
   base: './',
   plugins: [offlineSW()],
+  define: { __APP_BUILD__: JSON.stringify(APP_BUILD), __APP_COMMIT__: JSON.stringify(APP_COMMIT) },
   build: {
     target: 'es2020',
     rollupOptions: {

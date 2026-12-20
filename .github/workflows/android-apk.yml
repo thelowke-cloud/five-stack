@@ -1,7 +1,10 @@
-name: Android debug APK
+name: Android APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -13,15 +16,41 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          APP_BUILD: ${{ github.run_number }}
+          APP_COMMIT: ${{ github.sha }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
       - run: npx cap sync android
+      # versionCode = this run's number; signed with the fixed key in android/app (see build.gradle)
       - run: ./gradlew assembleDebug
         working-directory: android
-      - run: mkdir -p dist-apk && cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/five-stack-debug.apk
+      - run: mkdir -p dist-apk && cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/five-stack.apk
+      # Round 5: updates must install over the old version, so every build carries the same certificate.
+      # Check this build against the committed fingerprint and against the previous successful build's APK.
+      - name: Same certificate as the previous build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          AS="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          cert() { "$AS" verify --print-certs "$1" | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}'; }
+          NEW="$(cert dist-apk/five-stack.apk)"
+          echo "this build:     $NEW"
+          test -n "$NEW"
+          WANT="$(cat android/app/signing-cert.sha256)"
+          if [ "$NEW" != "$WANT" ]; then echo "certificate differs from android/app/signing-cert.sha256 ($WANT)"; exit 1; fi
+          PREV="$(gh api "repos/${{ github.repository }}/actions/workflows/android-apk.yml/runs?status=success&per_page=10" --jq '[.workflow_runs[] | select(.id != ${{ github.run_id }})][0].id // empty')"
+          if [ -z "$PREV" ]; then echo "no previous successful build"; exit 0; fi
+          if gh run download "$PREV" --repo "${{ github.repository }}" -n five-stack-apk -D prev; then
+            OLD="$(cert prev/five-stack.apk)"
+            echo "previous build: $OLD (run $PREV)"
+            if [ "$OLD" != "$NEW" ]; then echo "certificate changed between consecutive builds"; exit 1; fi
+          else
+            echo "previous build $PREV has no five-stack-apk artifact (built before the fixed key); fingerprint check only"
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: five-stack-debug-apk
-          path: dist-apk/five-stack-debug.apk
+          name: five-stack-apk
+          path: dist-apk/five-stack.apk

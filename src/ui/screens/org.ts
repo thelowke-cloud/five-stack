@@ -6,6 +6,7 @@ import { userOrg, tierLabel, poolOf } from '../../engine/game';
 import { staffMarket, hireStaff, buildFacility, skinTotal, SKIN_CAP } from '../../engine/career';
 import { FACILITY_BUILD } from '../../engine/economy';
 import { exportSave } from '../store';
+import { isNative } from '../feel';
 import type { StatKey } from '../../engine/types';
 import { STAT_LABEL, STAT_KEYS } from '../../engine/types';
 import { MAP_IDS } from '../../engine/maps/maps';
@@ -63,7 +64,19 @@ export const actions: Screen['actions'] = {
     if (s.equipped && app.w!.skins.filter((x) => x.equipped).length > 5) { s.equipped = false; toast('Five equipped at most.'); }
     app.render();
   },
-  export: (app) => { const b = exportSave(app.w!); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `five-stack-s${app.w!.season}w${app.w!.week}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); },
+  export: async (app) => {
+    const w = app.w!; const name = `five-stack-s${w.season}-day${w.day ?? 0}.json`;
+    const b = exportSave(w);
+    if (isNative()) {
+      // round 5: on Android a download link does nothing; write the file and hand it to the share sheet
+      const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
+      const { Share } = await import('@capacitor/share');
+      const r = await Filesystem.writeFile({ path: name, data: await b.text(), directory: Directory.Cache, encoding: Encoding.UTF8 });
+      await Share.share({ title: 'Five Stack save', files: [r.uri] });
+      return;
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  },
   resetGame: async (app) => { if (confirm('Delete this save and start over?')) await app.reset(); },
 };
 

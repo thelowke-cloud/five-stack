@@ -51,9 +51,13 @@ export async function clearSave(): Promise<void> {
 }
 
 /** Bring an older save up to the current shape. Each step only adds what the next version needs. */
+let migratedFrom: number | null = null;
+/** The save version the last load came from, when an update changed the save (null when it did not). */
+export function lastMigration(): number | null { return migratedFrom; }
 export function migrate(raw: Record<string, unknown>): World {
   const w = raw as unknown as World & Record<string, unknown>;
   let v = (w.version as number) ?? 1;
+  migratedFrom = v < SAVE_VERSION ? v : null;
   if (v < 2) {
     // v2 added skins, facilities and the season ledger
     w.skins ??= []; w.facilities ??= { bootcamp: 0, gaming: 0, analysis: 0 }; w.ledgerSeason ??= emptyLedger();

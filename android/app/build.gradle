@@ -7,8 +7,9 @@ android {
         applicationId "app.fivestack.game"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // round 5: every CI build gets a higher versionCode (the run number), so it installs over the last one
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
+        versionName "0.5.${System.getenv('GITHUB_RUN_NUMBER') ?: 'local'}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +17,23 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // One fixed signing key, so an update installs over the old version and keeps the save.
+    // This is a personal game that is never published to any store: the keystore and its passwords are committed on
+    // purpose, so every machine (and CI) signs with the same certificate. Do not reuse this key for anything else.
+    signingConfigs {
+        fixed {
+            storeFile file('five-stack.keystore')
+            storePassword 'fivestack-personal'
+            keyAlias 'fivestack'
+            keyPassword 'fivestack-personal'
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.fixed
+        }
         release {
+            signingConfig signingConfigs.fixed
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

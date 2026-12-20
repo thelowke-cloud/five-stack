@@ -96,6 +96,26 @@ describe('save migration (v7)', () => {
     expect(m.day).toBe(dayOf(m));
     expect(m.solo.cash).toBe(SOLO_DAILY.start);
     expect(m.scouts[0].trip!.doneAt).toBeLessThanOrEqual(m.now + 4 * DAY_MS);
+    expect(m.solo.reps).toBe(m.solo.rankedGames);
+  });
+  it('the load reports which version an update moved the save from, once per change', async () => {
+    const { migrate, lastMigration } = await import('../src/ui/store');
+    const w = createWorld('mig7b', T0, 'tester');
+    const raw = JSON.parse(JSON.stringify(w)); raw.version = 6;
+    migrate(raw);
+    expect(lastMigration()).toBe(6);
+    migrate(JSON.parse(JSON.stringify(w)));
+    expect(lastMigration()).toBeNull();
+  });
+  it('export and import carry the career over unchanged', async () => {
+    const { exportSave, importSave } = await import('../src/ui/store');
+    const w = createWorld('exp', T0, 'tester');
+    sleep(w);
+    const blob = exportSave(w);
+    const back = await importSave(new File([await blob.text()], 'save.json', { type: 'application/json' }));
+    expect(back.day).toBe(w.day);
+    expect(back.now).toBe(w.now);
+    expect(back.players[back.userPlayerId].handle).toBe(w.players[w.userPlayerId].handle);
   });
 });
 

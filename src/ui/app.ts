@@ -6,7 +6,7 @@ export const GAME_EPOCH = 1_767_600_000_000;
 import { createWorld, advance, userOrg } from '../engine/game';
 import type { World } from '../engine/world';
 import { focusOf } from '../engine/plan';
-import { saveWorld, loadWorld, clearSave } from './store';
+import { saveWorld, loadWorld, clearSave, lastMigration } from './store';
 import { esc, toast } from './dom';
 import * as Squad from './screens/squad';
 import * as Scout from './screens/scout';
@@ -59,6 +59,7 @@ export class App {
   awayFrom = 0;          // timestamp the feed "while you were away" starts from
   busy = false;
   hasSave = false;
+  migratedFrom: number | null = null;   // round 5: the save version an update moved this save from
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -80,6 +81,7 @@ export class App {
     await initNative();
     this.w = await loadWorld();
     this.hasSave = !!this.w;
+    this.migratedFrom = this.w ? lastMigration() : null;
     this.titleMode = true;
     this.render();
     void this.tickTimer;
