@@ -37,7 +37,9 @@ export const actions: Screen['actions'] = {
   /** One tap: the same plan, map and mode as last time. */
   rankedAgain: async (app) => {
     const s = app.w!.solo;
-    await queueRanked(app, { plan: { ...currentPlan(app.w!) }, played: s.autoplay === false, agent: s.agentPick });
+    // round 5b: the style used last (a custom card plays its saved plan); the agent is picked for you
+    const style = s.style && s.style !== 'custom' ? s.style : undefined;
+    await queueRanked(app, { style, plan: style ? undefined : { ...(s.custom?.plan ?? currentPlan(app.w!)) }, played: s.autoplay === false });
   },
   takeBreak: (app) => { const n = takeBreak(app.w!, app.now()); toast(n >= 4 ? `A break. Focus +${n}.` : `Another break. Only +${n} this time: only sleep really brings focus back.`); app.render(); },
   weekFocus: (app, k) => { app.w!.solo.weekFocus = k as StatKey; toast(`${STAT_LABEL[k as StatKey]} is this week\u2019s focus.`); app.render(); },

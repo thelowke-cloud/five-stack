@@ -92,7 +92,7 @@ describe('save migration (v7)', () => {
     raw.version = 6; delete raw.day; delete raw.solo.cash;
     raw.scouts[0].trip = { region: raw.scouts[0].region, startedAt: raw.now, doneAt: raw.now + 30 * DAY_MS };
     const m = migrate(raw);
-    expect(m.version).toBe(7);
+    expect(m.version).toBeGreaterThanOrEqual(7);
     expect(m.day).toBe(dayOf(m));
     expect(m.solo.cash).toBe(SOLO_DAILY.start);
     expect(m.scouts[0].trip!.doneAt).toBeLessThanOrEqual(m.now + 4 * DAY_MS);

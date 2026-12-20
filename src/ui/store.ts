@@ -99,6 +99,15 @@ export function migrate(raw: Record<string, unknown>): World {
     for (const sc of w.scouts) if (sc.trip && sc.trip.doneAt > w.now) { sc.trip.doneAt = Math.min(sc.trip.doneAt, w.now + 4 * DAY_MS); sc.busyUntil = sc.trip.doneAt; }
     v = 7;
   }
+  if (v < 8) {
+    // v8 (round 5b): one choice before a game. The plan a save already had is kept as its Custom card, selected;
+    // the lobby drawn ahead gets its map when it is next drawn.
+    const s = w.solo;
+    if (s.plan && !s.custom) { s.custom = { name: 'My plan', plan: { ...s.plan } }; s.style = 'custom'; }
+    s.stylesSeen ??= [];
+    s.next = undefined;
+    v = 8;
+  }
   w.version = SAVE_VERSION;
   return w;
 }

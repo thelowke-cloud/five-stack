@@ -14,6 +14,7 @@ export interface TrackItem {
   team?: boolean;          // team stage only (counted from the day the team is formed)
   tier?: string;           // division needed (a promotion unlock)
   rr?: number;             // round 5: peak ranked rating needed (drills open as their stat starts to matter)
+  seen?: number;           // round 5b: play styles you have played a game with
   go: string;              // where the reveal's button goes: "view" or "view|arg"
   big?: boolean;
 }
@@ -26,31 +27,25 @@ export const TRACK_POINTS = {
 
 /** The authored track. Solo first, then the team stage. Division unlocks are merged in from ladder.ts. */
 const AUTHORED: TrackItem[] = [
-  // solo queue
-  { id: 'risk', name: 'Risk', what: 'Choose how much you gamble: safe, normal or aggressive.', xp: 4, go: 'plan' },
+  // solo queue (one choice before a game: two play styles to start, two more on the track, then Details)
+  { id: 'style-safe', name: 'Safe', what: 'A play style: anchor a site and hold angles. The answer to better aimers.', xp: 6, go: 'plan' },
   { id: 'pugs', name: 'Pick-up games', what: 'Five strangers, one map. Where you meet people.', xp: 8, go: 'pugs' },
-  { id: 'warmup', name: 'Warm-up', what: 'A warm-up or the reaction drill before a game: a better start.', xp: 12, go: 'plan' },
+  { id: 'warmup', name: 'Warm-up', what: 'A warm-up before the first game of the day, done for you, and the reaction test in Train.', xp: 12, go: 'train' },
   { id: 'cones', name: 'Vision cones', what: 'Tap a player in the viewer to see where they are looking.', xp: 14, go: 'ranked' },
-  { id: 'priority', name: 'Priority', what: 'Play for kills, for the round, or for your teammates.', xp: 17, go: 'plan' },
+  { id: 'style-lurk', name: 'Lurk', what: 'A play style: walk the other side alone and catch the rotation.', xp: 20, go: 'plan' },
   { id: 'review', name: 'Post-game review', what: 'Pick a death, a lost clutch or a round you called: a small, specific gain.', xp: 22, go: 'ranked' },
-  { id: 'movement', name: 'Movement', what: 'Run, mixed or quiet: speed against noise.', xp: 25, go: 'plan' },
-  { id: 'jobs', name: 'Every job', what: 'Every job is open to you, not only the ones your role suggests.', xp: 28, go: 'plan' },
-  { id: 'money', name: 'Money habit', what: 'Force more or save more than the team does.', xp: 34, go: 'plan' },
   { id: 'tryouts', name: 'Tryouts', what: 'Ladder teams invite you to try out once you are ranked Gold.', xp: 40, go: 'tryouts' },
   { id: 'teamView', name: 'Team view', what: 'Watch with only what your team knows: enemies when one of yours sees them.', xp: 44, go: 'ranked' },
-  { id: 'duo', name: 'Duo queue', what: 'Queue with a contact: a little better teamwork.', xp: 47, go: 'plan' },
-  { id: 'where', name: 'Where', what: 'Pick a preferred site on attack and on defence.', xp: 54, go: 'plan' },
+  { id: 'duo', name: 'Duo queue', what: 'Queue with a contact: a little better teamwork. A toggle on the lobby line.', xp: 47, go: 'plan' },
   { id: 'weekly', name: 'Weekly focus', what: 'One stat a week: its drills count 30% more.', xp: 62, go: 'train' },
-  { id: 'presets', name: 'Plan presets', what: 'Save a plan and load it in one tap.', xp: 70, go: 'plan' },
-  { id: 'lobby', name: 'Lobby manner', what: 'Carry quietly, call the shots or flame: who notices you changes.', xp: 80, go: 'plan' },
-  { id: 'mapPick', name: 'Map choice', what: 'Queue for the map you want.', xp: 90, go: 'plan' },
-  { id: 'agentPick', name: 'Agent choice', what: 'Queue as the agent you want.', xp: 100, go: 'plan' },
+  { id: 'lobby', name: 'Lobby manner', what: 'Carry quietly, call the shots or flame: who notices you changes. A setting on My player.', xp: 80, go: 'player' },
   // round 5: drills open as their stat starts to matter at your rank (the measured curve, level.ts). The aim trainer
   // and VOD review (game sense) are open from the start: they matter from Iron.
   { id: 'drill-cons', name: 'Routine drills', what: 'Consistency starts to count from Silver: the same warm-up, the same time, every day.', xp: 6, rr: 600, go: 'train' },
   { id: 'drill-util', name: 'Lineups', what: 'From Gold, utility thrown well starts to win rounds: one smoke at a time.', xp: 10, rr: 900, go: 'train' },
   { id: 'drill-clutch', name: 'Retake drills', what: 'From Platinum, late rounds are closer: 1v2s until they stop hurting.', xp: 14, rr: 1200, go: 'train' },
   { id: 'drill-comms', name: 'Calling practice', what: 'From Diamond, what you say decides trades: saying less, sooner.', xp: 18, rr: 1500, go: 'train' },
+  { id: 'planDetails', name: 'Details', what: 'Every option of your plan, one by one, and a custom style of your own.', xp: 0, seen: 4, go: 'plan' },
   // team stage (points counted from the day the team was formed)
   { id: 'compete', name: 'Compete', what: 'Tables, brackets and the season calendar.', xp: 0, team: true, go: 'compete' },
   { id: 'squad', name: 'Squad', what: 'Your five, the bench, contracts.', xp: 0, team: true, go: 'squad' },
@@ -62,7 +57,7 @@ const AUTHORED: TrackItem[] = [
   { id: 'quickCups', name: 'Quick cups', what: 'Nothing due? Enter a quick online cup.', xp: 24, team: true, go: 'compete' },
   { id: 'trials', name: 'Trials', what: 'Bring a prospect in for a trial week before signing.', xp: 36, team: true, go: 'scout' },
   { id: 'vod', name: 'VOD library', what: 'Review more of an opponent\u2019s maps before you play them.', xp: 50, team: true, go: 'tactics' },
-  { id: 'teamPlan', name: 'Your plan in team play', what: 'Your own plan and clutch cards in team matches.', xp: 64, team: true, go: 'plan' },
+  { id: 'teamPlan', name: 'Your plan in team play', what: 'Your own play style and clutch cards in team matches.', xp: 64, team: true, go: 'teamPlan' },
   { id: 'facilities', name: 'Facilities', what: 'Gaming house and analysis room upgrades.', xp: 80, team: true, go: 'org' },
   { id: 'rankings', name: 'World rankings', what: 'Every team in the world, with movement.', xp: 100, team: true, go: 'rankings' },
   { id: 'records', name: 'Records book', what: 'Hall of fame and records; bots can break yours.', xp: 125, team: true, go: 'records' },
@@ -105,6 +100,7 @@ function meets(w: World, t: TrackItem, s: TrackState): boolean {
   if (t.team && w.stage === 'solo') return false;
   if (t.tier && peakTier(w) < tierIndex(t.tier)) return false;
   if (t.rr && (w.players[w.userPlayerId]?.peakRr ?? 0) < t.rr) return false;
+  if (t.seen && (w.solo.stylesSeen?.length ?? 0) < t.seen) return false;
   return (t.team ? s.teamXp : s.xp) >= t.xp;
 }
 
@@ -122,6 +118,7 @@ export function lockReason(w: World, id: string): string {
   if (t.team && w.stage === 'solo') return 'Opens once you have a team.';
   if (t.tier && peakTier(w) < tierIndex(t.tier)) return `Opens in ${tierLabel(t.tier)}.`;
   if (t.rr && (w.players[w.userPlayerId]?.peakRr ?? 0) < t.rr) return `Opens at ${rankName(t.rr)}, where the stat starts to matter.`;
+  if (t.seen && (w.solo.stylesSeen?.length ?? 0) < t.seen) return `Opens once you have played all four styles (${w.solo.stylesSeen?.length ?? 0} of 4).`;
   const left = Math.ceil(t.xp - (t.team ? s.teamXp : s.xp));
   return `Opens in ${left} track point${left === 1 ? '' : 's'}: ${left <= 3 ? 'about a game' : `about ${Math.ceil(left / 2.5)} games`}.`;
 }
@@ -133,12 +130,12 @@ export function nextUnlocks(w: World, n = 2): { item: TrackItem; progress: numbe
   // solo items first while solo; in the team stage only team items (and leftover solo ones)
   // solo items first while solo (then what the team stage brings); division unlocks only one step ahead
   const pool = items.filter((t) => !t.tier || peakTier(w) + 1 >= tierIndex(t.tier));
-  const val = (t: TrackItem) => (w.stage === 'solo' && t.team ? 1e6 : 0) + (t.tier ? tierIndex(t.tier) * 1000 : 0) + (t.rr ? t.rr / 10 : 0) + t.xp;
+  const val = (t: TrackItem) => (w.stage === 'solo' && t.team ? 1e6 : 0) + (t.tier ? tierIndex(t.tier) * 1000 : 0) + (t.rr ? t.rr / 10 : 0) + (t.seen ? 60 : 0) + t.xp;
   return pool.sort((a, b) => val(a) - val(b)).slice(0, n).map((item) => {
     const have = item.team ? s.teamXp : s.xp;
     const prev = trackItems().filter((t) => !!t.team === !!item.team && !t.tier && t.xp < item.xp).reduce((m, t) => Math.max(m, t.xp), 0);
     const peak = w.players[w.userPlayerId]?.peakRr ?? 0;
-    const progress = item.tier ? 0 : item.rr && peak < item.rr ? Math.max(0, Math.min(1, peak / item.rr)) : Math.max(0, Math.min(1, (have - prev) / Math.max(1, item.xp - prev)));
+    const progress = item.tier ? 0 : item.seen ? Math.min(1, (w.solo.stylesSeen?.length ?? 0) / item.seen) : item.rr && peak < item.rr ? Math.max(0, Math.min(1, peak / item.rr)) : Math.max(0, Math.min(1, (have - prev) / Math.max(1, item.xp - prev)));
     return { item, progress, reason: lockReason(w, item.id) };
   });
 }

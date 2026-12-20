@@ -33,7 +33,7 @@ export function dayTick(w: World, rng: RngT, hooks: { belong: (p: import('./type
   const end = s.focus ?? FOCUS.max;
   s.focus = morningFocus(end);
   s.lastNight = end < SLEEP.restfulAbove ? 'short' : 'normal';
-  s.breaks = 0; s.drills = 0; s.reactTests = 0; s.dayGames = 0; s.dayDrills = 0;
+  s.breaks = 0; s.drills = 0; s.reactTests = 0; s.dayGames = 0; s.dayDrills = 0; s.warmedDay = false;
   if (s.lastWin) s.endedOnWin = true;
   // momentum cools overnight: a hot streak fades a little, so does a cold one
   const me = w.players[w.userPlayerId];

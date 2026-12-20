@@ -178,6 +178,8 @@ export const PLAYK = { timing: 4, late: 3, lateDef: 4, drill: 1.4, stageLate: 4,
  *  from: half the effect at k = half, scaled by the defence caller (a better caller reads sooner). The rush call:
  *  rushN attackers heard running at one site inside rushWin seconds, early in the round, and the defence calls it
  *  and rotates (a walked-in hit gives no such call). */
+/** Round 5b: a player who chose the lurker job walks into the back of the defence's rotation when it is called. */
+export const LURK = { base: 0.35, sense: 160, on: 1 };
 export const REP = { half: 2, turn: 0.5, react: 1.1, on: 1 };
 export const RUSH = { n: 3, win: 4, by: 30, call: 5, aim: 0.7, on: 0 };   // off: it broke the style loop (DECISIONS)   // aim: the called site's holders pre-aim the main
 /** Preparation (a reviewed opponent): their hold spots pre-aimed, a rehearsed crossfire on their favourite site. */
@@ -1474,9 +1476,12 @@ export class RoundSim {
     this.emit({ t: this.t, k: 'call', side: 'def', c: reason, site });
     this.calls.push(`def:${reason}:${site}`);
     // reads: the lurker waits for exactly this, and walks into the back of the rotation
-    if (this.as === 'reads' && this.plantedAt < 0 && this.rng.chance(this.qa)) {
+    // (round 5b: so does a player whose own plan is the lurker job, by their game sense: the job's whole point)
+    const lurk0 = this.plantedAt < 0 ? this.ps.find((q) => q.alive && q.side === 'atk' && q.group === 2 && q.target < 0) : undefined;
+    const planLurk = !!lurk0 && lurk0.inp.plan?.job === 'lurker' && LURK.on > 0 && this.rng.chance(LURK.base + this.stat(lurk0, 'sense') / LURK.sense);
+    if (this.plantedAt < 0 && ((this.as === 'reads' && this.rng.chance(this.qa)) || planLurk)) {
       const left = site === 'A' ? 'B' : 'A';
-      const lurker = this.ps.find((q) => q.alive && q.side === 'atk' && q.group === 2 && q.target < 0);
+      const lurker = lurk0;
       if (lurker && this.tac.ctDoors[left].length) {
         this.setPath(lurker, this.tac.ctDoors[left][0], 'lurk', { speed: RUN_SPEED });
         this.calls.push(`atk:lurk:${left}`);

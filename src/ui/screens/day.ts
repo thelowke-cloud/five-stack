@@ -21,7 +21,7 @@ export function dayStrip(app: App): string {
   return `<div class="day-strip" data-testid="day-strip">
     <div class="ds-top"><span class="dim" data-testid="age-line">${esc(ageLine(w))}</span></div>
     <div class="ds-items">${items.map((a) => `<div class="ds-item ${a.urgent ? 'urgent' : ''}">${esc(a.text)}</div>`).join('') || '<div class="ds-item dim">Nothing on today.</div>'}</div>
-    <div class="ds-bar"><span class="dim">Focus ${f}${left ? ` · about ${left} game${left === 1 ? '' : 's'} or drill block${left === 1 ? '' : 's'} left` : ' · past the tired line'}</span>
+    <div class="ds-bar"><span class="dim" data-testid="ds-focus">Focus ${f}${left ? ` · ${left} game${left === 1 ? '' : 's'} left` : ' · tired'}</span>
       <span class="ds-btns">${pend ? '' : `<button class="btn small" data-act="sleepUntil" data-testid="sleep-until">${icon('skip', 'ic s')}To next match</button>`}<button class="btn small primary" data-act="sleep" data-testid="sleep">${icon('moon', 'ic s')}Sleep</button></span></div>
   </div>`;
 }

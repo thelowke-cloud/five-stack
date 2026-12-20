@@ -1,38 +1,64 @@
 import { test, expect } from '@playwright/test';
 import { shots, clearOverlays, freshStart, openFromMenu, tap } from './helpers';
 
-test('ranked: plan page, Play it, half-time plan, clutch card, growth and review, reaction drill', async ({ page }, info) => {
+test('ranked: one choice (play styles), Play it, half-time plan, clutch card, growth and review, reaction drill', async ({ page }, info) => {
   const dir = shots(info.project.name);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await freshStart(page);
 
-  // a new player sees a small plan page: the job only, the rest locked with what opens it
+  // round 5b: one choice before a game. A new player sees two play-style cards, one suggested and selected, no Details
+  const fits = async () => page.evaluate(() => ({ sh: document.documentElement.scrollHeight, ih: innerHeight, cards: Math.round(document.querySelector('.style-grid')!.getBoundingClientRect().bottom), bar: Math.round(document.querySelector('.go-bar')!.getBoundingClientRect().top) }));
   await openFromMenu(page, 'm-ranked');
   await tap(page, '[data-testid="ranked-setup"]');
-  await expect(page.locator('[data-testid="opt-job"]')).toBeVisible();
-  expect(await page.locator('.opt:not(.locked)').count()).toBeLessThanOrEqual(3);
-  await expect(page.locator('.opt.locked').first()).toContainText('track point');
+  await expect(page.locator('[data-testid="lobby-line"]')).toContainText('lobby');
+  await expect(page.locator('.style-card')).toHaveCount(2);
+  await expect(page.locator('[data-testid="suggested"]')).toHaveCount(1);
+  await expect(page.locator('.style-card.on [data-testid="suggested"]')).toHaveCount(1);   // preselected the first time
+  await expect(page.locator('.style-card.on [data-testid="card-agent"]')).toContainText('Agent:');
+  await expect(page.locator('[data-testid="plan-details"]')).toHaveCount(0);
   await expect(page.locator('[data-testid="go-bar"]')).toBeInViewport();
-  await page.screenshot({ path: `screenshots/${dir}/r3-plan-new.png`, fullPage: true });
+  let m = await fits();
+  console.log('plan page (new) at', info.project.name, JSON.stringify(m));
+  if (info.project.name === 'phone-360') expect(m.sh <= m.ih + 1 && m.cards <= m.bar + 1).toBe(true);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `screenshots/${dir}/r5b-plan-new.png` });
+  // pick Carry and play one on Autopilot: one tap from the page to the result
+  await page.click('[data-testid="style-carry"]');
+  await page.click('[data-testid="q-auto"]');
+  await expect(page.locator('.headline')).toBeVisible();
+  await expect(page.locator('[data-testid="plan-line"]')).toContainText('Carry:');
+  await tap(page, '[data-testid="result-done"]');
+  // a returning player: the last style is preselected, the suggestion only marked; one tap starts the game
+  await openFromMenu(page, 'm-ranked');
+  await tap(page, '[data-testid="ranked-setup"]');
+  await expect(page.locator('[data-testid="style-carry"]')).toHaveClass(/on/);
+  await page.click('[data-testid="q-auto"]');
+  await expect(page.locator('.headline')).toBeVisible();
+  await tap(page, '[data-testid="result-done"]');
 
-  // open everything and set a plan
-  await page.evaluate(async () => { await (window as any).__fs.track(400); });
-  await page.waitForTimeout(200);
-  await expect(page.locator('.opt.locked')).toHaveCount(0);
-  // every option is a tile; tapping one opens its choices in a sheet
+  // later: Safe and Lurk from the track, and Details once all four styles have been played
+  await page.evaluate(async () => { const fs = (window as any).__fs; await fs.track(400); fs.app.w.solo.stylesSeen = ['carry', 'team', 'safe', 'lurk']; await fs.track(1); });
+  await openFromMenu(page, 'm-ranked');
+  await tap(page, '[data-testid="ranked-setup"]');
+  await expect(page.locator('.style-card')).toHaveCount(4);
+  await expect(page.locator('[data-testid="plan-details"]')).toBeVisible();
+  m = await fits();
+  console.log('plan page (later) at', info.project.name, JSON.stringify(m));
+  if (info.project.name === 'phone-360') expect(m.sh <= m.ih + 1 && m.cards <= m.bar + 1).toBe(true);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `screenshots/${dir}/r5b-plan-later.png` });
+  // Details: the individual options; changing one makes a Custom card, which can be saved with a name
+  await page.click('[data-testid="plan-details"]');
   await page.click('[data-testid="opt-risk"]');
-  await page.click('[data-testid="plan-risk-aggressive"]');
-  await page.click('[data-testid="opt-priority"]');
-  await page.click('[data-testid="plan-priority-kills"]');
-  await expect(page.locator('[data-testid="opt-risk"]')).toContainText('Aggressive');
-  await expect(page.locator('[data-testid="opt-sheet"]')).toHaveCount(0);
-  // the whole page fits a 360 x 640 screen: no scrolling, the bar always visible
-  const m = await page.evaluate(() => ({ sh: document.documentElement.scrollHeight, ih: innerHeight, grid: Math.round(document.querySelector('.opt-grid')!.getBoundingClientRect().bottom), bar: Math.round(document.querySelector('.go-bar')!.getBoundingClientRect().top), sum: Math.round(document.querySelector('.plan-summary')!.getBoundingClientRect().height) }));
-  console.log('plan page at', info.project.name, JSON.stringify(m));
-  const fits = m.sh <= m.ih + 1 && m.grid <= m.bar + 1;
-  if (info.project.name === 'phone-360') expect(fits).toBe(true);
-  await page.screenshot({ path: `screenshots/${dir}/r3-plan.png`, fullPage: true });
+  await page.click('[data-testid="plan-risk-safe"]');
+  await expect(page.locator('[data-testid="details-sheet"]')).toBeVisible();
+  await page.screenshot({ path: `screenshots/${dir}/r5b-plan-details.png` });
+  await page.fill('#customName', 'Quiet carry');
+  await page.click('[data-testid="save-custom"]');
+  await expect(page.locator('[data-testid="style-custom"]')).toContainText('Quiet carry');
+  await expect(page.locator('[data-testid="style-custom"]')).toHaveClass(/on/);
+  await page.click('[data-testid="style-team"]');
   await page.click('[data-testid="q-play"]');
   await expect(page.locator('#cv')).toBeVisible();
 
@@ -115,20 +141,28 @@ test('the unlock track: reveals with a button that goes there, and the menu grow
   expect(looks['m-pugs']).toBeLessThan(0.7);
   // Pick-up games and Tryouts start locked, with their condition on the menu
   await expect(page.locator('[data-testid="m-pugs"]')).toHaveAttribute('aria-disabled', 'true');
-  await expect(page.locator('[data-testid="m-pugs"] .mi-status')).toContainText('track point');
+  await expect(page.locator('[data-testid="m-pugs"] .mi-status')).toContainText('In about');   // round 5b: short enough for the tile
   await expect(page.locator('[data-testid="unlock-strip"] .us-item')).toHaveCount(1);   // round 5: one line on the menu
   await page.screenshot({ path: `screenshots/${dir}/r3-menu-new.png`, fullPage: true });
-  // two Autopilot games: Risk opens with a reveal
+  // a few Autopilot games: the Safe play style opens with a reveal
   await openFromMenu(page, 'm-ranked');
-  for (let i = 0; i < 2; i++) {
+  let safe = false;
+  for (let i = 0; i < 5 && !safe; i++) {
     await tap(page, '[data-testid="ranked-again"]');
     await expect(page.locator('.headline')).toBeVisible();
-    if (await page.locator('[data-testid="unlock-go"]').count()) break;
-    await page.click('text=Done');
+    // moments come one at a time over the result (placements, other unlocks): step through them to the Safe reveal
+    for (let k = 0; k < 6; k++) {
+      await page.waitForTimeout(400);
+      if (await page.locator('.moment:has-text("Safe") [data-testid="unlock-go"]').count()) { safe = true; break; }
+      const mo = page.locator('.moment'); if (!(await mo.count())) break;
+      await mo.first().click().catch(() => {});
+    }
+    if (safe) break;
+    await tap(page, '[data-testid="result-done"]');
   }
-  await expect(page.locator('[data-testid="unlock-go"]')).toBeVisible();
+  await expect(page.locator('.moment:has-text("Safe") [data-testid="unlock-go"]')).toBeVisible();
   await page.screenshot({ path: `screenshots/${dir}/r3-unlock-reveal.png` });
   await page.click('[data-testid="unlock-go"]');
   await expect(page.locator('[data-testid="q-auto"]')).toBeVisible();
-  await expect(page.locator('[data-testid="opt-risk"]')).toBeVisible();
+  await expect(page.locator('[data-testid="style-safe"]')).toBeVisible();
 });

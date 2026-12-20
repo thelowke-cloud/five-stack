@@ -1,3 +1,4 @@
+import { agentFor, styleOfPlan, styleToPlan, PLAY_STYLES, type PlayStyleId } from './styles';
 import { belongRrOf } from './level';
 // Stage 1: solo queue. One player, you. Ranked, drills, pick-up games, tryouts, then forming a team.
 import { Rng, clamp } from './rng';
@@ -11,7 +12,7 @@ import { feed, moment, nid, rngOf, saveRng, pickIgl, weekStart, quickWeights, MA
 import { DAY_MS, SOLO_DAILY } from './days';
 import { traitNum } from './traits';
 import { addTrack, TRACK_POINTS, isOpen, lockReason } from './unlocks';
-import { defaultPlan, focusOf, spendFocus, tiltChance, planGrowth, focusEdge, planRatingEdge, applyGains, planLines, learnRep, newTally, planEdge, FOCUS, type MatchPlan, type Gain, type PlanTally } from './plan';
+import { defaultPlan, focusOf, spendFocus, tiltChance, planGrowth, focusEdge, planRatingEdge, applyGains, planLines, learnRep, styleEdge, newTally, planEdge, FOCUS, type MatchPlan, type Gain, type PlanTally } from './plan';
 import { makeOrgName } from './names';
 import type { Org } from './types';
 
@@ -34,7 +35,7 @@ export interface RankedOutcome {
 }
 
 /** What you choose before a ranked game. Everything is optional: the last plan and a random map otherwise. */
-export interface RankedOpts { plan?: MatchPlan; played?: boolean; map?: string; agent?: string; duo?: string; foeShift?: number }
+export interface RankedOpts { plan?: MatchPlan; played?: boolean; map?: string; agent?: string; duo?: string; foeShift?: number; style?: PlayStyleId }
 
 /** Ranked lobbies pull from the whole free player base near your RR; the enemy five a little either side. */
 function drawLobby(w: World, rng: Rng, foeShift = 0): { mates: string[]; foes: string[] } | null {
@@ -46,18 +47,19 @@ function drawLobby(w: World, rng: Rng, foeShift = 0): { mates: string[]; foes: s
   return { mates: mates.map((p) => p.id), foes: foes.map((p) => p.id) };
 }
 /** The next lobby: drawn once and kept until you play, so what the plan page shows is what you get. */
-export function nextLobby(w: World): { mates: string[]; foes: string[] } | null {
+export function nextLobby(w: World): { mates: string[]; foes: string[]; map?: string } | null {
   const ok = (id: string) => { const p = w.players[id]; return !!p && !p.retired && !p.contract; };
   const n = w.solo.next;
   if (n && n.mates.length >= 4 && n.foes.length >= 5 && [...n.mates, ...n.foes].every(ok)) return n;
   const rng = rngOf(w);
   const lob = drawLobby(w, rng);
+  // round 5b: the map comes with the lobby, as in real ranked (random from the pool, shown before you queue)
+  if (lob) w.solo.next = { ...lob, map: rng.pick(poolOf(w)) };
   saveRng(w, rng);
-  if (lob) w.solo.next = lob;
-  return lob;
+  return w.solo.next ?? null;
 }
 /** What the plan page shows about the next lobby: its average rank, and how the enemy five compare with you. */
-export interface LobbyInfo { avgRr: number; myRr: number; foeRr: number; rank: string; aimGap: number }
+export interface LobbyInfo { avgRr: number; myRr: number; foeRr: number; rank: string; aimGap: number; map?: string }
 export function lobbyInfo(w: World): LobbyInfo | null {
   const lob = nextLobby(w);
   if (!lob) return null;
@@ -67,7 +69,7 @@ export function lobbyInfo(w: World): LobbyInfo | null {
   const avgRr = Math.round(all.reduce((s, p) => s + p.rr, 0) / all.length);
   const foeRr = Math.round(foes.reduce((s, p) => s + p.rr, 0) / foes.length);
   const aimGap = Math.round(foes.reduce((s, p) => s + p.stats.aim, 0) / foes.length - me.stats.aim);
-  return { avgRr, myRr: me.rr, foeRr, rank: rankName(avgRr), aimGap };
+  return { avgRr, myRr: me.rr, foeRr, rank: rankName(avgRr), aimGap, map: lob.map };
 }
 
 /** Where a player's stats belong on the ranked ladder (RR). */
@@ -120,8 +122,13 @@ export function prepareRanked(w: World, now: number, opts: RankedOpts = {}): Ran
   const pre = opts.foeShift === undefined ? nextLobby(w) : null;
   const rng = rngOf(w);
   const me = w.players[w.userPlayerId];
+  // round 5b: the warm-up is done for you before the first game of the day (at its normal focus cost)
+  if (isOpen(w, 'warmup') && (w.solo.dayGames ?? 0) === 0 && (w.solo.warmup ?? 0) < 1 && !w.solo.warmedDay) { warmUp(w, now); w.solo.warmedDay = true; }
   const focus = focusOf(w, now);
-  const plan = opts.plan ?? currentPlan(w);
+  const pool = poolOf(w);
+  const map = opts.map && pool.includes(opts.map) ? opts.map : pre?.map && pool.includes(pre.map) ? pre.map : rng.pick(pool);
+  // a play style fills the plan, with the sites this map suggests for it (styles.ts)
+  const plan = opts.style ? styleToPlan(opts.style, { map }) : opts.plan ?? currentPlan(w);
   w.solo.plan = plan;
   const played = !!opts.played;
   // the lobby drawn ahead (what the plan page showed); a duo partner takes the place of one random mate
@@ -136,14 +143,15 @@ export function prepareRanked(w: World, now: number, opts: RankedOpts = {}): Ran
   const lobby = w.solo.lobby ?? 'quiet';
   const chem = -2 + (duo ? 1 : 0) + (lobby === 'call' ? 1 : lobby === 'flame' ? -1 : 0);
   const A = soloSide('Your team', [me, ...mates], chem), B = soloSide('Enemy team', foes);
+  // round 5b: your agent is picked for you (the best fit for your job and the team's comp) unless you chose one
+  opts = { ...opts, agent: opts.agent ?? agentFor(me, plan.job, mates).id };
   // a warm-up, the reaction drill, or ending the last session on a win: a better start; low focus can start tilted
   const warm = Math.min(2, (w.solo.warmup ?? 0) + (w.solo.endedOnWin ? 1 : 0));
   const tilted = rng.chance(tiltChance(focus));
   A.plan = { playerId: me.id, plan, focus, warmup: warm, tiltStart: tilted };
-  const map = opts.map && poolOf(w).includes(opts.map) ? opts.map : rng.pick(poolOf(w));
   const id = nid(w, 'rk');
   const ctx: MatchCtx = { bo: 1, stage: 0, lan: false, fixedMap: map, patch: w.patch, seed: `${w.seed}:${id}`, log: true, week: w.week, ...(opts.agent ? { forcedAgents: { [me.id]: opts.agent } } : {}) };
-  return { A, B, ctx, quick: () => quickRankedResult(w, [me, ...mates], foes, rng, A.plan!), finish: (res) => finishRanked(w, now, res, { rng, me, mates, map, id, plan, played, focus, tilted, warm }) };
+  return { A, B, ctx, quick: () => quickRankedResult(w, [me, ...mates], foes, rng, A.plan!, map), finish: (res) => finishRanked(w, now, res, { rng, me, mates, map, id, plan, played, focus, tilted, warm }) };
 }
 
 interface FinishCtx { rng: Rng; me: Player; mates: Player[]; map: string; id: string; plan: MatchPlan; played: boolean; focus: number; tilted: boolean; warm: number }
@@ -175,7 +183,8 @@ export function finishRanked(w: World, now: number, res: MatchResult, s: FinishC
   const learn = learnRep(w, s.focus);
   const gains = planGrowth(me, plan, tally, played, traitNum(me.traits, 'growth') * (me.potential > overall(me.stats) ? 1 : 0.2) * learn);
   applyGains(me, gains);
-  const lines = planLines(plan, tally);
+  const stId = w.solo.style && w.solo.style !== 'custom' ? w.solo.style : styleOfPlan(plan);
+  const lines = planLines(plan, tally, stId ? PLAY_STYLES[stId].name : w.solo.style === 'custom' ? w.solo.custom?.name : undefined);
   spendFocus(w, now, played ? FOCUS.played : FOCUS.ranked);
   w.solo.dayGames = (w.solo.dayGames ?? 0) + 1;
   w.solo.lastWin = win; w.solo.endedOnWin = false; w.solo.warmup = 0; w.solo.autoplay = !played;
@@ -188,7 +197,7 @@ export function finishRanked(w: World, now: number, res: MatchResult, s: FinishC
   const rankDown = rankTier(me.rr) < rankTier(before);
   w.solo.history.push({ at: now, win, rrDelta: delta, rating: line.rating, k: line.k, d: line.d, a: line.a, map });
   if (w.solo.history.length > 60) w.solo.history.shift();
-  if (!w.flags.quickSim) w.details[id] = { ...res, at: now, vs: 'ranked', compName: 'Ranked', growth: { gains, lines, plan, played, focus: [Math.round(s.focus), Math.round(w.solo.focus ?? 0)], tilted: s.tilted, warm: s.warm } };
+  if (!w.flags.quickSim) w.details[id] = { ...res, at: now, vs: 'ranked', compName: 'Ranked', growth: { style: stId ?? 'custom', tally, gains, lines, plan, played, focus: [Math.round(s.focus), Math.round(w.solo.focus ?? 0)], tilted: s.tilted, warm: s.warm } };
   const keys = Object.keys(w.details); if (keys.length > 30) for (const k of keys.slice(0, keys.length - 30)) delete w.details[k];
   w.solo.lastMatchId = id;
   w.solo.playTimeSec += played ? PACING.estSec.rankedPlayed : PACING.estSec.rankedAuto;
@@ -207,6 +216,8 @@ export function finishRanked(w: World, now: number, res: MatchResult, s: FinishC
     if (best && (lobby !== 'flame' || best.rating > 1.15) && best.rating > 0.95 && rng.chance(chance)) { w.solo.contacts.push(best.id); contact = best.id; feed(w, 'contactAdded', { player: w.players[best.id].handle }, { at: now }); }
   }
   saveRng(w, rng);
+  // round 5b: the play styles you have played a game with (Details opens after all four)
+  { const st = styleOfPlan(plan); if (st && !(w.solo.stylesSeen ??= []).includes(st)) w.solo.stylesSeen.push(st); }
   addTrack(w, (played ? TRACK_POINTS.rankedPlayed : TRACK_POINTS.ranked) + (win ? TRACK_POINTS.rankedWin : 0) + (rankUp ? TRACK_POINTS.rankUp : 0) + (w.solo.placementsLeft === 0 && w.solo.rankedGames === PACING.placementGames ? TRACK_POINTS.placed : 0), played ? PACING.estSec.rankedPlayed : PACING.estSec.rankedAuto, now);
   return { matchId: id, win, rrDelta: delta, rating: line.rating, rankBefore, rankAfter, rankUp, rankDown, contact, detail: res, plan, played, gains, planLines: lines, focusBefore: Math.round(s.focus), focusAfter: Math.round(w.solo.focus ?? 0), tilted: s.tilted, warmup: s.warm };
 }
@@ -228,14 +239,17 @@ function quickTally(line: { k: number; d: number; rounds: number; rating: number
 }
 
 /** Balance-bot fast path: the fitted round model instead of the spatial sim. Same RR rules afterwards. */
-function quickRankedResult(w: World, mine: Player[], foes: Player[], rng: Rng, pl: NonNullable<MatchSide['plan']>): MatchResult {
+function quickRankedResult(w: World, mine: Player[], foes: Player[], rng: Rng, pl: NonNullable<MatchSide['plan']>, map?: string): MatchResult {
   // focus and the plan: the shifts measured in the full sim (plan.ts PLAN_EDGE), on the logit and on your rating
   const f = (ps: Player[]) => ['aim', 'sense', 'util', 'clutch', 'cons', 'comms'].map((k) => ps.reduce((s, p) => s + (p.stats as unknown as Record<string, number>)[k], 0) / ps.length);
   const quick = (ps: Player[]) => ps.reduce((s, p) => s + (250 - reactOf(p, w.week)) / 2, 0) / ps.length;
   const fa = [...f(mine), Math.max(...mine.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0, quick(mine), 0, 0], fb = [...f(foes), Math.max(...foes.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0, quick(foes), 0, 0];
   const wt = quickWeights((fa[0] + fb[0]) / 2);
   const lobbyD = (foes.reduce((s, p) => s + p.rr, 0) / foes.length - mine[0].rr) / 150;
-  let z = rng.gauss(0, MAP_NOISE) + planEdge(mine[0], pl.plan, lobbyD) + focusEdge(pl.focus);
+  // round 5b: a play style uses its measured edge (by the enemy's aim against yours, and the map); custom plans the old one
+  const st = styleOfPlan(pl.plan);
+  const aimGap = foes.reduce((s, p) => s + p.stats.aim, 0) / foes.length - mine[0].stats.aim;
+  let z = rng.gauss(0, MAP_NOISE) + (st ? styleEdge(st, aimGap, map) : planEdge(mine[0], pl.plan, lobbyD)) + focusEdge(pl.focus);
   for (let i = 0; i < wt.length; i++) z += wt[i] * gapFeature(fa[i] - fb[i]);
   const p = 1 / (1 + Math.exp(-z));
   let a = 0, b = 0; while (a < 13 && b < 13) { if (rng.chance(p)) a++; else b++; }

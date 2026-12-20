@@ -4,7 +4,7 @@ import type { Competition, MatchRec } from './comps';
 import type { Patch } from './agents';
 import type { StandingOrders, MatchResult } from './match';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 export type CareerStage = 'solo' | 'captain' | 'owner';
 
@@ -41,7 +41,7 @@ export interface Staff { id: string; name: string; role: 'coach' | 'analyst' | '
 export interface Skin { id: string; name: string; set: string; rarity: 'common' | 'rare' | 'mythic'; bonus: number; equipped: boolean }
 
 /** What a ranked game you played did to your player (shown on the result screen). */
-export interface MatchGrowth { gains: import('./plan').Gain[]; lines: string[]; plan: import('./plan').MatchPlan; played: boolean; focus: [number, number]; tilted: boolean; warm: number }
+export interface MatchGrowth { style?: string; tally?: import('./plan').PlanTally; gains: import('./plan').Gain[]; lines: string[]; plan: import('./plan').MatchPlan; played: boolean; focus: [number, number]; tilted: boolean; warm: number }
 
 export interface SoloState {
   trainingUntil: number;      // the last drill plus 30 minutes ("still at the range")
@@ -75,9 +75,15 @@ export interface SoloState {
   cash?: number;             // round 5: your savings in the solo stage (a small cost every day; it starts the team's bank)
   lastNight?: 'normal' | 'short';   // how you slept: a short night starts the day below full focus
   reps?: number;            // round 5: lifetime practice reps (ranked games and drill blocks): the practice curve
+  style?: 'carry' | 'team' | 'safe' | 'lurk' | 'custom';   // round 5b: the play style last chosen
+  custom?: { name: string; plan: import('./plan').MatchPlan };   // a custom style, saved from Details
+  stylesSeen?: string[];    // play styles played with at least once
+  duoOn?: boolean;          // queue with your best contact
+  teamStyle?: 'carry' | 'team' | 'safe' | 'lurk';   // your play style in team matches
+  warmedDay?: boolean;      // today's automatic warm-up is done
     dayGames?: number;         // ranked games played today
   dayDrills?: number;        // drill blocks done today
-  next?: { mates: string[]; foes: string[] };  // the next ranked lobby, drawn ahead so the plan page can show it
+  next?: { mates: string[]; foes: string[]; map?: string };  // the next ranked lobby, drawn ahead so the plan page can show it
 }
 
 export interface Ledger { prize: number; wages: number; sponsor: number; merch: number; staff: number; facilities: number; transfers: number; stipend: number; skins: number }

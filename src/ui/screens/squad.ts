@@ -10,7 +10,7 @@ import { setLineup, setIgl, offerContract, releaseFromUser, askingWage, bidForPl
 import { statBars, traitChips, cap, playerRow } from '../helpers';
 import { AGENT_BY_ID } from '../../engine/agents';
 import type { Player } from '../../engine/types';
-import { coloursOpen } from '../../engine/unlocks';
+import { coloursOpen, isOpen } from '../../engine/unlocks';
 import { worthAt, levelAtRr, levelOf, rrAtLevel, mechShare, WORTH_KEYS, type WorthKey } from '../../engine/level';
 
 /** Round 5: what each stat is worth at the rank you play at (measured in the sim), and where the curve bends. */
@@ -57,6 +57,7 @@ export function render(app: App): string {
 }
 
 export const actions: Screen['actions'] = {
+  setLobby: (app, v) => { app.w!.solo.lobby = v as 'quiet' | 'call' | 'flame'; app.save(); app.render(); },
   moveUp: (app, i) => { const o = userOrg(app.w!)!; const k = Number(i); if (k <= 0) return; const r = [...o.roster]; [r[k - 1], r[k]] = [r[k], r[k - 1]]; setLineup(app.w!, r); app.render(); },
   moveDown: (app, i) => { const o = userOrg(app.w!)!; const k = Number(i); if (k >= o.roster.length - 1) return; const r = [...o.roster]; [r[k + 1], r[k]] = [r[k], r[k + 1]]; setLineup(app.w!, r); app.render(); },
   toggleRotate: (app) => { app.w!.orders.rotateTired = app.w!.orders.rotateTired === false; app.render(); },
@@ -76,6 +77,7 @@ const playerView: Screen = {
       <div class="react-line" data-testid="player-react"><span class="dim">Reaction</span>${mine || p.isUser ? `<b class="num">${Math.round(reactOf(p, w.week))} ms</b>${p.isUser && p.reactBest ? `<span class="dim">best test ${p.reactBest} ms</span>` : ''}` : `<b class="num">${Math.round(reactOf(p, w.week) / 10 - 2) * 10}–${Math.round(reactOf(p, w.week) / 10 + 2) * 10} ms</b><span class="dim">scout for more</span>`}</div>
       <div class="mt">${statBars(p)}</div><div class="mt">${traitChips(p, known)}</div></div>
       ${p.isUser ? whatWins(p) : ''}
+      ${p.isUser && w.stage !== 'owner' && isOpen(w, 'lobby') ? `<div class="panel" data-testid="lobby-manner"><h2><span>In ranked lobbies</span></h2><div class="seg">${(['quiet', 'call', 'flame'] as const).map((v) => `<button class="${(w.solo.lobby ?? 'quiet') === v ? 'on' : ''}" data-act="setLobby" data-arg="${v}" data-testid="lobby-${v}">${({ quiet: 'Carry quietly', call: 'Call shots', flame: 'Flame' } as const)[v]}</button>`).join('')}</div><div class="dim" style="font-size:12px;margin-top:6px">${esc(({ quiet: 'Nobody minds you; nobody remembers you.', call: 'Talkers and teams notice you, and the five play a little better together.', flame: 'Only fraggers add you, and the five play a little worse together.' } as const)[w.solo.lobby ?? 'quiet'])}</div></div>` : ''}
       ${p.isUser && w.stage === 'solo' && coloursOpen(w).length > 1 ? `<div class="panel"><h2><span>Card colour</span><span class="dim">${coloursOpen(w).length} open</span></h2><div class="swatches">${coloursOpen(w).map((c) => `<button class="swatch ${c === (w.solo.cardColour ?? '#C8F250') ? 'on' : ''}" style="background:${c}" data-act="cardColour" data-arg="${c}" aria-label="colour ${c}"></button>`).join('')}</div></div>` : ''}
       <div class="panel"><h2><span>Agents</span>${mine ? `<span class="dim">${(w as typeof w & { agentPicks?: Record<string, string> }).agentPicks?.[p.id] ? 'chosen' : 'auto'}</span>` : ''}</h2>${p.agents.map((a) => { const chosen = (w as typeof w & { agentPicks?: Record<string, string> }).agentPicks?.[p.id] === a.agent; return `<div class="kv"><span>${esc(AGENT_BY_ID[a.agent]?.name ?? a.agent)} <span class="dim">${esc(AGENT_BY_ID[a.agent]?.role ?? '')}</span></span><span class="row"><span class="n">${Math.round(a.prof * 100)}%</span>${mine ? `<button class="btn small ${chosen ? 'primary' : ''}" data-act="pickAgent" data-arg="${p.id}|${a.agent}">${chosen ? 'Playing' : 'Play'}</button>` : ''}</span></div>`; }).join('')}</div>
       <div class="panel"><div class="kv"><span>Matches</span><span class="n">${p.matches}</span></div><div class="kv"><span>K / D</span><span class="n">${p.kills} / ${p.deaths}</span></div><div class="kv"><span>Morale</span><span class="n">${Math.round(p.morale)}</span></div><div class="kv"><span>Fatigue</span><span class="n">${Math.round(p.fatigue)}</span></div>${p.contract ? `<div class="kv"><span>Wage</span><span class="n">${money(p.contract.wage)}/wk</span></div><div class="kv"><span>Contract</span><span class="n">${Math.max(0, p.contract.untilWeek - w.week)} wks</span></div><div class="kv"><span>Buyout</span><span class="n">${money(p.contract.buyout)}</span></div>` : ''}</div>

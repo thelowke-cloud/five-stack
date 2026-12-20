@@ -9,6 +9,8 @@
 import { drillOpen, playRanked, lobbyInfo, drill, playPug, attendTryout, warmUp, reactionResult, reviewOptions, applyReview, DRILLS } from '../src/engine/solo';
 import { focusOf, takeBreak, defaultPlan, riskEdge, JOBS_FOR_ROLE, PLAN_EDGE, type MatchPlan, type Job, type Risk, type Priority, type MoneyHabit } from '../src/engine/plan';
 import { isOpen } from '../src/engine/unlocks';
+import { STYLE_ORDER, styleOpen, suggestStyle, type PlayStyleId } from '../src/engine/styles';
+import { styleEdge } from '../src/engine/plan';
 import { overall } from '../src/engine/player';
 import { MIN } from '../src/engine/clock';
 import { PACING } from '../src/engine/pacing';
@@ -27,6 +29,13 @@ const STATS = Object.keys(DRILLS) as StatKey[];
 
 function bestOf<T extends string>(table: Record<T, number>): T { return (Object.keys(table) as T[]).reduce((a, k) => (table[k] > table[a] ? k : a)); }
 
+export function styleFor(w: World, choice: Choice, rng: Rng): PlayStyleId {
+  const open = STYLE_ORDER.filter((id) => styleOpen(w, id, isOpen));
+  if (choice === 'random') return rng.pick(open);
+  const L = lobbyInfo(w);
+  if (choice === 'sensible') return suggestStyle(L ? L.aimGap : null, L?.map, (id) => open.includes(id));
+  return open.reduce((a, id) => (styleEdge(id, L?.aimGap ?? 0, L?.map) > styleEdge(a, L?.aimGap ?? 0, L?.map) ? id : a), open[0]);
+}
 export function planFor(w: World, choice: Choice, rng: Rng): MatchPlan {
   const me = w.players[w.userPlayerId];
   if (choice === 'random') {
@@ -86,10 +95,12 @@ export function soloSession(w: World, now: number, rng: Rng, choice: Choice, mod
       if (f < stopAt) break;
       if (choice === 'expert' && f < 80 && w.solo.lastWin && g > 0) break;   // end the session on a win
     }
-    const plan = planFor(w, choice, rng);
+    // round 5b: one choice before a game: a play style (random: any open one; sensible: the suggestion; expert: the
+    // measured best for this lobby and map)
+    const style = styleFor(w, choice, rng);
     const contacts = w.solo.contacts.filter((id) => w.players[id] && !w.players[id].retired);
     const duo = choice === 'expert' && isOpen(w, 'duo') && contacts.length ? contacts.sort((a, b) => overall(w.players[b].stats) - overall(w.players[a].stats))[0] : undefined;
-    const r = playRanked(w, t, { plan, played, duo });
+    const r = playRanked(w, t, { style, played, duo });
     if (!r) break;
     out.games++;
     tick(played ? PACING.estSec.rankedPlayed : PACING.estSec.rankedAuto);

@@ -1,3 +1,4 @@
+import { styleToPlan } from './styles';
 // The game loop: world creation, the season calendar, competitions, matches and weekly upkeep.
 // Everything is driven by an injected clock value passed in as `now`.
 import { Rng, clamp } from './rng';
@@ -869,7 +870,9 @@ export function userMatchArgs(w: World, m: MatchRec): { sa: MatchSide; sb: Match
   if (fm.length) sb.formBonus = Object.fromEntries(fm.map((id) => [id, FORMER_FORM]));
   // your own plan carries on in the team stage while you are in the five (focus is a solo-queue thing: team matches use fatigue)
   const meP = w.players[w.userPlayerId];
-  if (w.solo.plan && meP && !meP.retired && isOpen(w, 'teamPlan') && sa.players.some((p) => p.id === meP.id)) sa.plan = { playerId: meP.id, plan: w.solo.plan, focus: 100, warmup: 0, tiltStart: false };
+  // round 5b: a play style chosen for team matches fills it, with the job your role in the team's play allows
+  const teamPlan = w.solo.teamStyle ? styleToPlan(w.solo.teamStyle, { role: meP?.role, teamRole: true, map: m.map }) : w.solo.plan;
+  if (teamPlan && meP && !meP.retired && isOpen(w, 'teamPlan') && sa.players.some((p) => p.id === meP.id)) sa.plan = { playerId: meP.id, plan: teamPlan, focus: 100, warmup: 0, tiltStart: false };
   const vetoPlan = w.vetoPlan?.matchId === m.id ? w.vetoPlan.veto : undefined;
   return { sa, sb, ctx: { bo: m.bo, stage, lan: !!c?.lan, fixedMap: m.map, patch: w.patch, seed: `${w.seed}:${m.id}`, log: true, week: w.week, pool: poolOf(w), ...(vetoPlan ? { vetoPlan } : {}), ...onlineOf(w, m, !!c?.lan, [sa, sb]) } };
 }

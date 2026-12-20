@@ -123,11 +123,12 @@ describe('unlock track', () => {
   it('starts small, opens features as points come in, reveals each, and says what opens the locked ones', () => {
     const w = createWorld('u1', T0, 'tester');
     w.flags.quickSim = 1;
-    expect(isOpen(w, 'risk')).toBe(false);
-    expect(lockReason(w, 'risk')).toMatch(/track point/);
-    expect(nextUnlocks(w, 2).map((u) => u.item.id)).toEqual(['risk', 'pugs']);
+    // round 5b: the first unlock is the Safe play style (Carry and Team player are open from the start)
+    expect(isOpen(w, 'style-safe')).toBe(false);
+    expect(lockReason(w, 'style-safe')).toMatch(/track point/);
+    expect(nextUnlocks(w, 2).map((u) => u.item.id)).toEqual(['style-safe', 'pugs']);
     for (let i = 0; i < 3; i++) playRanked(w, T0 + i * MIN);
-    expect(isOpen(w, 'risk')).toBe(true);
+    expect(isOpen(w, 'style-safe')).toBe(true);
     expect(w.moments.some((m) => m.kind === 'unlock' && m.go === 'plan')).toBe(true);
     expect(isOpen(w, 'scout')).toBe(false);
     expect(lockReason(w, 'scout')).toMatch(/team/);
@@ -138,6 +139,7 @@ describe('unlock track', () => {
     const w = createWorld('u2', T0, 'tester');
     w.flags.quietUnlocks = 1;
     w.players[w.userPlayerId].peakRr = 2400;   // round 5: the drills open by rank as well as by points
+    w.solo.stylesSeen = ['carry', 'team', 'safe', 'lurk'];   // round 5b: Details opens once all four styles are played
     addTrack(w, 10_000);
     expect(trackOf(w).got.filter((id) => !items.find((i) => i.id === id)!.team).length).toBe(items.filter((i) => !i.team).length);
   });

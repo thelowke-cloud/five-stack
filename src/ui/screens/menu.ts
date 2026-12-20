@@ -16,6 +16,7 @@ import { dayStrip } from './day';
 import { gamesLeft, dayOf, morningOf, whenDay } from '../../engine/days';
 import { belongRr } from '../../engine/solo';
 import { trackPanel, idlePanel } from './climb';
+import { PLAY_STYLES } from '../../engine/styles';
 import { feedHtml, relevantFeed } from './home';
 import { promotionTrack, winsToClinch, idleOffer, unlocked } from '../../engine/ladder';
 import { playOf, bookOf } from '../../engine/playbook';
@@ -105,14 +106,14 @@ function soloItems(app: App): Item[] {
   const contacts = s.contacts.filter((id) => w.players[id] && !w.players[id].contract).length;
   const lock = (id: string) => (isOpen(w, id) ? undefined : lockReason(w, id));
   const items: Item[] = [
-    { kind: 'ranked', icon: 'play', name: 'Play ranked', testid: 'm-ranked', dot: f >= 85, status: `Focus ${f} · ${focusWord(f)} · ${s.placementsLeft > 0 ? `${s.placementsLeft} placements left` : rankName(me.rr)}` },
-    { kind: 'train', icon: 'dumbbell', name: 'Train', testid: 'm-train', dot: (s.drills ?? 0) === 0, status: s.weekFocus ? `Week\u2019s focus: ${STAT_LABEL[s.weekFocus]}` : (s.drills ?? 0) ? `${s.drills} drill${s.drills === 1 ? '' : 's'} this session` : 'Drills are instant' },
+    { kind: 'ranked', icon: 'play', name: 'Play ranked', testid: 'm-ranked', dot: f >= 85, status: s.placementsLeft > 0 ? `${s.placementsLeft} placements left` : `${rankName(me.rr)} · focus ${f}` },
+    { kind: 'train', icon: 'dumbbell', name: 'Train', testid: 'm-train', dot: (s.drills ?? 0) === 0, status: s.weekFocus ? `Focus: ${STAT_LABEL[s.weekFocus]}` : (s.drills ?? 0) ? `${s.drills} drill${s.drills === 1 ? '' : 's'} today` : 'Drill blocks' },
     { kind: 'pugs', icon: 'users', name: 'Pick-up games', testid: 'm-pugs', status: `${contacts} of ${PACING.contactsToForm} contacts`, locked: lock('pugs') },
     { kind: 'tryouts', icon: 'eye', name: 'Tryouts', testid: 'm-tryouts', dot: s.tryoutOffers.length > 0, status: s.tryoutOffers.length ? `${s.tryoutOffers.length} offer${s.tryoutOffers.length > 1 ? 's' : ''} waiting` : 'No offers yet', locked: lock('tryouts') },
-    { kind: 'player', arg: me.id, icon: 'person', name: 'My player', testid: 'm-player', status: `${Math.round(overall(me.stats))} overall · peak ${rankName(me.peakRr)}` },
+    { kind: 'player', arg: me.id, icon: 'person', name: 'My player', testid: 'm-player', status: `Overall ${Math.round(overall(me.stats))}` },
   ];
-  if (canFormTeam(w)) items.unshift({ kind: 'formTeam', icon: 'star', name: 'Form your team', testid: 'm-form', dot: true, status: 'Four contacts and the rank: register in Open' });
-  else if (me.peakRr < FORM_RR) items.push({ kind: 'pugs', icon: 'star', name: 'Form a team', testid: 'm-form', status: `Needs ${rankName(FORM_RR)} and ${PACING.contactsToForm} contacts`, locked: `Reach ${rankName(FORM_RR)} first` });
+  if (canFormTeam(w)) items.unshift({ kind: 'formTeam', icon: 'star', name: 'Form your team', testid: 'm-form', dot: true, status: 'Register in Open' });
+  else if (me.peakRr < FORM_RR) items.push({ kind: 'pugs', icon: 'star', name: 'Form a team', testid: 'm-form', status: `At ${rankName(FORM_RR)}`, locked: `At ${rankName(FORM_RR)}` });
   // what you can use now first, bright; what opens next after it, dim, with its condition
   return [...items.filter((x) => !x.locked), ...items.filter((x) => x.locked)];
 }
@@ -122,28 +123,28 @@ function teamItems(app: App): Item[] {
   const held = Object.values(w.matches).some((x) => !x.played && involvesUser(w, x) && dayOf(w, x.at) <= dayOf(w));
   let next = 'No fixture yet';
   if (m) { const opp = w.orgs[oppOf(w, m)]; next = dayOf(w, m.at) <= dayOf(w) ? `Today vs ${opp?.tag ?? '?'}: ready` : `vs ${opp?.tag ?? '?'} ${whenDay(w, m.at)}`; }
-  else if (idleOffer(w, now)) next = 'Nothing due: a quick cup is open';
+  else if (idleOffer(w, now)) next = 'Quick cup open';
   const st = o.roster.map((id) => w.players[id]).filter(Boolean);
   const tired = st.slice(0, 5).filter((p) => p.fatigue > 60).length;
   const ps = playOf(w, o);
   const unseen = w.prospects.filter((p) => p.status === 'open' && !p.seen);
-  const scout = unseen.length ? (() => { const sc = w.scouts.find((x) => x.id === unseen[unseen.length - 1].scoutId); return `${sc?.name.split(' ')[0] ?? 'A scout'} is back with ${unseen.length === 1 ? 'one name' : `${unseen.length} names`}`; })()
+  const scout = unseen.length ? (() => { const sc = w.scouts.find((x) => x.id === unseen[unseen.length - 1].scoutId); return `${unseen.length === 1 ? 'One name' : `${unseen.length} names`} back`; })()
     : w.scouts.some((x) => x.trip) ? `${w.scouts.filter((x) => x.trip).length} scout${w.scouts.filter((x) => x.trip).length > 1 ? 's' : ''} out` : 'Scouts at home';
   const t = promotionTrack(w);
-  let compete = t?.place ? `${t.place} of ${t.of} in ${t.division}` : t?.division ?? '';
+  let compete = t?.place ? `${t.place} of ${t.of}` : t?.division ?? '';
   const lg = Object.values(w.comps).find((c) => !c.done && c.kind === 'ladder' && !c.parent && c.teams.includes(o.id));
-  if (lg) { const k = winsToClinch(lg, w, o.id, lg.playoffTop ?? 4); if (k !== null && k > 0) compete = `${k} win${k > 1 ? 's' : ''} from the playoff`; else if (k === 0) compete = 'Playoff place safe'; }
+  if (lg) { const k = winsToClinch(lg, w, o.id, lg.playoffTop ?? 4); if (k !== null && k > 0) compete = `${k} win${k > 1 ? 's' : ''} to playoff`; else if (k === 0) compete = 'Playoff safe'; }
   const sponsors = w.sponsors.filter((s) => !s.failed && w.week <= s.endWeek).length;
   const items: Item[] = [
     { kind: 'next', icon: 'play', name: 'Next match', testid: 'm-next', dot: held || (!!m && m.at <= now), status: next },
     { kind: 'squad', icon: 'squad', name: 'Squad', testid: 'm-squad', dot: tired > 0, status: `${st.length} players${tired ? ` · ${tired} tired` : ''}` },
-    { kind: 'tactics', icon: 'triangle', name: 'Tactics', testid: 'm-tactics', status: `${blendName(ps.blend)} · playbook ${Math.round(ps.fam[mainStyle(ps.blend)] * 100)}` },
+    { kind: 'tactics', icon: 'triangle', name: 'Tactics', testid: 'm-tactics', status: `${blendName(ps.blend)} · ${Math.round(ps.fam[mainStyle(ps.blend)] * 100)}%` },
     { kind: 'playbook', icon: 'film', name: 'Playbook', testid: 'm-playbook', status: bookStatus(w, o) },
     { kind: 'scout', icon: 'scout', name: 'Scout', testid: 'm-scout', dot: unseen.length > 0, status: scout, locked: isOpen(w, 'scout') ? undefined : lockReason(w, 'scout') },
     { kind: 'compete', icon: 'compete', name: 'Compete', testid: 'm-compete', status: compete },
     { kind: 'org', icon: 'org', name: 'Org', testid: 'm-org', dot: o.money < 0, locked: isOpen(w, 'org') ? undefined : lockReason(w, 'org'), status: `<span data-count="money" data-v="${Math.round(o.money)}" data-fmt="money">${money(o.money)}</span> · ${sponsors} sponsor${sponsors === 1 ? '' : 's'}` },
   ];
-  if (w.stage === 'captain') items.splice(1, 0, { kind: 'ranked', icon: 'bolt', name: 'Your ranked', testid: 'm-ranked', status: `${rankName(userPlayer(w).rr)} · focus ${Math.round(focusOf(w, now))}${userPlayer(w).peakRr < IMMORTAL3_RR ? ' · Immortal 3 opens Contender' : ''}` });
+  if (w.stage === 'captain') items.splice(1, 0, { kind: 'ranked', icon: 'bolt', name: 'Your ranked', testid: 'm-ranked', status: `${rankName(userPlayer(w).rr)} · focus ${Math.round(focusOf(w, now))}` });
   if (w.stage === 'owner') items.push({ kind: 'staff', icon: 'users', name: 'Staff and scouts', testid: 'm-staff', status: `${w.staff.length} staff · ${w.scouts.length} scouts` });
   return items;
 }
@@ -152,12 +153,22 @@ function bookStatus(w: World, o: Org): string {
   const b = bookOf(w, o);
   const ids = Object.values(b.active).flatMap((x) => [...x.atk, ...x.def]);
   const fam = ids.length ? ids.reduce((a, id) => a + (b.fam[id] ?? 0), 0) / ids.length : 0;
-  return `${ids.length} plays active · familiarity ${Math.round(fam * 100)}`;
+  return `${ids.length} plays · ${Math.round(fam * 100)}% known`;
+}
+/** Round 5b: a lock reason short enough for a tile ("In about 4 games", "With a team", "In Elite"). */
+function shortLock(r: string): string {
+  const g = r.match(/about (\d+) games?/); if (g) return `In about ${g[1]} game${g[1] === '1' ? '' : 's'}`;
+  if (/about a game/.test(r)) return 'In about a game';
+  if (/once you have a team/i.test(r)) return 'With a team';
+  const st = r.match(/all four styles \((\d) of 4\)/); if (st) return `Styles played: ${st[1]} of 4`;
+  const t = r.match(/^Opens in ([A-Z][a-z]+)\.$/); if (t) return `In ${t[1]}`;
+  const k = r.match(/^Opens at (.+?),/); if (k) return `At ${k[1]}`;
+  return r;
 }
 function itemHtml(it: Item): string {
   const lock = it.locked ? ` aria-disabled="true" data-why="${esc(it.locked)}"` : '';
   return `<button class="menu-item${it.locked ? ' locked' : ''}" data-act="open" data-arg="${esc(it.kind)}${it.arg ? `|${esc(it.arg)}` : ''}" data-testid="${it.testid}"${lock}>
-    <span class="mi-icon">${icon(it.locked ? 'lock' : it.icon)}</span><span class="mi-text"><span class="mi-name">${esc(it.name)}${it.dot ? '<i class="dot" aria-label="needs attention"></i>' : ''}</span><span class="mi-status">${it.locked ? esc(it.locked) : it.status}</span></span>${icon('chevron', 'ic s mi-chev')}</button>`;
+    <span class="mi-icon">${icon(it.locked ? 'lock' : it.icon)}</span><span class="mi-text"><span class="mi-name">${esc(it.name)}${it.dot ? '<i class="dot" aria-label="needs attention"></i>' : ''}</span><span class="mi-status">${it.locked ? esc(shortLock(it.locked)) : it.status}</span></span>${icon('chevron', 'ic s mi-chev')}</button>`;
 }
 function trackStrip(app: App): string {
   const w = app.w!; const t = promotionTrack(w); const o = userOrg(w);
@@ -171,7 +182,7 @@ export function unlockStrip(app: App): string {
   // round 5: one line on the menu (the menu stays one screen at 360x640)
   const nx = nextUnlocks(app.w!, 1);
   if (!nx.length) return '';
-  return `<div class="unlock-strip one" data-testid="unlock-strip">${nx.map((u) => `<div class="us-item">${icon('lock', 'ic s')}<b>${esc(u.item.name)}</b><span class="bar thin"><i style="width:${Math.round(u.progress * 100)}%"></i></span><span class="us-why">${esc(u.reason)}</span></div>`).join('')}</div>`;
+  return `<div class="unlock-strip one" data-testid="unlock-strip">${nx.map((u) => `<div class="us-item">${icon('lock', 'ic s')}<b>${esc(u.item.name)}</b><span class="bar thin"><i style="width:${Math.round(u.progress * 100)}%"></i></span><span class="us-why">${esc(shortLock(u.reason))}</span></div>`).join('')}</div>`;
 }
 export function unlockCards(app: App): string {
   const nx = nextUnlocks(app.w!, 2);
@@ -214,7 +225,7 @@ const rankedView: Screen = {
         <div class="bar"><i class="${f < 50 ? 'coral' : ''}" style="width:${f}%"></i></div>
         <div class="dim" style="font-size:12px;margin-top:6px">${f >= FOCUS.sharpAbove ? `Sharp. About ${gamesLeft(f)} more game${gamesLeft(f) === 1 ? '' : 's'} before the tired line.` : f >= 40 ? 'Fading: worse aim and consistency. Sleep brings it back; a break gives a little.' : 'Tired: you play worse and may start a game tilted. Only sleep brings it back.'}</div>
         <button class="btn primary wide mt" data-act="ranked" data-testid="ranked-setup">${icon('play', 'ic s')}Set up a game</button>
-        <div class="btns mt"><button class="btn" data-act="rankedAgain" data-testid="ranked-again">Same as last time<span class="bsub">${esc(planLabel(currentPlan(w)))} · ${s.autoplay === false ? 'Play it' : 'Autopilot'}</span></button><button class="btn" data-act="takeBreak" data-testid="break">Take a break</button></div>
+        <div class="btns mt"><button class="btn" data-act="rankedAgain" data-testid="ranked-again">Same as last time<span class="bsub">${esc(s.style && s.style !== 'custom' ? PLAY_STYLES[s.style].name : s.custom?.name ?? planLabel(currentPlan(w)))} · ${s.autoplay === false ? 'Play it' : 'Autopilot'}</span></button><button class="btn" data-act="takeBreak" data-testid="break">Take a break</button></div>
         ${lastH ? `<div class="row between mt"><span class="dim" style="font-size:13px">Last: <span class="${lastH.win ? 'lime' : 'coral'}">${lastH.win ? 'Win' : 'Loss'}</span> on ${esc(cap(lastH.map))}, ${lastH.k}/${lastH.d}/${lastH.a}, ${lastH.rrDelta >= 0 ? '+' : '\u2212'}${Math.abs(lastH.rrDelta)} RR</span>${last ? `<button class="btn small" data-act="open" data-arg="result|${s.lastMatchId}">${icon('film', 'ic s')}Result</button>` : ''}</div>` : ''}
         ${review ? `<button class="btn wide mt" data-act="open" data-arg="review|${s.reviewFor}" data-testid="review-open">Review the last game</button>` : ''}
       </div>
@@ -283,7 +294,8 @@ const nextView: Screen = {
     const held = Object.values(w.matches).filter((x) => !x.played && involvesUser(w, x) && dayOf(w, x.at) <= dayOf(w) && x.id !== m?.id);
     const lastM = Object.values(w.matches).filter((x) => x.played && involvesUser(w, x) && x.detail && w.details[x.detail]).sort((a, b) => b.at - a.at)[0];
     const lastHtml = lastM ? (() => { const d = w.details[lastM.detail!]; const won = d.winner === 0; const opp = w.orgs[d.vs]; return `<div class="panel" data-testid="last-match"><h2><span>Last match</span><span class="${won ? 'lime' : 'coral'}">${won ? 'Win' : 'Loss'} ${d.mapScore.join('-')}</span></h2><div class="row between"><span class="dim" style="font-size:13px">${esc(opp?.name ?? '')} · ${esc(d.compName)}</span><div class="row"><button class="btn small" data-act="watchDetail" data-arg="${lastM.detail}">${icon('film', 'ic s')}Replay</button><button class="btn small" data-act="open" data-arg="result|${lastM.detail}">Result</button></div></div></div>`; })() : '';
-    return `${pageHead('Next match')}${next}${held.map((x) => `<div class="panel"><div class="row between"><span>${esc(w.comps[x.compId]?.name ?? '')} · ${esc(x.label)} is today</span><button class="btn small primary" data-act="watchMatch" data-arg="${x.id}">Play it</button></div></div>`).join('')}${idlePanel(app)}${prepPanel(app)}${lastHtml}${trackPanel(app)}`;
+    const myPlan = isOpen(w, 'teamPlan') && o.roster.slice(0, 5).includes(w.userPlayerId) ? `<button class="btn wide" data-act="open" data-arg="teamPlan" data-testid="team-plan-open">Your play style: ${esc(PLAY_STYLES[w.solo.teamStyle ?? 'team'].name)}</button>` : '';
+    return `${pageHead('Next match')}${next}${myPlan}${held.map((x) => `<div class="panel"><div class="row between"><span>${esc(w.comps[x.compId]?.name ?? '')} · ${esc(x.label)} is today</span><button class="btn small primary" data-act="watchMatch" data-arg="${x.id}">Play it</button></div></div>`).join('')}${idlePanel(app)}${prepPanel(app)}${lastHtml}${trackPanel(app)}`;
   },
 };
 const staffPage: Screen = {

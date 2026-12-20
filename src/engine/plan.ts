@@ -47,9 +47,14 @@ export function newTally(): PlanTally { return { rounds: 0, kills: 0, deaths: 0,
 export function addTally(a: PlanTally, b: PlanTally) { for (const k of Object.keys(a) as (keyof PlanTally)[]) a[k] += b[k]; }
 
 /** "Lurk: 4 picks, 2 rounds lost arriving late". One line per thing the plan did. */
-export function planLines(plan: MatchPlan, t: PlanTally): string[] {
+export function planLines(plan: MatchPlan, t: PlanTally, styleName?: string): string[] {
   const out: string[] = [];
   const risk = plan.risk === 'aggressive' ? 'Aggressive ' : plan.risk === 'safe' ? 'Safe ' : '';
+  // round 5b: a play style names the first line ("Carry: 6 first kills, 7 first deaths")
+  if (styleName) {
+    const job = planLines({ ...plan, priority: 'round' }, t)[0]?.replace(/^[^:]*:\s*/, '') ?? '';
+    return [`${styleName}: ${job}`, ...planLines(plan, t).slice(1)];
+  }
   if (plan.job === 'entry') out.push(`${risk}entry: ${t.firstKills} first kill${t.firstKills === 1 ? '' : 's'}, ${t.firstDeaths} first death${t.firstDeaths === 1 ? '' : 's'}`);
   if (plan.job === 'lurker') out.push(`Lurk: ${t.lurkPicks} pick${t.lurkPicks === 1 ? '' : 's'}, ${t.lateLosses} round${t.lateLosses === 1 ? '' : 's'} lost arriving late`);
   if (plan.job === 'trade') out.push(`Trading: ${t.trades} trade kill${t.trades === 1 ? '' : 's'}, ${t.deaths} deaths`);
@@ -160,3 +165,46 @@ export function planRatingEdge(plan: MatchPlan, focus: number, warm: number): nu
   return (PLAN_EDGE.rating[plan.risk] ?? 0) + (PLAN_EDGE.rating[plan.money] ?? 0) + d * PLAN_EDGE.focusRating + warm * PLAN_EDGE.warmRating;
 }
 export function focusEdge(focus: number): number { return Math.max(0, FOCUS.sharpAbove - focus) * PLAN_EDGE.focusLogit; }
+
+/** Round 5b: when the play style clearly won or cost the game, the result's "why" says so (null otherwise). */
+export function styleWhy(style: string | undefined, name: string, t: PlanTally, won: boolean): string | null {
+  if (!style || style === 'custom') return null;
+  const fd = t.firstKills - t.firstDeaths;
+  if (style === 'carry') {
+    if (won && fd >= 3) return `${name} won it: ${t.firstKills} first kills to ${t.firstDeaths} first deaths.`;
+    if (!won && fd <= -3) return `${name} cost it: ${t.firstDeaths} first deaths. Against better aimers, Team player or Safe.`;
+  }
+  if (style === 'lurk') {
+    if (won && t.lurkPicks >= 4) return `${name} won it: ${t.lurkPicks} picks behind their rotations.`;
+    if (!won && t.lateLosses >= 3) return `${name} cost it: ${t.lateLosses} rounds lost arriving late.`;
+  }
+  if (style === 'safe') {
+    if (won && t.anchorHolds >= 4) return `${name} won it: ${t.anchorHolds} site holds.`;
+    if (!won && t.kills <= Math.round(t.rounds * 0.35)) return `${name} cost it: ${t.kills} kills in ${t.rounds} rounds. Waiting gave them the space.`;
+  }
+  if (style === 'team') {
+    if (won && t.trades >= 5) return `${name} won it: ${t.trades} trades kept the rounds even.`;
+  }
+  return null;
+}
+
+/** Round 5b: the fast model's edge for a play style (logit, against the mean of the four), measured in the full sim
+ *  (scripts/style-check.ts, 600 paired games a cell, BALANCE.md): by the enemy's aim against yours, plus the map
+ *  (long rotations against compact maps, relative to the ranked pool's mix). Custom plans keep riskEdge. */
+export const STYLE_EDGE = {
+  gaps: [-7.3, -3.4, 0.9, 4.8],
+  byGap: { carry: [-0.12, 0.067, -0.029, -0.007], team: [0.021, -0.062, -0.091, 0.018], safe: [0.011, -0.045, 0.032, -0.044], lurk: [0.087, 0.041, 0.089, 0.033] } as Record<string, number[]>,
+  long: { carry: 0.043, team: 0.05, safe: -0.254, lurk: 0.162 } as Record<string, number>,
+  short: { carry: -0.011, team: -0.012, safe: 0.063, lurk: -0.040 } as Record<string, number>,
+  longMaps: ['longreach', 'ferrygate', 'cinderyard'],
+};
+export function styleEdge(style: string, aimGap: number, map?: string): number {
+  const g = STYLE_EDGE.gaps, v = STYLE_EDGE.byGap[style];
+  if (!v) return 0;
+  let e: number;
+  if (aimGap <= g[0]) e = v[0];
+  else if (aimGap >= g[g.length - 1]) e = v[v.length - 1];
+  else { let i = 0; while (aimGap > g[i + 1]) i++; const t = (aimGap - g[i]) / (g[i + 1] - g[i]); e = v[i] + (v[i + 1] - v[i]) * t; }
+  if (map) e += (STYLE_EDGE.longMaps.includes(map) ? STYLE_EDGE.long : STYLE_EDGE.short)[style] ?? 0;
+  return e;
+}

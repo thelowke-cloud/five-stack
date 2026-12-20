@@ -1,3 +1,5 @@
+import { PLAY_STYLES, type PlayStyleId } from '../../engine/styles';
+import { styleWhy, type PlanTally } from '../../engine/plan';
 // Live match: the top-down map, one caption line, the score, your five, and three live calls.
 // Live calls re-simulate the match from the next round (the sim is deterministic per round seed).
 import { playDemo } from '../../engine/playdemo';
@@ -190,6 +192,13 @@ export function render(app: App, arg?: string): string {
   </div>`;
 }
 
+/** Round 5b: when the play style clearly won or cost the game, the why line says so. */
+function styleWhyLine(d: MatchResult & { growth?: { style?: string; tally?: PlanTally } }, won: boolean): string {
+  const g = d.growth; if (!g?.style || !g.tally || g.style === 'custom') return '';
+  const st = PLAY_STYLES[g.style as PlayStyleId]; if (!st) return '';
+  const line = styleWhy(g.style, st.name, g.tally, won);
+  return line ? `<div class="why ${won ? '' : 'coral'}" data-testid="why-style">${esc(line)}</div>` : '';
+}
 /** Round 5: when tiredness or tilt decided a ranked game, it is the headline "why", not a footnote. */
 function tiredWhy(d: MatchResult & { vs?: string; growth?: { focus?: number[]; tilted?: boolean } }, won: boolean): string {
   const g = d.growth; if (d.vs !== 'ranked' || !g?.focus) return '';
@@ -501,8 +510,8 @@ function growthHtml(app: App, id: string, g: MatchGrowth): string {
   const notes = [g.played ? 'Played it: 1.5x growth' : 'Autopilot: normal growth', `focus ${g.focus[0]} to ${g.focus[1]}`, g.focus[0] < FOCUS.sharpAbove ? 'tired, so less sticks' : '', g.tilted ? 'started tilted' : '', g.warm ? 'warmed up' : ''].filter(Boolean).join(' · ');
   const review = w.solo.reviewFor === id && isOpen(w, 'review');
   const rest = gains.slice(3);
-  return `<div class="panel" data-testid="growth"><h2><span>What you trained</span><span class="dim">${esc(planLabel(g.plan))}</span></h2>${gains.slice(0, 3).map(row).join('')}
-    <details class="more" data-testid="growth-more"><summary>More</summary>${rest.map(row).join('')}<div data-testid="plan-result">${g.lines.map((l) => `<div class="plan-line">${esc(l)}</div>`).join('')}</div><div class="dim" style="font-size:12px;margin-top:6px">${esc(notes)}</div></details>
+  return `<div class="panel" data-testid="growth"><h2><span>What you trained</span><span class="dim" data-testid="growth-style">${esc(g.style && g.style !== 'custom' && PLAY_STYLES[g.style as PlayStyleId] ? PLAY_STYLES[g.style as PlayStyleId].name : planLabel(g.plan))}</span></h2>${g.lines[0] ? `<div class="plan-line" data-testid="plan-line">${esc(g.lines[0])}</div>` : ''}${gains.slice(0, 3).map(row).join('')}
+    <details class="more" data-testid="growth-more"><summary>More</summary>${rest.map(row).join('')}<div data-testid="plan-result">${g.lines.slice(1).map((l) => `<div class="plan-line">${esc(l)}</div>`).join('')}</div><div class="dim" style="font-size:12px;margin-top:6px">${esc(notes)}</div></details>
     ${review ? `<button class="btn wide mt" data-act="open" data-arg="review|${id}" data-testid="review-open">Review a moment<span class="bsub">A small, specific gain</span></button>` : ''}</div>`;
 }
 /** Your own numbers, apart from the team's. */
@@ -540,6 +549,7 @@ const resultView: Screen = {
     return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>${esc(d.compName)}</h1></div>
       <div class="panel"><div class="row between"><div><div class="${won ? 'lime' : 'coral'}" style="font:600 13px var(--num);letter-spacing:.1em">${won ? 'WIN' : 'LOSS'}</div><div class="headline">${esc(hl)}</div></div>${opp ? mono(opp.name, opp.color, true) : ''}</div>
       ${tiredWhy(d, won)}
+      ${styleWhyLine(d, won)}
       ${positioningChips(d)}
       ${bestWorstPlay(d)}
       ${d.maps.map((mp) => { const why = whyLine(mp, 0); return `<div class="mt"><div class="row between" style="font-size:12px"><span class="dim">${esc(cap(mp.map))}</span><span class="num">${mp.score[0]}-${mp.score[1]}</span></div><div class="strip">${Array.from({ length: Math.max(24, mp.rounds.length) }, (_, i) => { const r = mp.rounds[i]; return `<i class="${r ? (r.winner === 0 ? 'w' : 'l') : ''}"></i>`; }).join('')}</div>${why ? `<div class="why" data-testid="why">${esc(why)}</div>` : ''}</div>`; }).join('')}</div>

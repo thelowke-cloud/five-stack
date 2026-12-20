@@ -60,3 +60,33 @@ test('no page is longer than two screens at 360x640', async ({ page }, info) => 
   expect(menus, `menus longer than one screen:\n${menus.join('\n')}`).toEqual([]);
   expect(over, `pages longer than ${LIMIT}px:\n${over.join('\n')}`).toEqual([]);
 });
+
+// Round 5b: no main-menu text is cut off (an ellipsis or a clipped line), in the solo stage and the team stage.
+async function truncated(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    const root = document.querySelector('.page[data-view="menu"]') ?? document.body;
+    for (const el of root.querySelectorAll<HTMLElement>('*')) {
+      if (!el.childNodes.length || !el.textContent?.trim()) continue;
+      const s = getComputedStyle(el);
+      const clips = s.textOverflow === 'ellipsis' || s.overflow === 'hidden' || s.overflowX === 'hidden';
+      if (clips && el.scrollWidth > el.clientWidth + 1) out.push(`${el.className || el.tagName}: "${el.textContent.trim().slice(0, 60)}"`);
+    }
+    return out;
+  });
+}
+test('no main-menu text is cut off at 360 px', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone-360', 'measured at 360x640');
+  test.setTimeout(300_000);
+  await freshStart(page);
+  const cut: string[] = [];
+  const look = async (stage: string) => { await page.evaluate(() => { const a = (window as any).__fs.app; a.confirm = null; a.goMenu(); }); await page.waitForTimeout(500); await clearOverlays(page); cut.push(...(await truncated(page)).map((x) => `${stage}: ${x}`)); };
+  await look('solo');
+  // later in the solo stage: placements done, a few unlocks, a contact
+  await page.evaluate(async () => { const fs = (window as any).__fs; await fs.track(60); const w = fs.app.w; w.solo.placementsLeft = 0; w.players[w.userPlayerId].rr = 1150; fs.app.render(); });
+  await look('solo-later');
+  await devTeam(page);
+  await page.evaluate(async () => { const fs = (window as any).__fs; await fs.track(200); fs.app.render(); });
+  await look('team');
+  expect(cut, `cut-off menu text:\n${cut.join('\n')}`).toEqual([]);
+});
