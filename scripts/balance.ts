@@ -1,5 +1,6 @@
-// Balance bot: plays whole careers headless at an accelerated clock with four recruiting policies.
-// Usage: npm run balance -- [careersPerPolicy] [days] [full]
+// Balance bot: plays whole careers headless, day by day on the game calendar, with four recruiting policies.
+// Usage: npm run balance -- [careersPerPolicy] [gameDays] [full]   (a season is 392 days)
+//   BOT_SOLO=1: solo choice and mode policies; BOT_REST=1: the four rest policies (cautious, balanced, grinder, queue)
 //   full = use the spatial sim for the user's own matches (slow; used for a validation sample)
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { cpus } from 'node:os';
@@ -7,7 +8,11 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { createWorld, advance, playMatchRec, userOrg, tierIndex, involvesUser, nextUserMatch, startQuickCup } from '../src/engine/game';
 import { idleOffer } from '../src/engine/ladder';
 import { canFormTeam, formTeam, FORM_RR } from '../src/engine/solo';
-import { soloSession, type Choice, type Mode } from './bot-solo';
+import { soloSession, type Choice, type Mode, type Rest, RESTS } from './bot-solo';
+import { dayOf, morningOf } from '../src/engine/days';
+import { pendingToday } from '../src/engine/sleep';
+import { PACING } from '../src/engine/pacing';
+import { belongRr } from '../src/engine/solo';
 import { trackOf } from '../src/engine/unlocks';
 import { resolveCard } from '../src/engine/drama';
 import { overall, marketValue, rankName, ageOf } from '../src/engine/player';
@@ -37,8 +42,14 @@ export interface CareerResult {
   peakRank: string;
   wonAt: Record<string, number>;         // matches won per tier
   playedAt: Record<string, number>;
-  maxGapH: number;                       // longest waking stretch with nothing to play (team stage)
-  gapsOver4: number; gaps: number;
+  maxGapH: number;                       // round 5: longest gap in days between own matches (team stage)
+  gapsOver4: number; gaps: number;       // gaps over 4 days
+  rest: Rest;
+  rrDay: number[]; gapDay: number[];     // RR and (level - RR) at the end of each day
+  ageAt: Record<string, number>;         // age when each tier was first reached
+  playMinAt: Record<string, number>;     // active play minutes when each tier was first reached
+  activeDays: number; quietDays: number;
+  dayMin: number[]; dayKind: string[];  // minutes of play each day, and the day's kind (s solo, m own match, q quiet)
   quickCups: number;
   choice: Choice; mode: Mode;
   unlockPlayMin: number[];               // active play minutes at each unlock
@@ -161,49 +172,55 @@ function playbook(w: World, policy: Policy) {
   if (STYLE_IDS.some((k) => Math.abs(target[k] - ps.blend[k]) > 0.05)) setBlend(ps, target);
 }
 
-export function runCareer(policy: Policy, seed: string, days: number, full: boolean, choice: Choice = 'sensible', mode: Mode = 'auto'): CareerResult {
-  let now = 1_700_000_000_000;
-  const w = createWorld(seed, now, 'bot');
+export function runCareer(policy: Policy, seed: string, days: number, full: boolean, choice: Choice = 'sensible', mode: Mode = 'auto', rest: Rest = 'balanced'): CareerResult {
+  // Round 5: the bot lives in game days. Each day it plays (a solo session on the day's focus, or a team-stage check-in),
+  // plays every match of its own that falls today, then sleeps to the next morning. Nothing reads real time.
+  const t0 = 1_700_000_000_000;
+  const w = createWorld(seed, t0, 'bot');
   (globalThis as any).__W = w;
   if (!full) w.flags.quickSim = 1;
   const rng = new Rng(`bot:${seed}`);
-  const start = now;
-  const res: CareerResult = { policy, seed, soloPlayMin: 0, soloRealH: 0, rankedGames: 0, reachedDay: {}, finalTier: 'solo', failed: false, stuckAt: null, money: [], income: {}, retiredDay: null, peakRank: '', wonAt: {}, playedAt: {}, maxGapH: 0, gapsOver4: 0, gaps: 0, quickCups: 0, choice, mode, unlockPlayMin: [], totalPlayMin: 0, soloGrowthPerGame: 0, soloDays: null, plat: null };
-  const day = () => (now - start) / (24 * HOUR);
-  const mark = (t: string) => { if (res.reachedDay[t] === undefined) res.reachedDay[t] = +day().toFixed(2); };
+  const start = w.now;
+  const res: CareerResult = { policy, seed, soloPlayMin: 0, soloRealH: 0, rankedGames: 0, reachedDay: {}, finalTier: 'solo', failed: false, stuckAt: null, money: [], income: {}, retiredDay: null, peakRank: '', wonAt: {}, playedAt: {}, maxGapH: 0, gapsOver4: 0, gaps: 0, quickCups: 0, choice, mode, unlockPlayMin: [], totalPlayMin: 0, soloGrowthPerGame: 0, soloDays: null, plat: null, rest, rrDay: [], gapDay: [], ageAt: {}, playMinAt: {}, activeDays: 0, quietDays: 0, dayMin: [], dayKind: [] };
+  const day = () => dayOf(w) - dayOf(w, start);
   const me = w.players[w.userPlayerId];
+  const mark = (t: string) => { if (res.reachedDay[t] === undefined) { res.reachedDay[t] = day(); res.ageAt[t] = +ageOf(me, w.week).toFixed(2); res.playMinAt[t] = +(trackOf(w).playSec / 60).toFixed(1); } };
   const ovr0 = overall(me.stats);
-  let lastDay = -1;
-  // check-ins every 4 hours while awake (8:00 to 24:00), like a person
   while (day() < days) {
-    const hourOfDay = ((now - start) / HOUR) % 24;
-    const awake = hourOfDay >= 8;
-    if (awake) {
-      if (w.stage === 'solo') {
-        soloSession(w, now, rng, choice, mode);
-        if (!res.plat && me.peakRr >= FORM_RR) res.plat = { games: w.solo.rankedGames, playMin: +(w.solo.playTimeSec / 60).toFixed(1), days: +day().toFixed(2) };
-        if (canFormTeam(w)) {
-          const picks = w.solo.contacts.map((id) => w.players[id]).filter((p) => p && !p.contract).sort((a, b) => score(b, policy) - score(a, policy)).slice(0, 4).map((p) => p.id);
-          if (formTeam(w, `Bot ${policy}`, 'BOT', picks, now)) { res.soloPlayMin = w.solo.playTimeSec / 60; res.soloRealH = (now - start) / HOUR; res.rankedGames = w.solo.rankedGames; res.soloGrowthPerGame = (overall(me.stats) - ovr0) / Math.max(1, w.solo.rankedGames); res.soloDays = +day().toFixed(2); mark('open'); }
-        }
-      } else {
-        if (w.stage === 'captain' && me.peakRr < 2300) soloSession(w, now, rng, choice, mode, { captain: true });
-        manage(w, policy, rng, now);
-        trackOf(w).playSec += 150;                       // a team-stage check-in: lineup, cards, news
-        if (idleOffer(w, now) && startQuickCup(w, now)) res.quickCups++;
+    const play0 = trackOf(w).playSec;
+    if (w.stage === 'solo') {
+      const s = soloSession(w, w.now, rng, choice, mode, { rest });
+      if (!res.plat && me.peakRr >= FORM_RR) res.plat = { games: w.solo.rankedGames, playMin: +(w.solo.playTimeSec / 60).toFixed(1), days: day() };
+      if (canFormTeam(w)) {
+        const picks = w.solo.contacts.map((id) => w.players[id]).filter((p) => p && !p.contract).sort((a, b) => score(b, policy) - score(a, policy)).slice(0, 4).map((p) => p.id);
+        if (formTeam(w, `Bot ${policy}`, 'BOT', picks, w.now)) { res.soloPlayMin = w.solo.playTimeSec / 60; res.soloRealH = 0; res.rankedGames = w.solo.rankedGames; res.soloGrowthPerGame = (overall(me.stats) - ovr0) / Math.max(1, w.solo.rankedGames); res.soloDays = day(); mark('open'); }
       }
-      for (const c of [...w.cards]) {
-        if (c.key === 'retire') { retire(w, true); w.cards = w.cards.filter((x) => x !== c); continue; }
-        // a sensible default: take the option with the best morale effect and no money loss we cannot afford
-        const best = c.choices.map((ch, i) => ({ i, s: ch.effects.reduce((s, e) => s + (e.k === 'money' && (userOrg(w)?.money ?? 0) + e.v < 0 ? -50 : e.k.includes('orale') || e.k === 'chem' ? e.v : e.k === 'wage' ? -e.v / 20 : 0), 0) + (ch.action === 'sell' ? -5 : 0) })).sort((a, b) => b.s - a.s)[0];
-        resolveCard(w, c.id, best?.i ?? 0);
-      }
+      void s;
+    } else {
+      // the captain still queues a few games on a day with no match of their own
+      if (w.stage === 'captain' && me.peakRr < 2300 && !pendingToday(w)) soloSession(w, w.now, rng, choice, mode, { captain: true, rest });
+      manage(w, policy, rng, w.now);
+      trackOf(w).playSec += PACING.estSec.checkIn;     // a team-stage check-in: agenda, lineup, cards, news
+      if (idleOffer(w, w.now) && startQuickCup(w, w.now)) res.quickCups++;
     }
-    now += 4 * HOUR;
-    // key matches: the bot watches them (plays them) when they come up during waking hours
-    const r = advance(w, now, { autoKey: !awake });
-    for (const m of r.held) { playMatchRec(w, m); trackOf(w).playSec += 300; }   // watched
-    if (r.held.length) advance(w, now, { autoKey: !awake });
+    for (const c of [...w.cards]) {
+      if (c.key === 'retire') { retire(w, true); w.cards = w.cards.filter((x) => x !== c); continue; }
+      // a sensible default: take the option with the best morale effect and no money loss we cannot afford
+      const best = c.choices.map((ch, i) => ({ i, s: ch.effects.reduce((s, e) => s + (e.k === 'money' && (userOrg(w)?.money ?? 0) + e.v < 0 ? -50 : e.k.includes('orale') || e.k === 'chem' ? e.v : e.k === 'wage' ? -e.v / 20 : 0), 0) + (ch.action === 'sell' ? -5 : 0) })).sort((a, b) => b.s - a.s)[0];
+      resolveCard(w, c.id, best?.i ?? 0);
+    }
+    // today's own matches: played (Autopilot, or watched in Play-it mode), then sleep to the next morning
+    const next = morningOf(w, dayOf(w) + 1);
+    for (let guard = 0; guard < 20; guard++) {
+      const r = advance(w, next, {});
+      for (const m of r.held) { const big = !!m.key; playMatchRec(w, m); trackOf(w).playSec += (mode === 'play' || big) ? PACING.estSec.matchPlayed : PACING.estSec.matchAuto; }   // key matches (finals) are watched
+      if (!r.held.length) break;
+    }
+    w.now = Math.max(w.now, next);
+    const dayPlay = trackOf(w).playSec - play0;
+    if (dayPlay > 120) res.activeDays++; else res.quietDays++;
+    res.dayMin.push(+(dayPlay / 60).toFixed(2)); res.dayKind.push(w.stage === 'solo' ? 's' : Object.values(w.matches).some((m) => m.played && involvesUser(w, m) && dayOf(w, m.at) === dayOf(w) - 1) ? 'm' : 'q');
+    res.rrDay.push(Math.round(me.rr)); res.gapDay.push(Math.round(belongRr(me) - me.rr));
     const o = userOrg(w);
     if (o) {
       if (o.partner) mark('partner');
@@ -211,13 +228,13 @@ export function runCareer(policy: Policy, seed: string, days: number, full: bool
       mark(t);
       if (t === 'circuit' || Object.values(w.comps).some((c) => ['kickoff', 'cup', 'masters', 'champions'].includes(c.kind) && c.teams.includes(o.id))) mark('circuit');
     }
-    if (Math.floor(day()) !== lastDay) { lastDay = Math.floor(day()); res.money.push(o ? Math.round(o.money) : 0); }
+    res.money.push(o ? Math.round(o.money) : Math.round(w.solo.cash ?? 0));
     if (w.failed) { res.failed = true; break; }
   }
   const o = userOrg(w);
   res.finalTier = o ? (o.partner ? 'partner' : o.tier) : 'solo';
   res.income = { ...w.stats.incomeBySource };
-  res.retiredDay = w.retiredAt ? +((w.retiredAt - start) / (24 * HOUR)).toFixed(1) : null;
+  res.retiredDay = w.retiredAt ? dayOf(w, w.retiredAt) - dayOf(w, start) : null;
   res.peakRank = rankName(me.peakRr);
   const tr = trackOf(w);
   res.unlockPlayMin = tr.log.map((l) => +(l.play / 60).toFixed(1));
@@ -229,28 +246,29 @@ export function runCareer(policy: Policy, seed: string, days: number, full: bool
     const c = w.comps[m.compId]; const t = c?.tier ?? '?';
     res.playedAt[t] = (res.playedAt[t] ?? 0) + 1; if (m.winner === w.userOrgId) res.wonAt[t] = (res.wonAt[t] ?? 0) + 1;
   }
-  // gaps between the player's matches, counting waking hours only (8:00 to 24:00)
-  const times = Object.values(w.matches).filter((m) => m.played && involvesUser(w, m)).map((m) => m.at).sort((a, b) => a - b);
-  const awakeH = (a: number, b: number) => { let h = 0; for (let t = a; t < b; t += 0.25 * HOUR) { const hod = ((t - start) / HOUR) % 24; if (hod >= 8) h += 0.25; } return h; };
-  for (let i = 1; i < times.length; i++) { const g = awakeH(times[i - 1], times[i]); res.gaps++; if (g > 4) res.gapsOver4++; res.maxGapH = Math.max(res.maxGapH, +g.toFixed(2)); }
+  // gaps between the player's matches, in days (team stage)
+  const times = Object.values(w.matches).filter((m) => m.played && involvesUser(w, m)).map((m) => dayOf(w, m.at)).sort((a, b) => a - b);
+  for (let i = 1; i < times.length; i++) { const g = times[i] - times[i - 1]; res.gaps++; if (g > 4) res.gapsOver4++; res.maxGapH = Math.max(res.maxGapH, g); }
   void tierIndex; void ageOf; void MIN;
   return res;
 }
 
 // ------------------------------------------------------------------ parallel driver
 if (!isMainThread) {
-  const { jobs, days, full } = workerData as { jobs: { policy: Policy; seed: string; choice?: Choice; mode?: Mode }[]; days: number; full: boolean };
+  const { jobs, days, full } = workerData as { jobs: { policy: Policy; seed: string; choice?: Choice; mode?: Mode; rest?: Rest }[]; days: number; full: boolean };
   for (const j of jobs) {
-    try { parentPort!.postMessage({ ok: runCareer(j.policy, j.seed, days, full, j.choice, j.mode) }); }
+    try { parentPort!.postMessage({ ok: runCareer(j.policy, j.seed, days, full, j.choice, j.mode, j.rest) }); }
     catch (e) { parentPort!.postMessage({ err: `${j.policy}/${j.seed}: ${(e as Error).stack}` }); }
   }
 } else if (process.env.BALANCE_MAIN !== '0') {
   const n = +(process.argv[2] ?? 50);
-  const days = +(process.argv[3] ?? 35);
+  const days = +(process.argv[3] ?? 392 * 3);
   const full = process.argv[4] === 'full';
   const out = process.argv[5] ?? `scratch/balance-${full ? 'full' : 'quick'}-${n}.json`;
   // BOT_SOLO=1: every solo-choice policy and mode with the balanced recruiter, instead of the four recruiters
-  const jobs = process.env.BOT_SOLO
+  const jobs: { policy: Policy; seed: string; choice?: Choice; mode?: Mode; rest?: Rest }[] = process.env.BOT_REST
+    ? RESTS.flatMap((rest) => Array.from({ length: n }, (_, i) => ({ policy: 'balanced' as Policy, seed: `c${i}`, choice: 'sensible' as Choice, mode: 'auto' as Mode, rest })))
+    : process.env.BOT_SOLO
     ? (['random', 'sensible', 'expert'] as Choice[]).flatMap((choice) => (['auto', 'play'] as Mode[]).flatMap((mode) => Array.from({ length: n }, (_, i) => ({ policy: 'balanced' as Policy, seed: `c${i}`, choice, mode }))))
     : POLICIES.flatMap((policy) => Array.from({ length: n }, (_, i) => ({ policy, seed: `c${i}` })));
   const nw = Math.max(1, Math.min(cpus().length, +(process.env.BALANCE_WORKERS ?? 4)));

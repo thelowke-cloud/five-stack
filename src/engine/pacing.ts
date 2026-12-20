@@ -37,6 +37,9 @@ export const PACING = {
   // scouting
   scoutTripMs: 4 * (3 * HOUR / 7),   // a scout trip: 4 days (a little shorter for a skilled scout)
   rescoutMs: 3 * (3 * HOUR / 7),     // a second look: 3 days
+  // round 5: estimated seconds of active play per action (the unlock track and the pacing report count these):
+  // an Autopilot ranked game is a tap and a short result; Play it watches the key rounds; a check-in reads the agenda
+  estSec: { rankedAuto: 45, rankedPlayed: 420, drill: 20, pug: 40, review: 60, tryout: 60, checkIn: 15, matchAuto: 40, matchPlayed: 420, warmup: 30 },
   // fatigue (per map played / per week of rest)
   fatiguePerMap: 7,
   fatigueRecoverPerWeek: 11,

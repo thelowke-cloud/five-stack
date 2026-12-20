@@ -91,7 +91,7 @@ export function migrate(raw: Record<string, unknown>): World {
     // solo stage gets its savings, and your matches that were waiting stay waiting (they are today's).
     w.day = dayOf(w);
     const s = w.solo;
-    s.focus = Math.max(s.focus ?? 100, 100); s.cash ??= SOLO_DAILY.start; s.dayGames = 0; s.dayDrills = 0; s.breaks = 0; s.drills = 0;
+    s.focus = Math.max(s.focus ?? 100, 100); s.cash ??= SOLO_DAILY.start; s.dayGames = 0; s.dayDrills = 0; s.breaks = 0; s.drills = 0; s.reps ??= s.rankedGames ?? 0;
     for (const sc of w.scouts) if (sc.trip && sc.trip.doneAt > w.now) { sc.trip.doneAt = Math.min(sc.trip.doneAt, w.now + 4 * DAY_MS); sc.busyUntil = sc.trip.doneAt; }
     v = 7;
   }

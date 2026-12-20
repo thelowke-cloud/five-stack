@@ -11,12 +11,18 @@ import { focusOf, takeBreak, defaultPlan, riskEdge, JOBS_FOR_ROLE, PLAN_EDGE, ty
 import { isOpen } from '../src/engine/unlocks';
 import { overall } from '../src/engine/player';
 import { MIN } from '../src/engine/clock';
+import { PACING } from '../src/engine/pacing';
 import type { Rng } from '../src/engine/rng';
 import type { World } from '../src/engine/world';
 import type { StatKey } from '../src/engine/types';
 
 export type Choice = 'random' | 'sensible' | 'expert';
 export type Mode = 'auto' | 'play';
+/** How a player ends the day (round 5): focus is per day and only sleep brings it back.
+ *  cautious stops well above the tired line, balanced (rested) at it, grinder well below it, queue never stops. */
+export type Rest = 'cautious' | 'balanced' | 'grinder' | 'queue';
+export const RESTS: Rest[] = ['cautious', 'balanced', 'grinder', 'queue'];
+const STOP_AT: Record<Rest, number> = { cautious: 82, balanced: 70, grinder: 30, queue: -Infinity };
 const STATS = Object.keys(DRILLS) as StatKey[];
 
 function bestOf<T extends string>(table: Record<T, number>): T { return (Object.keys(table) as T[]).reduce((a, k) => (table[k] > table[a] ? k : a)); }
@@ -52,7 +58,8 @@ function weakest(w: World): StatKey {
 
 export interface SessionOut { games: number; playSec: number }
 /** One check-in of the solo stage. Returns games played and active seconds. */
-export function soloSession(w: World, now: number, rng: Rng, choice: Choice, mode: Mode, opts: { captain?: boolean } = {}): SessionOut {
+export function soloSession(w: World, now: number, rng: Rng, choice: Choice, mode: Mode, opts: { captain?: boolean; rest?: Rest } = {}): SessionOut {
+  const rest = opts.rest ?? 'balanced';
   const out: SessionOut = { games: 0, playSec: 0 };
   const played = mode === 'play';
   let t = now;
@@ -63,18 +70,19 @@ export function soloSession(w: World, now: number, rng: Rng, choice: Choice, mod
   // drills first (sensible and expert), random picks any
   if (!opts.captain) {
     const nd = choice === 'random' ? rng.int(0, 3) : 2;
-    for (let i = 0; i < nd; i++) { drill(w, choice === 'random' ? rng.pick(STATS) : weakest(w), t); tick(60); }
+    for (let i = 0; i < nd; i++) { drill(w, choice === 'random' ? rng.pick(STATS) : weakest(w), t); tick(PACING.estSec.drill); }
   }
-  if (choice === 'expert' && isOpen(w, 'warmup')) { if (rng.chance(0.5)) reactionResult(w, 260); else warmUp(w, t); tick(40); }
-  const maxGames = opts.captain ? 4 : choice === 'random' ? 16 : 12;
+  if (choice === 'expert' && isOpen(w, 'warmup')) { if (rng.chance(0.5)) reactionResult(w, 260); else warmUp(w, t); tick(PACING.estSec.warmup); }
+  const maxGames = opts.captain ? 4 : choice === 'random' ? 16 : rest === 'queue' ? 20 : rest === 'grinder' ? 16 : 12;
   let broke = false;
   for (let g = 0; g < maxGames; g++) {
     const f = focusOf(w, t);
     if (choice === 'random' && g > 0 && rng.chance(0.15)) break;   // random: a coin after every game (about 6.7 a session)
     if (choice !== 'random') {
-      // stop while still sharp (focus costs stats below 70); one break first
-      if (f < 74 && !broke) { takeBreak(w, t); broke = true; tick(300); continue; }
-      if (f < 70) break;
+      // stop at the policy's line (focus costs stats below 70); one break first
+      const stopAt = STOP_AT[rest];
+      if (f < stopAt + 4 && !broke && rest !== 'queue') { takeBreak(w, t); broke = true; tick(300); continue; }
+      if (f < stopAt) break;
       if (choice === 'expert' && f < 80 && w.solo.lastWin && g > 0) break;   // end the session on a win
     }
     const plan = planFor(w, choice, rng);
@@ -83,17 +91,17 @@ export function soloSession(w: World, now: number, rng: Rng, choice: Choice, mod
     const r = playRanked(w, t, { plan, played, duo });
     if (!r) break;
     out.games++;
-    tick(played ? 420 : 95);
+    tick(played ? PACING.estSec.rankedPlayed : PACING.estSec.rankedAuto);
     if (played && choice !== 'random' && isOpen(w, 'review') && w.solo.reviewFor) {
       const opts2 = reviewOptions(w, w.solo.reviewFor);
       // the fast path keeps no round log: review a death
       const pick = opts2[0] ?? { kind: 'death' as const, ri: 0, label: '', stat: 'sense' as StatKey, why: 'a death' };
-      applyReview(w, w.solo.reviewFor, pick, t); tick(90);
+      applyReview(w, w.solo.reviewFor, pick, t); tick(PACING.estSec.review);
     }
     // a pick-up game now and then, for contacts
-    if (!opts.captain && isOpen(w, 'pugs') && w.solo.contacts.length < 6 && rng.chance(choice === 'random' ? 0.2 : 0.25)) { playPug(w, t); tick(40); }
+    if (!opts.captain && isOpen(w, 'pugs') && w.solo.contacts.length < 6 && rng.chance(choice === 'random' ? 0.2 : 0.25)) { playPug(w, t); tick(PACING.estSec.pug); }
   }
-  for (const id of [...w.solo.tryoutOffers]) { attendTryout(w, id, t); tick(60); }
+  for (const id of [...w.solo.tryoutOffers]) { attendTryout(w, id, t); tick(PACING.estSec.tryout); }
   void MIN;
   return out;
 }

@@ -74,7 +74,8 @@ export interface SoloState {
   cardColour?: string;       // your player card colour (unlocked on the track)
   cash?: number;             // round 5: your savings in the solo stage (a small cost every day; it starts the team's bank)
   lastNight?: 'normal' | 'short';   // how you slept: a short night starts the day below full focus
-  dayGames?: number;         // ranked games played today
+  reps?: number;            // round 5: lifetime practice reps (ranked games and drill blocks): the practice curve
+    dayGames?: number;         // ranked games played today
   dayDrills?: number;        // drill blocks done today
   next?: { mates: string[]; foes: string[] };  // the next ranked lobby, drawn ahead so the plan page can show it
 }

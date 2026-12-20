@@ -98,3 +98,15 @@ describe('save migration (v7)', () => {
     expect(m.scouts[0].trip!.doneAt).toBeLessThanOrEqual(m.now + 4 * DAY_MS);
   });
 });
+
+describe('practice curve and the tired head', () => {
+  it('each rep teaches a little less over a career; tired reps teach less', async () => {
+    const { practiceRate, tiredLearn, FOCUS } = await import('../src/engine/plan');
+    expect(practiceRate(0)).toBe(1);
+    expect(practiceRate(60)).toBeLessThan(0.4);
+    expect(practiceRate(600)).toBeLessThan(practiceRate(60));
+    expect(tiredLearn(FOCUS.sharpAbove)).toBe(1);
+    expect(tiredLearn(35)).toBeLessThan(0.7);
+    expect(tiredLearn(0)).toBeCloseTo(0.3);
+  });
+});

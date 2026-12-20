@@ -87,6 +87,19 @@ export function applyGains(me: Player, gains: Gain[]) { for (const g of gains) m
 /** Round 5: focus is per day. You wake with it (days.ts: how you slept), spend it on games, drills and reviews, and it
  *  comes back only by sleeping. About eight ranked games (or eight drill blocks) fit above the tired line. */
 export const FOCUS = { max: 100, ranked: 3.75, played: 4.25, pug: 2.5, drill: 3.75, warmup: 1, review: 1, sharpAbove: 70 };
+/** Round 5: the practice curve and the tired head. A new player learns fast; each rep (a ranked game or a drill block)
+ *  teaches a little less than the last over a career: rate = (half / (half + reps))^1.5, so practice alone can add at
+ *  most about twenty overall over a whole career (the rest is age and potential, weekly). And a tired head learns less: below
+ *  the sharp line the lesson shrinks with focus, to 30% at zero. Both show on the result and drill screens. */
+export const PRACTICE = { half: 60, tiredFloor: 0.3 };
+export function practiceRate(reps: number): number { return Math.pow(PRACTICE.half / (PRACTICE.half + Math.max(0, reps)), 1.5); }
+export function tiredLearn(focus: number): number { return focus >= FOCUS.sharpAbove ? 1 : PRACTICE.tiredFloor + (1 - PRACTICE.tiredFloor) * Math.max(0, focus) / FOCUS.sharpAbove; }
+/** The learning multiplier for one rep now, and the rep counted. */
+export function learnRep(w: World, focus: number): number {
+  const reps = w.solo.reps ?? 0;
+  w.solo.reps = reps + 1;
+  return practiceRate(reps) * tiredLearn(focus);
+}
 export function focusOf(w: World, _now?: number): number {
   const s = w.solo;
   s.focus ??= FOCUS.max;

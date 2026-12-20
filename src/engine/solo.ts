@@ -10,7 +10,7 @@ import { feed, moment, nid, rngOf, saveRng, pickIgl, weekStart, quickWeights, MA
 import { DAY_MS, SOLO_DAILY } from './days';
 import { traitNum } from './traits';
 import { addTrack, TRACK_POINTS } from './unlocks';
-import { defaultPlan, focusOf, spendFocus, tiltChance, planGrowth, focusEdge, planRatingEdge, applyGains, planLines, newTally, planEdge, FOCUS, type MatchPlan, type Gain, type PlanTally } from './plan';
+import { defaultPlan, focusOf, spendFocus, tiltChance, planGrowth, focusEdge, planRatingEdge, applyGains, planLines, learnRep, newTally, planEdge, FOCUS, type MatchPlan, type Gain, type PlanTally } from './plan';
 import { makeOrgName } from './names';
 import type { Org } from './types';
 
@@ -170,7 +170,8 @@ export function finishRanked(w: World, now: number, res: MatchResult, s: FinishC
   void rng;
   // growth follows what the plan had you do; playing it yourself is worth 1.5x
   const tally = res.maps[0]?.planTally ?? quickTally(line, plan, rng);
-  const gains = planGrowth(me, plan, tally, played, traitNum(me.traits, 'growth') * (me.potential > overall(me.stats) ? 1 : 0.2));
+  const learn = learnRep(w, s.focus);
+  const gains = planGrowth(me, plan, tally, played, traitNum(me.traits, 'growth') * (me.potential > overall(me.stats) ? 1 : 0.2) * learn);
   applyGains(me, gains);
   const lines = planLines(plan, tally);
   spendFocus(w, now, played ? FOCUS.played : FOCUS.ranked);
@@ -188,7 +189,7 @@ export function finishRanked(w: World, now: number, res: MatchResult, s: FinishC
   if (!w.flags.quickSim) w.details[id] = { ...res, at: now, vs: 'ranked', compName: 'Ranked', growth: { gains, lines, plan, played, focus: [Math.round(s.focus), Math.round(w.solo.focus ?? 0)], tilted: s.tilted, warm: s.warm } };
   const keys = Object.keys(w.details); if (keys.length > 30) for (const k of keys.slice(0, keys.length - 30)) delete w.details[k];
   w.solo.lastMatchId = id;
-  w.solo.playTimeSec += played ? 420 : 95;
+  w.solo.playTimeSec += played ? PACING.estSec.rankedPlayed : PACING.estSec.rankedAuto;
   feed(w, win ? 'rankedWin' : 'rankedLoss', { rr: Math.abs(delta), rank: rankAfter, k: line.k, d: line.d, a: line.a, map: map[0].toUpperCase() + map.slice(1) }, { at: now });
   if (w.solo.placementsLeft === 0 && w.solo.rankedGames === PACING.placementGames) { feed(w, 'placementDone', { rank: rankAfter }, { important: true, at: now }); moment(w, 'rankup', rankAfter, 'Placed.'); }
   else if (rankUp) { feed(w, 'rankUp', { rank: rankAfter }, { important: true, at: now }); moment(w, 'rankup', rankAfter, me.rr >= IMMORTAL3_RR && before < IMMORTAL3_RR ? 'Top divisions unlocked.' : 'Ranked up.'); }
@@ -204,7 +205,7 @@ export function finishRanked(w: World, now: number, res: MatchResult, s: FinishC
     if (best && (lobby !== 'flame' || best.rating > 1.15) && best.rating > 0.95 && rng.chance(chance)) { w.solo.contacts.push(best.id); contact = best.id; feed(w, 'contactAdded', { player: w.players[best.id].handle }, { at: now }); }
   }
   saveRng(w, rng);
-  addTrack(w, (played ? TRACK_POINTS.rankedPlayed : TRACK_POINTS.ranked) + (win ? TRACK_POINTS.rankedWin : 0) + (rankUp ? TRACK_POINTS.rankUp : 0) + (w.solo.placementsLeft === 0 && w.solo.rankedGames === PACING.placementGames ? TRACK_POINTS.placed : 0), played ? 420 : 95, now);
+  addTrack(w, (played ? TRACK_POINTS.rankedPlayed : TRACK_POINTS.ranked) + (win ? TRACK_POINTS.rankedWin : 0) + (rankUp ? TRACK_POINTS.rankUp : 0) + (w.solo.placementsLeft === 0 && w.solo.rankedGames === PACING.placementGames ? TRACK_POINTS.placed : 0), played ? PACING.estSec.rankedPlayed : PACING.estSec.rankedAuto, now);
   return { matchId: id, win, rrDelta: delta, rating: line.rating, rankBefore, rankAfter, rankUp, rankDown, contact, detail: res, plan, played, gains, planLines: lines, focusBefore: Math.round(s.focus), focusAfter: Math.round(w.solo.focus ?? 0), tilted: s.tilted, warmup: s.warm };
 }
 
@@ -267,17 +268,19 @@ export function drill(w: World, stat: StatKey, now: number): { stat: StatKey; ga
   // a drill block costs the same focus as a ranked game; a day of them grows clearly more than a day of ranked,
   // and a day given over to training (no ranked game yet today) gets a little more from each block
   const dedicated = (s.dayGames ?? 0) === 0 ? DRILL_DAY.dedicated : 1;
-  const gain = +(rng.range(DRILL_DAY.lo, DRILL_DAY.hi) * room * weekly * dedicated * traitNum(me.traits, 'growth') / (1 + n * DRILL_DAY.fade)).toFixed(2);
+  const tiredNow = (s.focus ?? 100) < FOCUS.sharpAbove;
+  const learn = learnRep(w, s.focus ?? 100);
+  const gain = +(rng.range(DRILL_DAY.lo, DRILL_DAY.hi) * room * weekly * dedicated * learn * traitNum(me.traits, 'growth') / (1 + n * DRILL_DAY.fade)).toFixed(2);
   me.stats[stat] = clamp(me.stats[stat] + gain, 1, 99);
   spendFocus(w, now, FOCUS.drill);
   const back = 0;
   s.drills = n + 1; s.dayDrills = (s.dayDrills ?? 0) + 1;
   s.trainingStat = stat; s.trainingUntil = now + DAY_MS;   // "still at the range" for drama cards: the rest of the day
-  s.playTimeSec += 60;
+  s.playTimeSec += PACING.estSec.drill;
   feed(w, 'trainDone', { stat: DRILLS[stat].name, gain: +gain.toFixed(1) }, { at: now });
   saveRng(w, rng);
-  addTrack(w, TRACK_POINTS.drill, 60, now);
-  const why = [weekly > 1 ? 'weekly focus' : '', dedicated > 1 ? 'training day' : '', n ? `block ${n + 1} today` : '', room < 0.5 ? 'near your ceiling' : ''].filter(Boolean).join(', ');
+  addTrack(w, TRACK_POINTS.drill, PACING.estSec.drill, now);
+  const why = [weekly > 1 ? 'weekly focus' : '', dedicated > 1 ? 'training day' : '', tiredNow ? 'tired, so less sticks' : '', n ? `block ${n + 1} today` : '', room < 0.5 ? 'near your ceiling' : ''].filter(Boolean).join(', ');
   return { stat, gain, focus: back, why };
 }
 /** Compatibility for the balance scripts: a drill is instant now. */
@@ -299,8 +302,8 @@ export function playPug(w: World, now: number): { contact?: string; win: boolean
   if (talker && rng.chance(0.55)) { w.solo.contacts.push(talker.id); contact = talker.id; feed(w, 'contactAdded', { player: talker.handle }, { at: now }); }
   feed(w, 'pugPlayed', { player: talker?.handle ?? 'someone', result: win ? 'won' : 'lost' }, { at: now });
   me.stats.comms = clamp(me.stats.comms + rng.range(0.1, 0.5), 1, 99);
-  w.solo.playTimeSec += 40;
-  addTrack(w, TRACK_POINTS.pug, 40, now);
+  w.solo.playTimeSec += PACING.estSec.pug;
+  addTrack(w, TRACK_POINTS.pug, PACING.estSec.pug, now);
   saveRng(w, rng);
   return { contact, win };
 }
@@ -415,7 +418,7 @@ export function applyReview(w: World, id: string, pick: ReviewPick, now: number)
   const gain = +((pick.kind === 'clutch' ? 0.4 : pick.kind === 'death' ? 0.3 : 0.25) * room * traitNum(me.traits, 'growth')).toFixed(2);
   me.stats[pick.stat] = clamp(me.stats[pick.stat] + gain, 1, 99);
   w.solo.reviewFor = undefined;
-  w.solo.playTimeSec += 90;
-  addTrack(w, TRACK_POINTS.review, 90, now);
+  w.solo.playTimeSec += PACING.estSec.review;
+  addTrack(w, TRACK_POINTS.review, PACING.estSec.review, now);
   return { stat: pick.stat, gain, why: pick.why };
 }
