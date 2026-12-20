@@ -282,4 +282,9 @@ export const FEED: Record<string, string[]> = {
     '{org} have changed how they play. Old reviews are out of date.',
     '{org} look different lately. Someone rewrote the playbook.',
   ],
+  playLearned: [
+    '{who} brings a new play: {play}. Unfamiliar for now.',
+    'New in the book from {who}: {play}.',
+    '{who} draws up {play}. Nobody has run it yet.',
+  ],
 };

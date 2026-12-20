@@ -1,5 +1,7 @@
 // Live match: the top-down map, one caption line, the score, your five, and three live calls.
 // Live calls re-simulate the match from the next round (the sim is deterministic per round seed).
+import { playDemo } from '../../engine/playdemo';
+import { playById } from '../../engine/plays';
 import type { App, Screen } from '../app';
 import { esc, icon, mono, toast } from '../dom';
 import { RoundPlayer } from '../../viewer/player';
@@ -84,6 +86,14 @@ function start(app: App, arg: string) {
     L = { mode: 'round', detailId: arg, res, mapIdx: 0, roundIdx: 0, player: null, speed: 1, calls: new Map(), caps: [], facts, pace: 0, timeoutsLeft: 0, oppTag: pin.vs === 'Ranked' ? 'ENEMY' : w.orgs[Object.keys(w.orgs).find((id) => w.orgs[id].name === pin.vs) ?? '']?.tag ?? 'THEM', myTag: 'YOU', myName: '', oppName: pin.vs, ending: 0, only: 0, clutchUsed: [], clutchDone: new Set() };
     return;
   }
+  if (kind === 'demo') {
+    // a play's detail: one round of the play, drawn by the viewer from the sim's own log
+    const res = playDemo(arg.slice(5));
+    if (!res) return;
+    const p = playById(arg.slice(5))!;
+    L = { mode: 'round', detailId: arg, res, mapIdx: 0, roundIdx: 0, player: null, speed: 1, calls: new Map(), caps: [], facts, pace: 0, timeoutsLeft: 0, oppTag: p.side === 'atk' ? 'DEF' : 'ATK', myTag: 'US', myName: p.name, oppName: '', ending: 0, only: 0, clutchUsed: [], clutchDone: new Set() };
+    return;
+  }
   if (kind === 'ranked' && !pendingRanked) return;
   if (kind === 'ranked' && pendingRanked) {
     const { prep, res } = pendingRanked; pendingRanked = null;
@@ -153,7 +163,7 @@ function formWordLive(k: number, d: number): string {
 }
 
 export function render(app: App, arg?: string): string {
-  if (!L || (arg && !arg.startsWith(L.ranked ? 'ranked:' : L.mode === 'live' ? `match:${L.matchId}` : L.detailId?.startsWith('pin:') ? L.detailId : `${L.mode === 'round' ? 'round' : 'detail'}:${L.detailId}`))) start(app, arg!);
+  if (!L || (arg && !arg.startsWith(L.ranked ? 'ranked:' : L.mode === 'live' ? `match:${L.matchId}` : L.detailId?.startsWith('pin:') || L.detailId?.startsWith('demo:') ? L.detailId : `${L.mode === 'round' ? 'round' : 'detail'}:${L.detailId}`))) start(app, arg!);
   if (!L) return `${'<div class="ohead"><button class="back" data-act="back">'}${icon('back')}</button><h1>Match</h1></div>`;
   const r = curRound();
   const mp = L!.res.maps[L!.mapIdx];
@@ -166,7 +176,7 @@ export function render(app: App, arg?: string): string {
     <div class="scoreboard"><div class="tm">${esc(L!.myTag)}<div class="buy" id="buy0">${r ? BUY_LABEL[r.buy[0]] : ''}</div></div><div class="big"><span class="lime" id="s0">${sb[0]}</span> : <span class="coral" id="s1">${sb[1]}</span></div><div class="tm r">${esc(L!.oppTag)}<div class="buy" id="buy1">${r ? BUY_LABEL[r.buy[1]] : ''}</div></div></div>
     ${mapScore[0] + mapScore[1] > 0 ? `<div class="center dim" style="font-size:12px">Maps ${mapScore[0]}-${mapScore[1]}</div>` : ''}
     <div class="strip">${strip}</div>
-    <div class="mapbox"><div class="hud"><span>R${r?.n ?? ''}</span><span class="sty" data-testid="round-style">${esc(styleOfRound(r?.st))}</span><span id="clock">1:40</span></div><canvas id="cv"></canvas></div>
+    <div class="mapbox"><div class="hud"><span>R${r?.n ?? ''}</span><span class="sty" data-testid="round-style">${esc(styleOfRound(r?.st))}</span>${playLine(r)}<span id="clock">1:40</span></div><canvas id="cv"></canvas></div>
     <div class="caption" id="cap"><span class="alive" id="alive">5v5</span><span id="capline"></span></div>
     <div class="speed"><button class="btn small" data-act="lpause" id="bp">${icon('pause', 'ic s')}</button><button class="btn small ${L!.speed === 1 ? 'on' : ''}" data-act="lspeed" data-arg="1">1x</button><button class="btn small ${L!.speed === 2 ? 'on' : ''}" data-act="lspeed" data-arg="2">2x</button><button class="btn small" data-act="lkill" aria-label="skip to next kill">${icon('skip', 'ic s')}</button>${isOpen(app.w!, 'teamView') ? `<button class="btn small ${L!.view === 'team' ? 'on' : ''}" data-act="lview" data-testid="view-toggle" aria-label="team view">${icon('eye', 'ic s')}</button>` : ''}<input type="range" id="scrub" min="0" max="1000" value="0" aria-label="scrub"/></div>
     <div class="five" id="five"></div>
@@ -177,6 +187,21 @@ export function render(app: App, arg?: string): string {
   </div>`;
 }
 
+/** Your best and worst play of the match, with their round records (plays run at least three rounds). */
+function bestWorstPlay(d: MatchResult): string {
+  const tot: Record<string, [number, number]> = {};
+  for (const mp of d.maps) for (const [id, [a, b]] of Object.entries(mp.playRecs?.[0] ?? {})) { const t = (tot[id] ??= [0, 0]); t[0] += a; t[1] += b; }
+  const rows = Object.entries(tot).filter(([, [a, b]]) => a + b >= 3).map(([id, [a, b]]) => ({ id, a, b, r: (a + 0.5) / (a + b + 1) })).sort((x, y) => y.r - x.r);
+  if (rows.length < 2) return '';
+  const f = (x: { id: string; a: number; b: number }) => `${esc(playById(x.id)?.name ?? '?')} ${x.a}-${x.b}`;
+  return `<div class="dim mt" style="font-size:12px" data-testid="best-play">Best play: <b class="lime">${f(rows[0])}</b> · worst: <b class="coral">${f(rows[rows.length - 1])}</b></div>`;
+}
+/** The play each side runs this round, small: ours first. */
+function playLine(r: RoundSummary | undefined | null): string {
+  const ids = r?.plays; if (!ids || (!ids[0] && !ids[1])) return '';
+  const nm = (id: string | null) => (id ? playById(id)?.name ?? '' : '');
+  return `<span class="playname" data-testid="round-play">${esc(nm(ids[0]))}${ids[1] ? `<span class="dim"> v ${esc(nm(ids[1]))}</span>` : ''}</span>`;
+}
 function planBtn(): string {
   const r = curRound(); const n = r?.n ?? 0; const bo = L!.res.maps.length > 1 || !L!.ranked;
   const closed = n >= 12 && !bo;
@@ -484,6 +509,7 @@ const resultView: Screen = {
     return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>${esc(d.compName)}</h1></div>
       <div class="panel"><div class="row between"><div><div class="${won ? 'lime' : 'coral'}" style="font:600 13px var(--num);letter-spacing:.1em">${won ? 'WIN' : 'LOSS'}</div><div class="headline">${esc(hl)}</div></div>${opp ? mono(opp.name, opp.color, true) : ''}</div>
       ${positioningChips(d)}
+      ${bestWorstPlay(d)}
       ${d.maps.map((mp) => { const why = whyLine(mp, 0); return `<div class="mt"><div class="row between" style="font-size:12px"><span class="dim">${esc(cap(mp.map))}</span><span class="num">${mp.score[0]}-${mp.score[1]}</span></div><div class="strip">${Array.from({ length: Math.max(24, mp.rounds.length) }, (_, i) => { const r = mp.rounds[i]; return `<i class="${r ? (r.winner === 0 ? 'w' : 'l') : ''}"></i>`; }).join('')}</div>${why ? `<div class="why" data-testid="why">${esc(why)}</div>` : ''}</div>`; }).join('')}</div>
       ${d.growth ? growthHtml(app, id!, d.growth) : ''}
       ${payHtml(w, (d as typeof d & { pay?: MatchPay }).pay, (d as typeof d & { lessons?: Lesson[] }).lessons)}

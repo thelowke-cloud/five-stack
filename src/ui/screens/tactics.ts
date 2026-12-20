@@ -4,7 +4,8 @@ import type { App, Screen } from '../app';
 import { esc, icon, mono, toast, off } from '../dom';
 import { unlocked } from '../../engine/ladder';
 import { userOrg, nextUserMatch } from '../../engine/game';
-import { playOf, sideStyle, userEstimate, reviewedRecs, unreviewed, usePrep, prepState, reviewRate, PREP_LABEL, startersOf, type PrepAction } from '../../engine/playbook';
+import { playOf, sideStyle, userEstimate, reviewedRecs, unreviewed, usePrep, prepState, reviewRate, PREP_LABEL, startersOf, bookOf, analystOf, type PrepAction } from '../../engine/playbook';
+import { playShares, playById, learnPlay, answerFor, BOOK } from '../../engine/plays';
 import { STYLE_IDS, STYLE_NAME, BEATS, BEAT_LINE, STYLE_HOW, playerFit, blendName, matchupLine, estBlend, pctRange, mainStyle, norm, setBlend, type StyleBlend, type StyleId, type Range } from '../../engine/style';
 import { scrimAnswer, scrimChance, playScrim } from '../../engine/scrim';
 import type { World } from '../../engine/world';
@@ -193,6 +194,19 @@ const tacticsView: Screen = {
 function rangeBar(label: string, r: Range): string {
   return `<div class="rangebar"><span class="dim">${esc(label)}</span><div class="rb"><i style="left:${(r.lo * 100).toFixed(1)}%;width:${((r.hi - r.lo) * 100).toFixed(1)}%"></i><b style="left:${(r.mid * 100).toFixed(1)}%"></b></div><span class="v">${pctRange(r)}</span></div>`;
 }
+/** The plays the tape shows them running, as ranges; copy one (it starts unfamiliar), or set your answer to it. */
+function theirPlays(app: App, oppId: string, recs: { m: string; pl?: string }[], canAnswer: boolean): string {
+  const w = app.w!; const o = userOrg(w); if (!o) return '';
+  const shares = playShares(recs, analystOf(w, o)).filter((x) => x.rounds >= 2).slice(0, 8);
+  if (!shares.length) return '';
+  const book = bookOf(w, o);
+  return `<div class="panel" data-testid="their-plays"><h2><span>Plays they run</span><span class="dim">share of their rounds on that side</span></h2>
+    ${shares.map((x) => { const p = playById(x.id)!; const ans = p.side === 'atk' ? answerFor(book, p.id) : null; const set = w.prep?.answer?.[p.map] === ans && !!ans;
+      return `<div class="rangebar"><span class="dim">${esc(p.name)} · ${esc(cap(p.map))}</span><div class="rb"><i style="left:${(x.lo * 100).toFixed(1)}%;width:${((x.hi - x.lo) * 100).toFixed(1)}%"></i><b style="left:${(x.mid * 100).toFixed(1)}%"></b></div><span class="v">${Math.round(x.lo * 100)}–${Math.round(x.hi * 100)}%</span></div>
+      <div class="row" style="gap:6px;margin:2px 0 8px">${book.owned.includes(p.id) ? '<span class="pill">In your book</span>' : `<button class="btn small" data-act="oppCopy" data-arg="${p.id}" data-testid="copy-${p.id}">Copy</button>`}
+      ${p.side === 'atk' ? (set ? `<span class="pill">Answer set: ${esc(playById(ans!)!.name)}</span>` : `<button class="btn small" data-act="oppAnswer" data-arg="${oppId}|${p.id}" ${off(!canAnswer || !ans, !ans ? 'None of your active defence plays on this map answers it' : 'Answers use a prep slot before your next match against them')}>Answer${ans ? `: ${esc(playById(ans)!.name)}` : ''}</button>`) : ''}</div>`; }).join('')}
+    <div class="dim" style="font-size:12px">An answer makes your caller lean on that defence on that map. It uses a prep slot.</div></div>`;
+}
 const oppView: Screen = {
   render(app, id) {
     const w = app.w!; const opp = w.orgs[id!]; const o = userOrg(w);
@@ -220,6 +234,7 @@ const oppView: Screen = {
           <div class="dim mt" style="font-size:12px">Ranges narrow with more games. Recent games count most. Your analyst reads the same tape more precisely.</div>`
           : '<div class="dim">Nothing reviewed yet. Every map you review narrows the read.</div>'}
       </div>
+      ${theirPlays(app, opp.id, recs, !!isNext && slots.left > 0)}
       <div class="panel"><h2><span>Prep</span>${m ? `<span class="dim">${slots.left} of 2 slots before the next match</span>` : ''}</h2>
         <button class="btn wide" data-act="oppReview" data-arg="${opp.id}" ${off(!m || slots.left <= 0 || !left, !m ? 'No match coming up: prep slots open before a match' : slots.left <= 0 ? 'Both prep slots are used for this match' : 'Every game on file is reviewed')}>${icon('film', 'ic s')}Review more · ${Math.min(left, reviewRate(w))} map${Math.min(left, reviewRate(w)) === 1 ? '' : 's'} (${left} on file)</button>
         <div class="row between mt"><label class="row" style="gap:8px;font-size:13px"><input type="checkbox" data-change="toggleHide" ${hide ? 'checked' : ''}/> Hide our playbook</label><span class="dim" style="font-size:12px">${opp.isRival ? 'They refuse' : `${Math.round(chance * 100)}% they say yes`}</span></div>
@@ -234,6 +249,20 @@ const oppView: Screen = {
       const line = usePrep(w, m.id, id, 'review');
       toast(line ?? 'No prep slots left.');
       app.render();
+    },
+    oppCopy: (app, id) => {
+      const w = app.w!; const o = userOrg(w); if (!o) return;
+      if (learnPlay(bookOf(w, o), id, BOOK.copyFam)) { toast(`${playById(id)!.name} copied. It starts unfamiliar: add it on the Playbook page.`); app.save(true); }
+      app.render();
+    },
+    oppAnswer: (app, arg) => {
+      const w = app.w!; const o = userOrg(w); const m = nextUserMatch(w); if (!o || !m) return;
+      const [opp, id] = arg.split('|'); const ans = answerFor(bookOf(w, o), id); if (!ans) return;
+      const line = usePrep(w, m.id, opp, 'answer');
+      if (!line) { toast('No prep slots left.'); return; }
+      w.prep!.answer = { ...(w.prep!.answer ?? {}), [playById(id)!.map]: ans };
+      toast(`Against ${playById(id)!.name}: ${playById(ans)!.name}.`);
+      app.save(true); app.render();
     },
     toggleHide: (app) => { const a = app as App & { hideBook?: boolean }; a.hideBook = !a.hideBook; },
     oppScrim: (app, id) => {

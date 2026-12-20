@@ -236,3 +236,29 @@ export function playShares(recs: { m: string; pl?: string }[], analyst = 0): Pla
   }
   return out.sort((a, b) => b.mid - a.mid);
 }
+
+/** The site an attack play goes to (a fake: the real one). */
+export function siteOf(p: PlayDef): 'A' | 'B' | null {
+  const o = p.atk?.opening; if (!o) return null;
+  const rest = o.slice(o.indexOf(':') + 1);
+  return (rest.includes('>') ? rest.split('>')[1] : rest[0]) as 'A' | 'B';
+}
+/** The defence that answers an attack play, by where it puts people and where they look: a stack or a crossfire
+ *  for a hit on one site, mid control for a split or a lurk, a forward push for a slow default, holding still for
+ *  a fake. Among your active plays on that map; null if none of them answers it. */
+export function answerFor(book: Book, atkId: string): string | null {
+  const p = playById(atkId); if (!p || p.side !== 'atk') return null;
+  const s = siteOf(p);
+  const want: string[] = p.kind === 'split' ? ['mid', `crossfire-${s}`] : p.kind === 'fake' ? ['standard', `crossfire-${s}`] : p.kind === 'default' ? ['push', 'mid'] : p.kind === 'lurk' ? ['mid', 'standard']
+    : p.kind === 'pistol' ? [`dpistol-${s}`, `stack-${s}`] : [`stack-${s}`, `crossfire-${s}`, `retake-${s}`];
+  const active = book.active[p.map]?.def ?? [];
+  for (const k of want) { const id = `${p.map}.def.${k}`; if (active.includes(id)) return id; }
+  return null;
+}
+
+/** A play the team does not own yet, leaning toward its style: what a coach, an analyst or a promotion brings. */
+export function freshPlay(book: Book, blend: StyleBlend, rng: Rng): PlayDef | null {
+  const pool = allPlays().filter((p) => !book.owned.includes(p.id));
+  if (!pool.length) return null;
+  return rng.weighted(pool, pool.map((p) => (p.style ? 0.3 + blend[p.style] : 0.6)));
+}

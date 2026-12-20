@@ -170,6 +170,9 @@ export const UT = { syncBase: 0.05, syncSpan: 0.9, cover: 0.12, coverT: 5, noSyn
 export const VIS = { clear: (50 * Math.PI) / 180, peri: (80 * Math.PI) / 180, periDelay: 0.12, periSense: 0.002, turnShot: 0.05, turnShotSense: 0.001,
   preaim: 0.5, preaimReact: 0.015, offTurn: 0.08, offReact: 0.02, openReact: 0.02, checkT: 0.6, double: 0.45, on: 1,
   corners: 1, glances: 1, calls: 1, cross: 1, flank: 1, turnShotOn: 1, pack: 22, packCall: 0.15 };
+/** Plays (round 4): how much familiarity with the play in use matters. A barely known play has utility out of step
+ *  (timing error up to 1 + timing), arrivals up to `late` s late (defence: `lateDef`), and no drilled angles. */
+export const PLAYK = { timing: 4, late: 3, lateDef: 4, drill: 0.8, stageLate: 2 };
 /** Preparation (a reviewed opponent): their hold spots pre-aimed, a rehearsed crossfire on their favourite site. */
 export const PREP = { on: 1, spot: 0.6, cross: 0.5, spotsPerSite: 3 };
 /** Sound: radius in map units by action. Walking makes none. Hearing gives an area and a direction, not a position. */
@@ -688,7 +691,9 @@ export class RoundSim {
       const clearing = p.task === 'exec' || p.task === 'lurk' || p.task === 'hunt' || p.task === 'retake' || p.task === 'rotate' || p.task === 'fetch';
       // a rehearsed Structure clear checks every spot on its script, off-angles included: playbook, not game sense
       // Tempo hits the same few entries over and over: its rush and execute through them are drilled too
-      const drill = p.side === 'atk' ? (this.as === 'structure' ? this.qa * ST.sDrill : this.as === 'tempo' && p.task === 'exec' ? this.qa * ST.tDrill : 0) : 0;
+      const styleDrill = p.side === 'atk' ? (this.as === 'structure' ? this.qa * ST.sDrill : this.as === 'tempo' && p.task === 'exec' ? this.qa * ST.tDrill : 0) : 0;
+      // a play the team knows well is drilled too: its route's angles are checked by habit
+      const drill = Math.max(styleDrill, p.side === 'atk' && this.atkPlay && p.task === 'exec' ? this.famA * PLAYK.drill : 0);
       if (clearing && this.spots.common[q.node]) { const f = Math.max(sense / 100, drill); turn *= 1 - VIS.preaim * f; reaction -= VIS.preaimReact * f; }
       if (this.spots.off[q.node]) { turn += VIS.offTurn * (1 - (clearing ? drill * ST.sDrillOff : 0)); reaction += VIS.offReact * (1 - (clearing ? drill * ST.sDrillOff : 0)); }
       if (this.spots.open[q.node] && (q.task === 'rotate' || q.task === 'fallback' || q.task === 'hunt' || q.task === 'fetch')) reaction -= VIS.openReact;
@@ -1126,7 +1131,9 @@ export class RoundSim {
     carrier.spikeCarrier = true;
     this.emit({ t: 0, k: 'pickup', p: carrier.i });
     for (const p of sorted) {
-      const spacing = (1.0 + Math.abs(this.rng.normal()) * (100 - comms) / 28) * spaceK;
+      const spacing = (1.0 + Math.abs(this.rng.normal()) * (100 - comms) / 28) * spaceK * (this.atkPlay ? 1 + (1 - this.famA) : 1);
+      // a play the team barely knows: people leave late and string out on the way
+      if (this.atkPlay && this.famA < 1) p.waitUntil = Math.max(p.waitUntil, this.t + this.rng.range(0, PLAYK.stageLate * (1 - this.famA)));
       if (p === lurkerCandidate && this.stratType !== 'rush') {
         p.group = 2;
         const other = this.tac.lanes[this.altSite];
@@ -1208,12 +1215,12 @@ export class RoundSim {
       const lane = this.lanes.length > 1 && p.group <= 1 ? this.lanes[p.group % this.lanes.length] : this.lanes[0];
       // a play the team barely knows: utility goes out of step and people arrive late
       const unk = 1 - this.famA;
-      const timingErr = Math.abs(this.rng.normal()) * (100 - this.stat(p, 'comms')) / 40 * sync * syncErr * (1 + 2 * unk) + this.rng.range(0, 1.5 * unk);
+      const timingErr = Math.abs(this.rng.normal()) * (100 - this.stat(p, 'comms')) / 40 * sync * syncErr * (1 + PLAYK.timing * unk) + this.rng.range(0, PLAYK.late * unk);
       if (p.inp.util.smoke && holds.length) {
         for (let s = 0; s < Math.min(p.inp.util.smoke ?? 0, 2); s++) {
           const h = holds[s % holds.length];
           const [sx, sy] = this.tac.ctDoors[site].includes(h) ? [this.m.nodes[h].x, this.m.nodes[h].y] : this.tac.smokePoint(h, lane.door);
-          this.schedule(this.t + 0.3 + s * 0.4 + this.rng.range(-0.5, 0.5) * (100 - comms) / 50 * sync * (1 + 2 * (1 - this.famA)), () => this.throwUtil(p, 'smoke', sx, sy));
+          this.schedule(this.t + 0.3 + s * 0.4 + this.rng.range(-0.5, 0.5) * (100 - comms) / 50 * sync * (1 + PLAYK.timing * (1 - this.famA)), () => this.throwUtil(p, 'smoke', sx, sy));
         }
       }
       if ((p.util.molly ?? 0) > 0 && this.tac.holds[site].length) {
@@ -1279,7 +1286,7 @@ export class RoundSim {
     // timed to pop as the entry steps through the door; poor comms gets the timing wrong
     const a = this.m.nodes[p.node];
     const travel = Math.hypot(d.x - a.x, d.y - a.y) / Math.max(p.speed, WALK_SPEED);
-    const err = this.rng.normal() * (100 - (this.stat(p, 'comms') + this.stat(flasher, 'util')) / 2) / 120 * (this.as === 'structure' ? 1 - ST.sSync * this.qa : 1) * (1 + 1.5 * (1 - this.famA));
+    const err = this.rng.normal() * (100 - (this.stat(p, 'comms') + this.stat(flasher, 'util')) / 2) / 120 * (this.as === 'structure' ? 1 - ST.sSync * this.qa : 1) * (1 + PLAYK.timing * (1 - this.famA));
     const pause = 0.5;
     p.waitUntil = Math.max(p.waitUntil, this.t + pause);
     this.schedule(this.t + pause + Math.max(0.05, travel * 0.85 + err), () => { if (flasher.alive) this.throwUtil(flasher, 'flash', tx, ty); });
@@ -1418,7 +1425,7 @@ export class RoundSim {
     }
     for (const p of def) if ((p as P & { slot?: string }).slot === 'A') mem; // noop: keep slot info
     // a setup the team barely knows: people get to their spots late
-    if (this.defPlay) for (const p of def) p.waitUntil = Math.max(p.waitUntil, this.t + this.rng.range(0, 2.5 * (1 - this.famD)));
+    if (this.defPlay) for (const p of def) p.waitUntil = Math.max(p.waitUntil, this.t + this.rng.range(0, PLAYK.lateDef * (1 - this.famD)));
     if (this.atkPlay) this.emit({ t: 0, k: 'call', side: 'atk', c: 'play:' + this.atkPlay.name });
     if (this.defPlay) this.emit({ t: 0, k: 'call', side: 'def', c: 'play:' + this.defPlay.name });
   }

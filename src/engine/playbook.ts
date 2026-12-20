@@ -6,7 +6,8 @@ import type { Org, Player } from './types';
 import type { MatchSide, MapResult } from './match';
 import type { StyleIn } from './round';
 import { PACING, TIER_KEYS } from './pacing';
-import { starterBook, botBook, weeklyFade, practiseBook, useFam, encodePl, samplePl, BOOK, type Book } from './plays';
+import { starterBook, botBook, weeklyFade, practiseBook, useFam, encodePl, samplePl, freshPlay, learnPlay, BOOK, type Book } from './plays';
+import { feed } from './game';
 import { isOpen } from './unlocks';
 import {
   initPlay, teamFit, styleInput, styleQ, pushRec, sampleRec, practise, driftProfile, mainStyle, estimate, adaptiveTier,
@@ -56,6 +57,15 @@ export function bookOf(w: World, org: Org): Book {
   const book = botBook(ps.blend, ps.fam, cap, new Rng(`book:${w.seed}:${org.id}:${org.bookV ?? 0}`));
   botBooks.set(org.id, { key, book });
   return book;
+}
+
+/** A new play for your book (coach, analyst, promotion): owned, unfamiliar, and a feed line. */
+export function gainPlay(w: World, org: Org, who: string, rng: Rng): string | null {
+  const book = bookOf(w, org);
+  const p = freshPlay(book, playOf(w, org).blend, rng);
+  if (!p || !learnPlay(book, p.id, 0.3)) return null;
+  feed(w, 'playLearned', { who, play: `${p.name} (${p.map[0].toUpperCase() + p.map.slice(1)})` }, { important: true });
+  return p.id;
 }
 
 // ------------------------------------------------------------------------------- reviews
@@ -177,7 +187,14 @@ export function weeklyPlaybook(w: World, rng: Rng) {
     for (const k of STYLE_IDS) ps.fam[k] = clamp(ps.fam[k] - 0.003, 0.1, 1);
     // plays: a bot swaps part of its book now and then; yours fades where you did not use it
     if (!org.isUser && rng.chance(0.02)) org.bookV = (org.bookV ?? 0) + 1;
-    if (org.isUser && org.book) weeklyFade(org.book);
+    if (org.isUser && org.book) {
+      weeklyFade(org.book);
+      // your coach and your analyst bring a new play now and then (better staff, more often)
+      for (const role of ['coach', 'analyst'] as const) {
+        const sk = (w.staff.find((s) => s.role === role)?.skill ?? 0) / 100;
+        if (sk > 0 && rng.chance(sk * (role === 'coach' ? 0.14 : 0.09))) gainPlay(w, org, role === 'coach' ? 'Your coach' : 'Your analyst', rng);
+      }
+    }
   }
 }
 /** A new patch: every team's habits move. */
@@ -186,9 +203,9 @@ export function patchDrift(w: World, rng: Rng) {
 }
 
 // ------------------------------------------------------------------------------- prep slots
-export type PrepAction = 'practice' | 'review' | 'scrim' | 'rest';
+export type PrepAction = 'practice' | 'review' | 'scrim' | 'rest' | 'answer';
 export const PREP_SLOTS = 2;
-export const PREP_LABEL: Record<PrepAction, string> = { practice: 'Practise our book', review: 'Review their games', scrim: 'Scrim', rest: 'Rest' };
+export const PREP_LABEL: Record<PrepAction, string> = { practice: 'Practise our book', review: 'Review their games', scrim: 'Scrim', rest: 'Rest', answer: 'Set an answer' };
 export function prepState(w: World, matchId: string): { used: PrepAction[]; left: number } {
   if (!w.prep || w.prep.key !== matchId) return { used: [], left: PREP_SLOTS };
   return { used: w.prep.used as PrepAction[], left: Math.max(0, PREP_SLOTS - w.prep.used.length) };
@@ -211,8 +228,9 @@ export function usePrep(w: World, matchId: string, oppId: string, action: PrepAc
   } else if (action === 'rest') {
     for (const p of startersOf(w, org)) p.fatigue = clamp(p.fatigue - 12, 0, 100);
     line = 'Starters rested';
-  } else line = 'Scrim played';
-  w.prep = { key: matchId, used: [...st.used, action] };
+  } else if (action === 'answer') line = 'Answer set';
+  else line = 'Scrim played';
+  w.prep = { key: matchId, used: [...st.used, action], ...(w.prep?.key === matchId && w.prep.answer ? { answer: w.prep.answer } : {}) };
   return line;
 }
 void PACING;

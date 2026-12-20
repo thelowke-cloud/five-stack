@@ -15,7 +15,9 @@ import { prepPanel } from './tactics';
 import { trackPanel, idlePanel } from './climb';
 import { feedHtml, relevantFeed } from './home';
 import { promotionTrack, winsToClinch, idleOffer, unlocked } from '../../engine/ladder';
-import { playOf } from '../../engine/playbook';
+import { playOf, bookOf } from '../../engine/playbook';
+import type { World } from '../../engine/world';
+import type { Org } from '../../engine/types';
 import { blendName, mainStyle } from '../../engine/style';
 import { sortTable } from '../../engine/comps';
 import { settings, setSetting, feedback } from '../feel';
@@ -121,6 +123,7 @@ function teamItems(app: App): Item[] {
     { kind: 'next', icon: 'play', name: 'Next match', testid: 'm-next', dot: held || (!!m && m.at <= now), status: next },
     { kind: 'squad', icon: 'squad', name: 'Squad', testid: 'm-squad', dot: tired > 0, status: `${st.length} players${tired ? ` · ${tired} tired` : ''}` },
     { kind: 'tactics', icon: 'triangle', name: 'Tactics', testid: 'm-tactics', status: `${blendName(ps.blend)} · playbook ${Math.round(ps.fam[mainStyle(ps.blend)] * 100)}` },
+    { kind: 'playbook', icon: 'film', name: 'Playbook', testid: 'm-playbook', status: bookStatus(w, o) },
     { kind: 'scout', icon: 'scout', name: 'Scout', testid: 'm-scout', dot: unseen.length > 0, status: scout, locked: isOpen(w, 'scout') ? undefined : lockReason(w, 'scout') },
     { kind: 'compete', icon: 'compete', name: 'Compete', testid: 'm-compete', status: compete },
     { kind: 'org', icon: 'org', name: 'Org', testid: 'm-org', dot: o.money < 0, locked: isOpen(w, 'org') ? undefined : lockReason(w, 'org'), status: `<span data-count="money" data-v="${Math.round(o.money)}" data-fmt="money">${money(o.money)}</span> · ${sponsors} sponsor${sponsors === 1 ? '' : 's'}` },
@@ -128,6 +131,13 @@ function teamItems(app: App): Item[] {
   if (w.stage === 'captain') items.splice(1, 0, { kind: 'ranked', icon: 'bolt', name: 'Your ranked', testid: 'm-ranked', status: `${rankName(userPlayer(w).rr)} · focus ${Math.round(focusOf(w, now))}${userPlayer(w).peakRr < IMMORTAL3_RR ? ' · Immortal 3 opens Contender' : ''}` });
   if (w.stage === 'owner') items.push({ kind: 'staff', icon: 'users', name: 'Staff and scouts', testid: 'm-staff', status: `${w.staff.length} staff · ${w.scouts.length} scouts` });
   return items;
+}
+/** The playbook in one line: plays active across the pool, and how well they are known on average. */
+function bookStatus(w: World, o: Org): string {
+  const b = bookOf(w, o);
+  const ids = Object.values(b.active).flatMap((x) => [...x.atk, ...x.def]);
+  const fam = ids.length ? ids.reduce((a, id) => a + (b.fam[id] ?? 0), 0) / ids.length : 0;
+  return `${ids.length} plays active · familiarity ${Math.round(fam * 100)}`;
 }
 function itemHtml(it: Item): string {
   const lock = it.locked ? ` aria-disabled="true" data-why="${esc(it.locked)}"` : '';

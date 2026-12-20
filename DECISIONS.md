@@ -472,3 +472,53 @@ Decisions made without being able to ask. Newest at the bottom of each section.
   up to 600 steps (was 400). Both seed the career from the clock, and they check the flow, not the pace.
 - **Naming**: the playbook prompt calls itself round 4, so the perception round is "the perception round" in every
   document, between rounds 3 and 4.
+
+## Round 4: match depth and the playbook
+
+### Part 0: closing the perception round
+- The perception round was finished first. The slow suite failed (Tempo > Reads 54%), and it was fixed before any
+  round 4 work (see the perception round's Part 6, second pass). Two Playwright flow tests got wider loop bounds,
+  and the career test now checks the feed's sequence number instead of its capped length.
+
+### Part 1: the playbook
+- **A play is a fixed version of the sim's own opening or defensive setup** (`plays.ts`). An attack play fixes the
+  opening (`rush:`, `exec:`, `split:`, `fake:`, `default:`), the movement, and whether there is a lurker. A defence
+  play fixes the setup (`2-1-2`, `3-0-2`, ...), and whether it pushes forward, sets a crossfire or keeps a molly
+  back. Nothing touches a duel directly. A play is beaten by where people end up standing and looking.
+- **Built from each map's own lanes.** Rush, execute, pistol and anti-save are made per lane; split, fake, slow
+  default and lurk per site; the defence plays per site or for the whole map. That gives 14–22 attack plays and
+  11 defence plays a map. The names come from the map's rooms (for example "A Long Door execute").
+- **Every play declares** its needs, style, loudness, speed and its weakness in one sentence. The answer table
+  (`answerFor`) follows those sentences. The balance check measures whether the weaknesses are real.
+- **Starter book**: four plays a side on every map, one of them a pistol play, at 45% familiarity. The active set
+  grows to 5, 6 and 7 through the track (`book5`, `book6`, `book7`; the Playbook page itself opens with the
+  existing Open-division "Playbook and prep" unlock).
+- **Selection per round** (`pickPlay`):
+  - pistol plays only on pistol rounds;
+  - anti-save plays only when the other side saves;
+  - then weighted by familiarity, the team's style, what has worked on this map (`stratScore['play:id']`), not
+    repeating the last play (good callers vary), and, on defence, the read (stack or crossfire their favourite
+    site) and a prepared answer.
+- **Familiarity in the sim** (`PLAYK`). A barely known play has:
+  - utility up to 5 times more out of step;
+  - attackers leaving up to 2 s late, arriving up to 3 s late (defenders 4 s), and strung out;
+  - no drilled angles. A well-known play's entries pre-aim the common angles on its route (drill 0.8).
+  
+  Measured on Kiln (600 rounds each): a play at 5% familiarity against the same play at 100% gives execute 33.5%
+  against 40.3% attack and the plant 8 s later; rush 33.7% against 37.7%; split 37.5% against 44.8%.
+- **Familiarity grows** by 1.2 points a round run (less as it nears 100) and with practice slots (4 points to
+  every active play). It fades 1 point a week for plays not run that week, never below 10.
+- **New plays**: your coach (up to 14% a week at skill 100), your analyst (9%), two on every promotion, and
+  copying from an opponent's tape (reviews and scrims) at 15% familiarity.
+- **Bot books cost nothing in the save.** They are derived from the team's style blend and familiarity and its
+  tier (4 to 7 active), from a seed with a version. The version moves 2% a week, and whenever the team changes
+  its style.
+- **Records**: each match record carries the plays run, two characters a play. The playbook part of the save is
+  then 175 KB on the 12-day test world, so its sub-budget rises from 160 KB to 200 KB (the whole-save budget is
+  unchanged and still met).
+- **Reviews** show the plays a team runs as ranges (Wilson interval, narrower with a better analyst). From the
+  opponent page you can copy a play, or set an answer for a map; the answer uses a prep slot, as part of the
+  existing preparation budget.
+- **A play's detail** runs one round of it in the round sim (`playdemo.ts`) against the standard defence, or an
+  execute on its site for a defence play. The viewer draws that round with its own renderer. Up to eight seeds are
+  tried for a round the play wins.

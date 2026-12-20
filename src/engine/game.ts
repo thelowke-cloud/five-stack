@@ -20,7 +20,7 @@ import QUICKFIT from './quickfit.json';
 import { retirementCheck, dropSkin } from './career';
 import { maybeTryoutOffer } from './solo';
 import { scoutingTick } from './scouting';
-import { playOf, sideStyle, readOf, recordMatch, weeklyPlaybook, patchDrift, prepLevel, bookOf } from './playbook';
+import { playOf, sideStyle, readOf, recordMatch, weeklyPlaybook, patchDrift, prepLevel, bookOf, gainPlay } from './playbook';
 import { matchupEdge, styleQ, teamFit } from './style';
 import { payForResult, lessonFromLoss, checkMilestones, peakTier, timeline, rivalsIn, UNLOCKS } from './ladder';
 import { trialsWeek } from './trials';
@@ -515,6 +515,8 @@ function promote(w: World, c: Competition, d: number, winner: string, k: number)
       for (const id of o.roster) { const p = w.players[id]; if (p) p.peakDiv = Math.max(p.peakDiv, d + 1); }
       feed(w, 'promoted', { org: o.name, tier: tierLabel(upTier) }, { important: !!o.isUser });
       if (o.isUser) {
+        // a promotion brings two new plays
+        for (let k = 0; k < 2; k++) gainPlay(w, o, 'The step up', new Rng(`promo-play:${w.seed}:${w.week}:${k}`));
         const fans = Math.round(40 * (d + 2) * (d + 2));
         o.fans += fans;
         const un = UNLOCKS.find((u) => u.tier === upTier);
