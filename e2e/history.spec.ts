@@ -40,6 +40,9 @@ test('world rankings, stats hub, awards, records, replays, head to head', async 
   const res = page.locator('[data-testid="last-match"] button:has-text("Result")');
   if (await res.count()) {
     await res.click();
+    // round 5: key rounds sit in a collapsed panel on the result screen
+    const kr = page.locator('[data-testid="key-rounds"] summary');
+    if (await kr.count()) { await kr.click(); await page.waitForTimeout(150); }
     const pin = page.locator('button[data-act="pin"]:not([disabled])');
     if (await pin.count()) {
       await pin.first().click();

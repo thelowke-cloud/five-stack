@@ -28,14 +28,14 @@ function roster(rng: Rng, lvl: number): Player[] {
 function copy(ps: Player[], tag: string, f: (p: Player) => void = () => {}): Player[] {
   return ps.map((p) => { const c = JSON.parse(JSON.stringify(p)) as Player; c.id = tag + p.id; c.react = reactOf(p); f(c); return c; });
 }
-function side(ps: Player[], name: string, move?: Movement): MatchSide {
+function side(ps: Player[], name: string, move?: Movement, blend = BLEND): MatchSide {
   const igl = [...ps].sort((a, b) => b.stats.comms + b.stats.sense - a.stats.comms - a.stats.sense)[0];
   const tendency: MatchSide['tendency'] = {};
   for (const m of MAP_IDS) tendency[m] = { siteA: 0.5, stackA: 0.5 };
-  return { orgId: name, name, tag: name, players: ps, bench: [], iglId: igl.id, mapSkill: Object.fromEntries(MAP_IDS.map((m) => [m, 0.5])), tendency, prep: 0, orders: DEFAULT_ORDERS, skinBonus: 0, chemistry: 0, analyst: 0, coach: 0, style: { blend: BLEND, q: 0.9 }, ...(move ? { move } : {}) };
+  return { orgId: name, name, tag: name, players: ps, bench: [], iglId: igl.id, mapSkill: Object.fromEntries(MAP_IDS.map((m) => [m, 0.5])), tendency, prep: 0, orders: DEFAULT_ORDERS, skinBonus: 0, chemistry: 0, analyst: 0, coach: 0, style: { blend, q: 0.9 }, ...(move ? { move } : {}) };
 }
 interface Out { win: number; atk: number; kills: number; outCone: number; plantT: number; plants: number; atkRounds: number }
-function run(lvl: number, seed: string, mkA: (b: Player[]) => Player[], mkB: (b: Player[]) => Player[], moveA?: Movement, moveB?: Movement): Out {
+function run(lvl: number, seed: string, mkA: (b: Player[]) => Player[], mkB: (b: Player[]) => Player[], moveA?: Movement, moveB?: Movement, blendB = BLEND): Out {
   const rng = new Rng(seed + lvl);
   const o: Out = { win: 0, atk: 0, kills: 0, outCone: 0, plantT: 0, plants: 0, atkRounds: 0 };
   roundTap.fn = (res, atkTeam) => {
@@ -44,7 +44,7 @@ function run(lvl: number, seed: string, mkA: (b: Player[]) => Player[], mkB: (b:
   };
   for (let i = 0; i < N; i++) {
     const base = roster(rng, lvl);
-    const A = side(mkA(base), 'A', moveA), B = side(mkB(base), 'B', moveB);
+    const A = side(mkA(base), 'A', moveA), B = side(mkB(base), 'B', moveB, blendB);
     const r = playMap(MAP_IDS[i % MAP_IDS.length], A, B, { bo: 1, stage: 0, lan: false, patch, seed: `${seed}:${lvl}:${i}`, log: false, week: 0 }, rng.fork(i), (i % 2) as 0 | 1);
     if (r.winner === 0) o.win++;
     for (const rd of r.rounds) if (rd.atkTeam === 0) { o.atkRounds++; if (rd.winner === 0) o.atk++; }
@@ -69,6 +69,14 @@ for (const lvl of TIERS) {
   } else if (check === 'cone') {
     const r = run(lvl, 'oc', (b) => copy(b, 'a'), (b) => copy(b, 'b'));
     console.log(`level ${lvl}: ${pct(r.outCone / Math.max(1, r.kills))} of kills began outside the victim's view (${r.kills} kills)`);
+  } else if (check === 'move3') {
+    // round 5: run, mixed and quiet against three common defence setups (the pure styles: aggressive peeks,
+    // a structured hold with stalls, a read-and-react defence that listens). Each should be best against one.
+    const setups = { peeks: { tempo: 1, structure: 0, reads: 0 }, hold: { tempo: 0, structure: 1, reads: 0 }, listen: { tempo: 0, structure: 0, reads: 1 } } as const;
+    for (const [sn, bl] of Object.entries(setups)) {
+      const rs = (['run', 'mixed', 'quiet'] as Movement[]).map((mv) => ({ mv, r: run(lvl, 'm3' + sn, (b) => copy(b, 'a'), (b) => copy(b, 'b'), mv, undefined, bl) }));
+      console.log(`level ${lvl}, against ${sn}: ${rs.map((x) => `${x.mv} ${pct(x.r.atk / x.r.atkRounds)}`).join(', ')}; best ${rs.sort((a, b) => b.r.atk / b.r.atkRounds - a.r.atk / a.r.atkRounds)[0].mv}`);
+    }
   } else if (check === 'move') {
     const run1 = run(lvl, 'mv', (b) => copy(b, 'a'), (b) => copy(b, 'b'), 'run');
     const walk = run(lvl, 'mv', (b) => copy(b, 'a'), (b) => copy(b, 'b'), 'quiet');

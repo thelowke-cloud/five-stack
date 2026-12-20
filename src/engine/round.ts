@@ -173,13 +173,13 @@ export const VIS = { clear: (50 * Math.PI) / 180, peri: (80 * Math.PI) / 180, pe
   corners: 1, glances: 1, calls: 1, cross: 1, flank: 1, turnShotOn: 1, pack: 22, packCall: 0.15 };
 /** Plays (round 4): how much familiarity with the play in use matters. A barely known play has utility out of step
  *  (timing error up to 1 + timing), arrivals up to `late` s late (defence: `lateDef`), and no drilled angles. */
-export const PLAYK = { timing: 4, late: 3, lateDef: 4, drill: 1.4, stageLate: 6, drillAll: 0 };   // round 5: drill 0.8 -> 1.4, stageLate 2 -> 6 (familiarity was worth nothing measurable)
+export const PLAYK = { timing: 4, late: 3, lateDef: 4, drill: 1.4, stageLate: 4, drillAll: 0 };   // round 5: drill 0.8 -> 1.4, stageLate 2 -> 4 (familiarity was worth nothing measurable)
 /** Round 5: repetition is readable. A defence that has seen this attack play k times this map pre-aims where it comes
  *  from: half the effect at k = half, scaled by the defence caller (a better caller reads sooner). The rush call:
  *  rushN attackers heard running at one site inside rushWin seconds, early in the round, and the defence calls it
  *  and rotates (a walked-in hit gives no such call). */
-export const REP = { half: 2, turn: 0.5, react: 1.3, on: 1 };
-export const RUSH = { n: 3, win: 5, by: 30, call: 8, aim: 1.0, on: 1 };   // aim: the called site's holders pre-aim the main
+export const REP = { half: 2, turn: 0.5, react: 1.1, on: 1 };
+export const RUSH = { n: 3, win: 4, by: 30, call: 5, aim: 0.7, on: 0 };   // off: it broke the style loop (DECISIONS)   // aim: the called site's holders pre-aim the main
 /** Preparation (a reviewed opponent): their hold spots pre-aimed, a rehearsed crossfire on their favourite site. */
 export const PREP = { on: 1, spot: 0.6, cross: 0.5, spotsPerSite: 3 };
 /** Sound: radius in map units by action. Walking makes none. Hearing gives an area and a direction, not a position. */

@@ -102,7 +102,44 @@ Left open, carried into the next prompt:
   - walking executes never paying;
   - three maps under 42% attack at level 45.
 
-## Round 5 — careers and the business
+## Round 5 — in-game days, updates that keep the save, systems that decide matches — done (see REPORT.md)
+- **Days.** The game runs on in-game days: nothing reads real time.
+  - Sleep, and "To next match", are the only things that move the calendar. The overnight screen says what moved.
+  - Focus is per day. About 8 games at full strength; sleep quality matters.
+  - Living costs, wages and upkeep are charged daily. Rivals move overnight. Ages move by the day.
+  - Pacing in days and minutes is in PACING.md. Age now matters: most careers meet the decline before the Circuit.
+- **Updates.**
+  - One committed signing key (a personal, never-published game). `versionCode` = CI run.
+  - CI checks that consecutive APKs carry the same certificate.
+  - Export and Import are in Settings. The first build after this round needs one uninstall.
+- **Skill curve by rank.**
+  - Measured in the sim: aim and reaction carry Iron to Gold, Platinum is even, the rest carries from Ascendant.
+  - A rank-dependent level drives the rank pull, the ladder, value and wages.
+  - Drills open as their stat starts to matter.
+- **Systems that decide matches.** In the round sim:
+  - repetition is readable;
+  - a rush call from sound;
+  - familiarity that bites;
+  - nightly fatigue recovery and a rest day before event finals.
+
+  Targets met and missed are in BALANCE.md.
+- **Screens.**
+  - A compact Playbook page.
+  - Veto map cards.
+  - A one-screen menu with the agenda and Sleep.
+  - A page-length check at 360x640.
+  - A reordered result screen.
+- **Open from round 5** (BALANCE.md), first item first:
+  - a per-map attack and defence balance pass with plays in the field: stacks 61–65%, fakes and lurks 30–35%;
+  - the skill edge into a counter style is uneven again (Tempo pays for the rush call);
+  - the weakest plays need lifting before a practised weak play can beat a copied strong one;
+  - quiet movement best somewhere;
+  - the out-of-cone share by tier;
+  - fast-and-raw at the bottom.
+- **Bootcamps and travel** (cut in round 4) fit the day calendar now: a bootcamp is a block of days away, travel a day
+  before an event. They are a natural next step.
+
+## Round 6 — careers and the business
 - **Getting signed.** An unsigned five-stack gets an offer from an org: salary and less control, or independent and poor.
 - **Owner expectations.** The investor wants results by a date.
 - **Age limits.** A young prodigy cannot play the top circuit until a birthday.
@@ -113,7 +150,7 @@ Left open, carried into the next prompt:
 - **Merchandise and content.**
 - **Regions, kept light.** No separate full league simulations per region. Every team and player carries a region tag. Each region leans towards a style, has its own scouting pool and its own strengths. Shared language helps chemistry. International events draw teams from every region, so the top of the game meets styles your home region rarely shows.
 
-## Round 6 — academy: make your own star
+## Round 7 — academy: make your own star
 - Academy squad in its own lower league.
 - Intake through scouts and open tryout days.
 - Development: training focus, target role, match minutes.

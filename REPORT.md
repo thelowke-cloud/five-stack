@@ -1,5 +1,132 @@
 # Five Stack — report
 
+## Round 5: in-game days, updates that keep the save, systems that decide matches
+
+**Before you install:** this build is signed with a new, fixed key. **The first install needs one uninstall** of the
+old app; Export the save first (Settings, Save) and Import it after. From then on, every update installs over the
+last one and keeps the save.
+
+### Part 1: the whole game runs on in-game days
+- Nothing reads the real clock.
+  - A static test fails on `Date.now(` or `new Date()` anywhere in the engine or UI.
+  - A Playwright test moves the browser's clock a week forward with the app closed, reopens, and checks that the
+    week, day, clock and news are unchanged.
+- The calendar moves only when you sleep. Sleep is one button on the menu, with "To next match" beside it. The
+  skip stops early on anything that needs you.
+- The menu opens on the day:
+  - age with days, and the season day;
+  - up to three agenda items;
+  - focus, and about how many games are left at full strength.
+- Matches are ready on their day: Play it or Autopilot. Nothing is played without you.
+- Focus is per day. About 8 ranked games (or 8 drill blocks) fit above the tired line.
+  - Below it, the Play buttons show the cost and Sleep sits beside them, and the result's first why line says you
+    played tired.
+  - Going to bed far below the line costs the next morning.
+  - A practice curve and "tired reps teach less" keep grinding from dominating: cautious, balanced and grinder end
+    within about 50 RR of each other.
+  - "Keeps queueing" ends 220 RR below rested and never sits 150 RR under its level for long.
+- Sleeping costs:
+  - a day of age;
+  - the season moves (offers expire);
+  - rivals move on the ladder overnight;
+  - momentum cools;
+  - money: $25 a day in the solo stage, daily wages and upkeep for a team.
+- The rank pull scales with the gap: 300 RR under your level, about ten decent games bring you back. The rank
+  screen says which way you are drifting.
+- **Pacing** (PACING.md, balance bot in days):
+
+  | What | Measured | Target |
+  |---|---|---|
+  | Solo stage | 101 min, 14 days (range 61–135 min) | 1–2 hours |
+  | Active solo day | 6.7 min | 3–8 min |
+  | Team match day on Autopilot | 0.9 min | under 1 min |
+  | Quiet day | about 18 s | seconds |
+  | Open to Challengers (fastest quarter) | 9.7 h of team play, 613 days, age 18.6 | 6–10 h for a good player |
+
+  Over nine seasons, half the careers reach the Circuit, at a median age of 25.3. Most meet the decline (from 25)
+  on the way: age matters.
+- Save version 7 migrates from version 6 (tested): the world keeps its clock, scout trips become days, focus starts
+  full.
+
+### Part 2: updates that keep the save
+- A committed keystore, with its passwords in the Gradle config. This is a personal, never-published game, as
+  stated in a comment and in DECISIONS.
+- `versionCode` = CI run number.
+- Version and commit appear on the title screen and in Settings.
+- CI runs `apksigner verify --print-certs` and fails unless this APK's certificate matches the committed
+  fingerprint and the previous successful build's APK. **Verified on CI:** builds 40 and 41 both carry
+  `6792a450…9b34`, and build 41's check compared them.
+- Export and Import are in Settings. On Android, Export opens the share sheet. The first start after an update
+  that changed the save version says so once, on the title screen.
+
+### Part 3b: the skill curve by rank
+- Measured in the full sim (BALANCE.md):
+  - Iron to Gold: aim plus reaction is worth more than all other stats together (54 against 12 at Iron, 28 against
+    21 at Gold).
+  - Platinum is even (17 against 19).
+  - From Ascendant the other stats are worth about twice as much.
+- No sim change was needed for the shape.
+- The rank-dependent level from that table now drives the rank pull, the ladder, value and wages:
+  - aim 50 with the rest at 34 is Gold 3;
+  - aim alone stalls in Platinum (aim 80: Platinum 3);
+  - a rounded player keeps climbing.
+- In play, 180 days from aim 50: the aim-only trainer levels off at Diamond 1, while the rounded one is at Diamond 3
+  and still rising.
+- "What wins at your rank" on My player, and drills that open on the track as their stat starts to matter.
+
+### Part 3: systems that decide matches
+- **Mechanisms added:** repetition is readable, familiarity that bites, fatigue that sleeps off, and a rest day before
+  event finals.
+- **A rush call from sound** was built but is switched off: it broke the style loop by answering exactly what Tempo
+  does (DECISIONS.md).
+- **Met:**
+  - depth (six plays against two: 52.3 / 56.3 / 58.0% by tier, was about 50%);
+  - the deep pool (bo3 56.7%, bo5 57.3%, was 49%);
+  - lower-bracket finals 40.0% (was 21%).
+- **Not met:**
+  - every play inside 35–60% (the long-main rushes are at 61–69% with the call off);
+  - a practised weak play over a copied strong one;
+  - quiet movement being best anywhere;
+  - the out-of-cone share falling with tier;
+  - fast-and-raw winning at the bottom;
+  - skill against style within 4 points: the three +8 rows are 16 points apart (55.8 / 71.8 / 68.5%), though each
+    stays inside its 62–72% band in the slow suite.
+- **Kept green:** the style loop, the skill bands, preparation cap and map sides. The whole slow suite passes. The
+  rush call is off because it broke them.
+
+### Part 4: screens
+- Compact Playbook page.
+- Veto map cards with pressed, banned, picked and decider states.
+- A page-length check over every page at 360×640. It found Org, Free agents, World rankings and My player too
+  long; all four are fixed with lists that start collapsed.
+- A one-screen menu with the agenda and Sleep.
+- The result screen reordered:
+  - your own line apart from the team's;
+  - "1.00 is an average game";
+  - the next unlock as one line at the end;
+  - Done fixed at the bottom;
+  - a headline grammar fix ("The enemy team wins 13-2"), with a test.
+
+### Screenshots (390×844)
+| Menu with the day and Sleep | The overnight screen | The compact Playbook | The veto |
+|---|---|---|---|
+| ![menu](screenshots/phone-390/20-menu-day.png) | ![overnight](screenshots/phone-390/21-overnight.png) | ![playbook](screenshots/phone-390/r4-playbook.png) | ![veto](screenshots/phone-390/r4-veto.png) |
+
+### Verification
+- `npm test`: 170 tests in 15 files, including:
+  - the real-time static check;
+  - the save migration and export/import round trip;
+  - the level targets;
+  - headline grammar over every branch.
+- `npm run test:slow`: all 7 files pass (34 tests) on the final settings, with the rush call off: style loop and
+  prey, blends, skill bands, preparation cap, map sides, viewer invariants, plus the new rest-policy and
+  training-policy checks.
+- Playwright at 390×844 and 360×640: every spec passes, including the new `length.spec.ts`.
+  - The career spec moves the browser clock a week with the app closed and checks the world is unchanged.
+  - The career spec no longer grinds the whole solo climb in the browser. It stops at 80 games and sets the team
+    rank, because the climb's pace now takes about 120 games and is measured by the bot careers.
+- CI: both workflows run on every push; the APK job checks the certificate against the previous build.
+
 ## Round 4: match depth and the playbook
 
 **Starting state** (Part 0). The prompt arrived while the perception round was finishing, so that round was closed

@@ -6,6 +6,134 @@ Two kinds of evidence:
 
 Scripts: `scripts/ablate.ts`, `scripts/fit-quick.ts`, `scripts/roster-types.ts`, `scripts/trait-impact.ts`, `scripts/balance.ts` (`npm run balance -- 2000 35`), `scripts/balance-report.ts`.
 
+## Round 5: in-game days, the skill curve by rank, systems that decide matches
+
+Scripts:
+- `scripts/rank-curve.ts`: what +10 in a stat is worth at each rank.
+- `scripts/train-policies.ts`: aim-only against rounded training.
+- `scripts/rest-policies.ts`: how a player ends the day.
+- `scripts/r4-checks.ts` (`plays`, `depth`, `pool`, `copy`, `rest`, `book1`).
+- `scripts/perception-checks.ts` (`cone`, `fastdumb`, `move3`).
+- `scripts/map-side.ts`, `scripts/skill-curve.ts`.
+- `scripts/pacing-report.ts` over a balance-bot run in days.
+
+All full sim, 300 maps or series a row unless noted. At 300, one standard error is about 2.9 points.
+
+### Part 3b: what a stat is worth at each rank (`rank-curve.ts`, 600 maps a cell)
++10 for a whole team in a lobby at the rank's level, against the same lobby without it: map win-rate points / mean
+rating. Reaction is the reaction time that 10 more aim would bring.
+
+| Rank (level) | Aim | Reaction | Sense | Utility | Comms | Consistency | Clutch | Aim + reaction | The other five |
+|---|---|---|---|---|---|---|---|---|---|
+| Iron (18) | 15.0 | 39.0 | 5.3 | 0.3 | 0.5 | 4.2 | 1.8 | **54.0** | 12.2 |
+| Bronze (26) | 18.5 | 34.3 | 10.2 | 2.2 | 4.2 | 6.5 | 2.8 | **52.8** | 25.8 |
+| Silver (33) | 11.2 | 26.0 | 11.2 | 1.7 | 3.2 | 3.8 | 0.5 | **37.2** | 20.3 |
+| Gold (41) | 9.7 | 18.3 | 11.2 | −2.7 | 2.0 | 6.5 | 4.3 | **28.0** | 21.3 |
+| Platinum (49) | 7.3 | 9.7 | 10.3 | 2.3 | −0.5 | 5.3 | 1.5 | 17.0 | 19.0 |
+| Diamond (56) | 6.8 | 6.8 | 12.7 | 7.8 | 1.7 | 7.5 | 1.7 | 13.7 | **31.3** |
+| Ascendant (64) | 5.3 | 5.5 | 10.0 | 2.5 | −0.7 | 6.5 | 1.2 | 10.8 | **19.5** |
+| Immortal (72) | 6.8 | 2.3 | 15.2 | 0.5 | 0.3 | 8.3 | 5.5 | 9.2 | **29.8** |
+
+- **The targets come out of the sim as it is; no fix was needed.**
+  - Iron to Gold: aim and reaction are worth more than all other stats together.
+  - Platinum is about even (17 against 19).
+  - From Ascendant the other stats are worth about twice as much.
+  - Diamond reads high on the other stats (utility 7.8). That is about two standard errors from its neighbours.
+- The level (`src/engine/level.ts`) uses this table, each rank averaged with its neighbours (1-2-1). It is the fixed
+  point of the rank-weighted mean of a player's stats. It replaces `overall` in:
+  - the rank pull;
+  - the ranked ladder's overnight drift;
+  - market value, and so wages and scouting value.
+- Utility, comms and clutch are worth little at every rank. The rounded climber's edge comes from game sense and
+  consistency. This is the round 2 finding ("utility is worth well under half of aim"), still standing.
+
+| Player | Level | Rank |
+|---|---|---|
+| aim 50, the rest 34 | 42.5 | Gold 3 |
+| aim 60, the rest 34 | 46.5 | Platinum 1 |
+| aim 70, the rest 34 | 49.6 | Platinum 2 |
+| aim 80, the rest 34 | 52.3 | Platinum 3 |
+| all 50 | 50.0 | Platinum 2 |
+| all 60 | 60.0 | Diamond 3 |
+| all 70 | 70.0 | Immortal 1 |
+
+**In play** (`train-policies.ts`, quick sim, 6 careers each, from aim 50 and the rest 34; four drill blocks a day,
+then ranked to the tired line):
+
+| Day | Aim-only | Rounded |
+|---|---|---|
+| 15 | Platinum 3, 1,428 RR, level 48.7 | Platinum 3, 1,491 RR, level 51.7 |
+| 45 | Diamond 1, 1,533 RR, level 50.7 | Diamond 2, 1,687 RR, level 55.3 |
+| 90 | Diamond 1, 1,571 RR, level 51.7 | Diamond 3, 1,733 RR, level 57.1 |
+| 180 | Diamond 1, 1,599 RR, level 52.9 | Diamond 3, 1,792 RR, level 58.6, still climbing |
+
+The aim-only trainer levels off around Platinum 3 to Diamond 1. It still gains game sense and the rest from ranked
+itself. The slow test `tests/slow/train-policies.test.ts` checks that it stays under Diamond 2 at 90 days and is
+clearly below the rounded trainer, which is still climbing. (This was measured before the table was smoothed; with
+the smoothed table, aim 80 alone sits in Platinum 3.)
+
+### Part 1: rest policies (30 days of solo queue; see PACING.md)
+None of cautious, balanced and grinder dominates (final RR 1401 / 1451 / 1437). Keeps-queueing ends 220 RR below
+rested, and only 3% of its days are more than 150 RR under its level (the longest such run is one day).
+
+### Part 3: systems that decide matches
+Mechanisms added (constants in `src/engine/round.ts` and `player.ts`; DECISIONS.md):
+- **Repetition is readable** (`REP`). A defence that has seen an attack play run at it this map pre-aims that play's
+  entry. The effect is half strength at 2 sightings and scales with the defence caller's skill squared, so with the
+  tier.
+- **The rush call** (`RUSH`), built and **switched off**. Three attackers heard running at one site within 4 s, in
+  the first 30 s, made the defence call it: they rotate, and the site's holders pre-aim the main.
+  - It brought the long-main rushes down to 61–63%.
+  - But it also broke the style loop, which runs no playbooks, so the call was the only new thing there: Tempo >
+    Reads fell to 58.2% (needs 60); +8 Tempo into Structure to 55.7% (needs 58); Saltworks attack to 41.9%;
+    preparation rose to 56.2% (cap 55).
+  - The loop has to stay green, so the code stays in with `RUSH.on = 0`, for the next round to retune together with
+    Tempo.
+- **Familiarity bites** (`PLAYK`). A barely known play's attackers stage up to 4 s late (was 2), and a drilled
+  execute's attackers pre-aim harder (drill 0.8 → 1.4). Before this, a practised four-play book against a thin,
+  unfamiliar two-play book won 47.5% of maps; after it, 55.5%.
+- **Fatigue in days** (`FATIGUE`). The first 20 points are match rhythm and cost nothing. Fatigue recovers every
+  night: a seventh of the weekly amount, plus half of what sits above 25. Event grand finals get a rest day before
+  them.
+
+| # | Target | Before (round 4 / perception round) | After | Status |
+|---|---|---|---|---|
+| 1 | Six familiar plays beat two by 56–62% in the middle tiers, more at the top | 52.5 / 49.8 / 48.8% (levels 40 / 55 / 70) | 52.3 / **56.3** / **58.0%** (with the rush call on: 57.7 / 57.0 / 62.3%) | **Met** |
+| 2 | Every play inside 35–60% (rushes down the long mains) | 160 plays: 9 outside (attack 34.0–70.9%) | 160 plays: 13 outside. Attack 32.6–68.8%: the long-main rushes 61–69%, two lurks and a split at 33–34%. Defence 41.8–62.6%: a crossfire, a mid-control and stacks at 61–63% | **Not met** (see below) |
+| 3 | A deep pool beats one great map 55–62% in bo3 and bo5 | 49.3% / 49.0% | **bo3 56.7%, bo5 57.3%** | **Met** |
+| 4 | A practised weaker play beats a fresh copy of a strong one | copy at 15% 57.5% against the weakest practised 38.7% | 44.9% against 24.0% | **Not met** |
+| 5 | Run, mixed and quiet each best against one common setup | Walking cost 4–6 points everywhere | Level 40, attack rounds: against peeks run 47.4 / mixed 38.8 / quiet 39.5; against a hold 51.9 / 44.3 / 42.2; against a listening defence 46.8 / 37.7 / 33.7 | **Not met**: running is best against all three |
+| 6 | The out-of-cone kill share falls with tier | 20.4 / 22.1 / 24.0% | 19.3 / 20.7 / 22.9% | **Not met** (unchanged) |
+| 7 | Fast and raw wins low and loses high | 31.5 / 27.3 / 26.3% | 35.3 / 28.7 / 25.3% | Loses more as the tier rises, but **does not win at the bottom** |
+| 8 | Lower-bracket finals 38–46% | 21.0% | **40.0%** (fatigue 29 against 22 after the rest day) | **Met** |
+| 9 | Skill against style within 4 points at +8 and +15 | +8: 63.1 / 72.4 / 65.6% (9.3 apart); +15: 86.3 / 96.5 / 91.2% | +8: Tempo into Structure 55.8%, Reads into Tempo 71.8%, Structure into Reads 68.5% (16 apart); +15: 84.8 / 95.5 / 89.3% (10.7 apart). 400 maps a row, rush call off; with it on, 23.5 apart at +8 | **Not met.** The slow test's own seeds (1,500 maps) keep every +8 row inside 62–72%, but the three rows are not within 4 points of each other |
+
+**Kept green.**
+- **Map sides** at level 60 (1,000 rounds a map): Saltworks 44.1%, Kiln 47.5%, Longreach 53.8%, Bellhouse 51.7%,
+  Quarry 50.9%, Ferrygate 50.9%, Cinderyard 46.3%.
+- **The style loop, mirrors, blends, the skill bands, preparation cap and viewer invariants**: the whole slow suite
+  passes with the rush call off (`npm run test:slow`: 34 tests in 7 files).
+- **Rested against tired** (fatigue 10 against 70): 83.0% at level 45, 89.0% at 60 (was 90.3 / 91.3).
+
+**Why the play spread is still wide.**
+- With the rush call off, the long-main rushes are back at 61–69%: nothing in the sim answers a fast hit down a long
+  main any more.
+- The repetition read and late staging also moved the field a little toward the defence: crossfires, mid control
+  and stacks reach 61–63%, and lurks and a split fall to 33–34%.
+- With the rush call on, 20 plays were outside the band: defence setups at 61–66%, fakes and lurks at 30–35%.
+- The honest fix is one pass: the rush call, Tempo's answer to it, and a per-map attack and defence balance with plays
+  in the field (the map-side check, which has no plays, cannot see this). It is the first item in ROADMAP.md.
+
+**Why the copy check still fails.** Familiarity now matters (the four-play book check above), but the strongest and
+the weakest attack play on Kiln differ by 24 points. Familiarity is worth about 3 points within one play, so it
+cannot close that gap. Closing it needs the weakest plays made better, not familiarity made bigger.
+
+**Movement, cones, fast-and-raw.** No new mechanism was found for these within the round.
+- Running stays best everywhere: with the rush call off, nothing punishes the noise, and quiet movement costs more
+  time than it hides. (The move check above was measured with the call on.)
+- The out-of-cone share rising with tier and the fast low-sense five never winning low are open since the
+  perception round (see there).
+
 ## Round 4: match depth and the playbook
 
 Scripts: `scripts/r4-checks.ts` (`plays`, `depth`, `pool`, `rest`, `copy`; full sim), `scripts/map-side.ts` (seven maps),

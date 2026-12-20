@@ -749,3 +749,99 @@ Contract talks, injuries and burnout breaks were already counted in game weeks; 
     `@capacitor/share`), because a download link does nothing in the WebView.
   - After an update that changed the save version, the title screen says so once ("moved your save from version 6
     to 7"), and points to Settings.
+
+### Part 3b: the skill curve by rank
+- **Measured, not tuned.** `scripts/rank-curve.ts` gives +10 in each stat to a whole team in a lobby at each rank's
+  level (600 maps a cell).
+  - The whole team, not one player: one player's +10 is a fifth of the effect and lost in noise at an affordable
+    sample size.
+  - The curve already has the asked shape (BALANCE.md), so the sim was not changed for it.
+- **The rank-dependent level** (`src/engine/level.ts`):
+  - A player's level is the fixed point of their stats weighted the way the lobby at that level weighs them. The
+    weights are the measured table, smoothed 1-2-1 across neighbouring ranks.
+  - Reaction is read as the aim it would come with.
+  - `belongRr` now uses it, for the rank pull and for the ladder's overnight drift. `marketValue` is the level, so
+    wages and scouting value follow the same curve.
+  - The old role-based reaction premium in value is gone: reaction is priced by what it is worth at the player's
+    level, the same for every role. The perception test was updated to say so.
+- **"What wins at your rank"** on My player:
+  - a line about where the curve bends;
+  - the share of aim and reaction at your rank, and the rank your stats play at;
+  - the per-stat bars, behind "Each stat".
+- **Drills open on the track by peak rank**, as their stat starts to matter:
+  - the aim trainer and VOD review (game sense) from the start;
+  - routine (consistency) at Silver;
+  - lineups (utility) at Gold;
+  - retake drills (clutch) at Platinum;
+  - calling practice (comms) at Diamond.
+
+  A locked drill says where it opens. The bots' drill choice respects the locks.
+
+### Part 3: systems that decide matches
+- **Repetition is readable** (`REP`). Defenders count each attack play run at them this map. Against a play seen k
+  times, they pre-aim its entry with strength `k/(k+2)` times `(caller/62)²`, between 0.3 and 1.6. The second factor
+  is what makes depth pay more at the top: better callers read sooner.
+- **The rush call** (`RUSH`): three attackers heard running at one site within 4 s, before 30 s. The defence rotates
+  there (threat +5, more with comms) and its holders pre-aim the main.
+  - A stronger version (threat 8, full pre-aim) pushed every defence setup over 60% in the plays field.
+  - **The call is built but switched off** (`RUSH.on = 0`). Even the gentle version broke the slow style loop,
+    because it answers exactly what Tempo does: Tempo > Reads 58.2% (needs 60), +8 Tempo into Structure 55.7%
+    (needs 58), Saltworks attack 41.9%, preparation 56.2%.
+  - The loop is a hard constraint, so the call waits for a pass that retunes Tempo with it.
+- **Familiarity bites** (`PLAYK`): staging up to 4 s late for an unknown play (was 2), and the drilled-execute
+  pre-aim at 1.4 (was 0.8).
+  - Extending the drill to every attack play was tried; it lifted the long-main rushes further, and was rolled back.
+- **Fatigue in days.** The fatigue model was weekly. With a calendar of days, a lower-bracket run left a team at
+  +24 fatigue going into the final, and it won 21% of finals.
+  - Fatigue now recovers each night: a seventh of the weekly 11, plus half of what sits above 25. The first 20
+    points cost nothing (match rhythm).
+  - Event grand finals (not ladder playoffs, where both finalists go up anyway) come a day later: the rest day.
+  - The lower-bracket finalist now wins 40%. A rested five against the same five at fatigue 70 still wins 83–89%.
+- **Not met, and why** (BALANCE.md):
+  - the play spread (the defence reads moved the whole field toward the defence);
+  - the copy check (the spread between plays is larger than familiarity);
+  - quiet movement;
+  - the cone share by tier;
+  - fast-and-raw at the bottom.
+
+  None of these was forced with a multiplier.
+
+### Part 4: screens
+- **Playbook:**
+  - the active set;
+  - "Next you can add" (at most five known plays, best known first);
+  - everything else behind one "All plays" row, grouped by type (executes, rushes, splits, stacks…).
+- **Veto:** every map is a card in a two-column grid. Open cards can be pressed; banned cards are struck through in
+  coral with who banned them; picked cards have a lime frame; the decider has a gold one. Cards stay in place
+  through the veto.
+- **The page-length rule** (`e2e/length.spec.ts`): every page is opened at 360×640, in the solo and the team stage,
+  and its tallest scrolling height measured. The check found four pages over two screens:
+  - **Org:** money lines, milestones and unlocks now show their first few with "All N" collapsed; facilities, skins,
+    standing orders and save are collapsed panels.
+  - **Free agents:** the top 10 shown, the rest collapsed.
+  - **World rankings:** the top 12 (and you) shown, the rest collapsed.
+  - **My player:** the stat bars of the new panel are collapsed.
+
+  A shared `capList` does the "first N, then All N" pattern.
+- **The menu stays one screen at 360×640:**
+  - two-column tiles;
+  - the next unlock as one line (it was two cards);
+  - a tighter track strip;
+  - no bottom padding kept for a bar the menu does not have.
+
+  The length spec checks this, in both stages.
+- **Result screen, in order:**
+  - result and why (the tiredness line first when it decided a ranked game);
+  - your own line (kills, deaths, assists, opening duels, clutches, rating), apart from the team chips, which now say
+    "team deaths…" and "team kills…";
+  - what you trained: the three biggest gains, the rest and the plan's lines behind "More";
+  - the money (team stage);
+  - ratings and key rounds collapsed, with "1.00 is an average game";
+  - the next unlock as one line at the very end;
+  - Done, sticky at the bottom.
+- **Headline grammar.**
+  - A team name agrees with its verb: "the enemy team wins", "Kestrel takes it", "Northside Falcons take it". A name
+    that ends in a plural -s takes the plural; anything else is one team.
+  - Sentences start with a capital.
+  - When the opponent is the subject, their score comes first ("The enemy team wins 13-2").
+  - Tested over every headline branch.

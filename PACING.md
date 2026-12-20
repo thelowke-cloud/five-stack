@@ -64,7 +64,7 @@ level for long.
 | A team match day on Autopilot | 0.9 min | under 1 min |
 | A team match day played (Play it) | about 7.3 min a match (estimate: 7 min a match plus the check-in) | 5–10 min |
 | A quiet team day | 0.3 min (agenda, Sleep) | seconds |
-| The solo stage | 83 min, 11 days, 90 ranked games | 1–2 hours |
+| The solo stage | 101 min, 14 days, 118 ranked games (range 61–135 min, 8–19 days; re-measured with the rank-dependent level) | 1–2 hours |
 
 The captain may still queue ranked on days without a match. That is optional, and it is counted apart from team
 play below (about 3 minutes on the days it is used).
