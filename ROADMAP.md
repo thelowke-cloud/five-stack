@@ -118,7 +118,7 @@ Left open, carried into the next prompt:
   - Drills open as their stat starts to matter.
 - **Systems that decide matches.** In the round sim:
   - repetition is readable;
-  - a rush call from sound;
+  - a rush call from sound (built, but switched off: it broke the style loop);
   - familiarity that bites;
   - nightly fatigue recovery and a rest day before event finals.
 
@@ -131,7 +131,8 @@ Left open, carried into the next prompt:
   - A reordered result screen.
 - **Open from round 5** (BALANCE.md), first item first:
   - a per-map attack and defence balance pass with plays in the field: stacks 61–65%, fakes and lurks 30–35%;
-  - the skill edge into a counter style is uneven again (Tempo pays for the rush call);
+  - the rush call from sound (built, switched off: it broke the style loop), retuned together with Tempo;
+  - the skill edge into a counter style is uneven (the +8 rows are 16 points apart);
   - the weakest plays need lifting before a practised weak play can beat a copied strong one;
   - quiet movement best somewhere;
   - the out-of-cone share by tier;
