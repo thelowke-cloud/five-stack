@@ -293,7 +293,7 @@ Decisions made without being able to ask. Newest at the bottom of each section.
   the next 10 one key round a map, older ones the result screen's data only. A pre-existing bug surfaced: brackets
   of finished competitions pointed at pruned matches and broke the Compete page; the bracket now skips them.
 
-## Perception round (round 4 in the roadmap)
+## Perception round
 
 ### Part 0: left over from round 3
 - **The ranked page** is a summary line, a two-column grid of option tiles and a fixed bar. Tiles beat rows here:
@@ -439,3 +439,17 @@ Decisions made without being able to ask. Newest at the bottom of each section.
   rank, aim and map record only.
 - **Bot policies.** Sensible reads the lobby line: aggressive when "they aim better than you", otherwise safe.
   Expert takes the best measured edge for the lobby.
+- **Rebase: hold bonus 0.06 → 0.02 s.** Cones now model holding an angle (the holder faces the door, and the mover
+  notices late in the peripheral band). The old flat bonus counted it twice: attack at level 60 had fallen to about
+  45%, Saltworks to 36%. Safe risk used 0.6 of the hold bonus; it now has its own constant (0.036 s, unchanged), so
+  the measured plan edges stand.
+- **Final style settings.** Pack sight 16 → 22 units. Tempo defenders vary their spots more (`tVary` 1 → 1.6) and
+  take the forward peek more (`tPeek` 0.3 → 0.45), the two Tempo-against-Reads reasons in the design. Result over
+  1,000 maps: 59.0 / 56.4 / 61.9. The slow-suite loop test (60–66% at 1,500 maps) is expected to fail for Tempo > Reads,
+  and it is left as it is: it should not pass until the loop does.
+- **Preparation** tuned to 4 points after the rebase: tape spots pre-aimed at 0.6 of a reveal, the rehearsed
+  crossfire with half certainty.
+- **Fast against smart**: the check is reported with its sizes (25 ms, 15 sense), because the shape depends on
+  them. Reaction is worth more where kills are quick, so speed gains value with tier. The intended "wins low, loses
+  high" does not come out of the sim.
+- **Out-of-cone share rises with tier** (20% → 24%) and none of the probes flattened it. Reported, not forced.

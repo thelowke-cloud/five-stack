@@ -24,7 +24,7 @@ Delivered as asked, in order:
 - **Part 4, fixes**: triangle labels, locked features with their conditions, short division names, a fast and a
   slow test suite in CI.
 
-Left open from round 3, carried into the next prompt:
+Left open from round 3 (taken up in the perception round; see there for what is still open):
 - **Ladder pace**: 14–21 days Open to Challengers for the bot policies (target 6–9). The flatter skill curve makes
   each division take about two splits. Options: shorter splits at the top, more weight on style and preparation,
   or wider gaps only between the very best teams.
@@ -39,6 +39,37 @@ Left open from round 3, carried into the next prompt:
 - **Rankings are for teams only**; a player ranking (the brief's "every team and every player") is not built.
 - **Awards** cover team, player, rookie and world number one; best shot-caller is not built.
 - **Replay archive**: you pin rounds; finals and milestone matches are not stored automatically.
+
+## Perception round — reaction time, cones, positioning, sound — done (see REPORT.md)
+Delivered in order:
+- **Part 0, round 3 leftovers**:
+  - a compact ranked page that fits 360×640;
+  - a full first menu;
+  - ladder pace;
+  - preparation that counts (4 points, through perception);
+  - utility at half of aim or better in the middle tiers;
+  - lobby-dependent plans, with the lobby shown before the game;
+  - player rankings, a best shot-caller award, and finals stored automatically.
+- **Part 1, reaction time**: a stat in ms with an age curve, a hidden floor, a real tap test, scouting ranges and
+  wages.
+- **Parts 2–4**: vision cones, positioning properties and sound, inside the existing round sim, plus a movement plan
+  choice.
+- **Part 5, viewer**: cones on tap, rings for sounds that mattered, noticed markers, caster and team view, all from
+  the event log.
+- **Part 6, balance**: a rebase, the fast model refitted with reaction, new checks, invariants, a save migration,
+  and performance.
+
+Left open, carried into the next prompt:
+- **Style loop short**: Structure > Tempo 59%, Tempo > Reads 56%, Reads > Structure 62% (target 60–66). Cones favour
+  a slow, careful clear. Tempo needs a perceptual answer of its own, for example flashes that win the cone fight or
+  a rush that shares angles better.
+- **Matchups uneven**: Reads into Tempo is 6–12 points easier than Tempo into Structure at the same gap.
+- **Out-of-cone kills rise with tier** (20% → 24%), and a fast low-sense five never wins at the bottom. Awareness
+  (glances, calls, sound reads) should grow faster with game sense.
+- **Walking executes are never worth it.** Silence needs a payoff the sim does not give yet (a stack that misses the
+  site, an unheard plant).
+- **Low-tier maps**: Saltworks and Quarry attack under 42% at level 45.
+- **Lurking against fast rotators**: there is no measured edge and no lobby tell yet.
 
 ## Round 4 — match depth and the playbook
 Needs the style loop from round 2.

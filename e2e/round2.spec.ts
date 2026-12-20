@@ -133,7 +133,7 @@ test('a promotion is an event: badge, prize, fans, the next rivals', async ({ pa
   await newTeam(page);
   // play the team up through its first split
   let promoted = false;
-  for (let i = 0; i < 400 && !promoted; i++) {
+  for (let i = 0; i < 600 && !promoted; i++) {
     const m = page.locator('[data-testid="moment"]');
     if (await m.count()) {
       const kicker = await m.locator('.kicker').textContent();

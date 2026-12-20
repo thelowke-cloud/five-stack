@@ -79,7 +79,7 @@ function* pairGen(a: StyleBlend, b: StyleBlend, n: number, seed: string, opts: P
       add('pre:' + s, c.utilPre[0]); add('pren:' + s, 1);
     }
     if (res.styles[1]) { add('dpre:' + res.styles[1], c.utilPre[1]); add('dpren:' + res.styles[1], 1); }
-    add(key + ':open:' + res.opening.split(':')[0], 1);
+    add(key + ':open:' + res.opening.split(':')[0], 1); if (res.winner === 'atk') add(key + ':openw:' + res.opening.split(':')[0], 1);
   };
   for (let i = 0; i < n; i++) {
     if (i && i % 25 === 0) { const keep: typeof roundTap.fn = roundTap.fn; yield; roundTap.fn = keep; }

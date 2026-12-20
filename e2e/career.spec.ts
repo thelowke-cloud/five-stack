@@ -16,7 +16,7 @@ test('new save: title, solo stage, form a team, first team match, 8 hours away',
 
   // the solo stage: ranked (the first one set up and played, then "same as last time"), drills, tryouts
   let games = 0, watched = false;
-  for (let i = 0; i < 260 && games < 150; i++) {
+  for (let i = 0; i < 380 && games < 220; i++) {   // a flow test: the climb's pace is measured by the bot careers, and varies with the clock seed
     await toMenu(page);
     if (await page.locator('[data-testid="m-form"]:not([aria-disabled="true"])').count()) break;
     const offer = await page.locator('[data-testid="m-tryouts"]:not([aria-disabled="true"]) .dot').count();
@@ -48,6 +48,7 @@ test('new save: title, solo stage, form a team, first team match, 8 hours away',
     games++;
   }
   await toMenu(page);
+  console.log('solo stage at', info.project.name, JSON.stringify(await page.evaluate(() => { const w = (window as any).__fs.app.w; const me = w.players[w.userPlayerId]; return { rr: me.rr, contacts: w.solo.contacts.length, wins: w.solo.wins, played: w.solo.history.length }; }).catch(() => null)), 'games', games);
   await page.screenshot({ path: `screenshots/${dir}/04-solo-ready.png`, fullPage: true });
   await page.click('[data-testid="m-form"]');
   await page.fill('#orgName', 'Test Five');

@@ -157,7 +157,7 @@ const DT = 0.2;
 /** Duel and utility tuning (see BALANCE.md for how these were set). */
 export const T = {
   reactFloor: 0.14, reactSpan: 0.55, reactScale: 22, accSpan: 1.0, accScale: 25, utilMid: 62, utilWidth: 6, senseReact: 0.0014, turnBase: 0.6, turnSense: 0.0048, clutchReact: 0.0016,
-  accBase: 1.3, accDiv: 320, flashDelay: 0.45, flashRadius: 15, flashBase: 0.3, flashUtil: 1.3, holdBonus: 0.02, safeBonus: 0.036, revealReact: 0.06,
+  accBase: 1.3, accDiv: 320, flashDelay: 0.45, flashRadius: 15, flashBase: 0.3, flashUtil: 1.3, holdBonus: 0.02, safeBonus: 0.036, peekAdv: 0.035, revealReact: 0.06,
   calloutReveal: 2.2, spotReveal: 1.6, lapse: 0.0015, rotateDelayPerIgl: 0.085, aimReact: 0,
 };
 /** Style tuning: how strongly each style's habits show at full execution quality. */
@@ -180,8 +180,8 @@ export const ST = {
   sExec: 1.5, sDrill: 1, sDrillOff: 0, sHabit: 3, sSync: 0.7, sRepeat: 1.0, sExecT: [16, 28] as [number, number], sNoRead: 0.7,
   rDefault: 1.5, rFake: 3, rRead: 1.5, rSwitch: 1.2, rLurk: 0.6, rExecT: [24, 38] as [number, number], rUtilRead: 3, rFine: 0.5,
   // defence
-  tPeek: 0.45, riskOrder: 3, tPeekHold: [28, 42] as [number, number], tVary: 1.6,
-  sStallDist: 7, sStallFar: 18, sLead: 4, sChain: 0, sStallReact: 0.5, sCall: 0, sClear: 1, sDur: 9, sRotSlow: 2, sBurn: 55, sBurnWait: 2.0,
+  tPeek: 0.45, tDrill: 1.3, riskOrder: 3, tPeekHold: [28, 42] as [number, number], tVary: 1.6,
+  sStallDist: 7, sStallFar: 18, sLead: 4, sChain: 0, sStallReact: 0.5, sCall: 0, sClear: 1, sDur: 13, sRotSlow: 2, sBurn: 90, sBurnWait: 2.0,
   rStack: 2, rRotFast: -1.5, rMid: 1.0, rGroupDist: 32, rGroupMin: 2, rExecN: 3, rReset: 6, rExecCall: 0, rExecAlways: 0,
   // reads: pre-aiming spots the enemy has been met on before (needs repeats and round time)
   rKnowExec: 1, rKnow: 0.9, rKnowTurn: 0.4, rKnowMin: 2.5, rKnowT: [12, 26] as [number, number],
@@ -682,13 +682,14 @@ export class RoundSim {
     if (VIS.on) {
       const clearing = p.task === 'exec' || p.task === 'lurk' || p.task === 'hunt' || p.task === 'retake' || p.task === 'rotate' || p.task === 'fetch';
       // a rehearsed Structure clear checks every spot on its script, off-angles included: playbook, not game sense
-      const drill = p.side === 'atk' && this.as === 'structure' ? this.qa * ST.sDrill : 0;
+      // Tempo hits the same few entries over and over: its rush and execute through them are drilled too
+      const drill = p.side === 'atk' ? (this.as === 'structure' ? this.qa * ST.sDrill : this.as === 'tempo' && p.task === 'exec' ? this.qa * ST.tDrill : 0) : 0;
       if (clearing && this.spots.common[q.node]) { const f = Math.max(sense / 100, drill); turn *= 1 - VIS.preaim * f; reaction -= VIS.preaimReact * f; }
       if (this.spots.off[q.node]) { turn += VIS.offTurn * (1 - (clearing ? drill * ST.sDrillOff : 0)); reaction += VIS.offReact * (1 - (clearing ? drill * ST.sDrillOff : 0)); }
       if (this.spots.open[q.node] && (q.task === 'rotate' || q.task === 'fallback' || q.task === 'hunt' || q.task === 'fetch')) reaction -= VIS.openReact;
     } else if (p.side === 'atk' && (p.task === 'exec' || p.task === 'lurk')) turn *= 1 - sense / 150;
     // peeker's advantage: whoever just stepped into the angle sees first
-    if (this.t - p.t1 < 0.35 && p.t1 > 0) reaction -= 0.04;
+    if (this.t - p.t1 < 0.35 && p.t1 > 0) reaction -= T.peekAdv;
     // risk: an aggressive player takes the initiative, and is easier to find; a safe one waits on angles
     if (p.inp.plan?.risk === 'aggressive') reaction -= 0.03;
     if (q.inp.plan?.risk === 'aggressive') reaction -= 0.025;

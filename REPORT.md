@@ -1,5 +1,108 @@
 # Five Stack — report
 
+## Perception round
+
+Part 0 (leftovers from round 3), then reaction time, vision cones, positioning, sound, the viewer, and balance, in
+that order. Everything is on `claude/trusting-cannon-1gi3qe`. Numbers are in BALANCE.md (perception round section),
+decisions in DECISIONS.md, pacing in PACING.md. TESTS_LINE
+
+**Player page with reaction time** · **Caster view: cones and a sound ring** · **Same moment, team view** · **Result with the positioning counts** · **Ranked page with the lobby line**
+
+<img src="screenshots/phone-390/p4-player-reaction.png" width="190"> <img src="screenshots/phone-390/p4-caster-cones-ring.png" width="190"> <img src="screenshots/phone-390/p4-team-view.png" width="190"> <img src="screenshots/phone-390/p4-result-positioning.png" width="190"> <img src="screenshots/phone-360/r3-plan.png" width="190">
+
+### What works and was verified
+- **Ranked page (Part 0).**
+  - The whole page fits 360×640 with no scrolling; Playwright measures it, and the page fills 640 of 640 px.
+  - One tap starts a game: Autopilot and Play it sit in a fixed bottom bar.
+  - The summary line has "Same as last time" and preset chips.
+  - Every option is a tile that opens a sheet. New players see only what they have unlocked, plus the next locked
+    option with its condition.
+  - New: the next lobby is drawn ahead. The summary shows its average rank, whether the enemy five aim better or
+    worse than you, and your last results on the chosen map.
+- **First menu.** Play ranked, Train and My player are full and bright. The next locked items are dimmed and show
+  their conditions. No button looks disabled after the entry animation when it is not.
+- **Rankings, awards and archive.**
+  - Player rankings sit next to team rankings, with weekly movement.
+  - "Best shot-caller" joins the season awards.
+  - Grand finals, first matches and semi-final wins go into a "Finals and milestones" archive automatically: 12 at
+    most, inside the save budget.
+- **Reaction time** (about 140–260 ms).
+  - It is its own stat. Reaction decides when shooting starts; aim decides the shots.
+  - It peaks at 17–21, slows from 23, and faster after 26. It is mostly talent: there is a hidden floor, the drill
+    helps a little, and fatigue, tilt and low focus slow it.
+  - Your player page shows it in ms. Scout reports show a range.
+  - The tap drill is a real best-of-five test that counts false starts. It gives a capped start bonus and keeps
+    your personal best.
+  - Wages and scouting price it in, entry players most.
+- **Cones, positioning, sound.** All inside the existing round sim; there is no second duel or sight system.
+  - Cones: a clear cone of 100°, a peripheral band to 160°, nothing behind.
+  - Fights go notice → turn → react → shoot. Holders watch one angle and glance at another by game sense. Movers
+    check the corner this team met enemies at before. A teammate's call turns you, and a pack shares what its
+    members see.
+  - Spots carry exposure, cover, common or off-angle, and open ground. Common spots are pre-aimed by clearing
+    players, crossfires need comms, and being caught in the open while moving is punished.
+  - Sound: running, utility, plant, defuse and gunfire carry by radius; walking is silent. Hearing gives an area
+    and a direction, sharper with game sense.
+  - Defenders turn to sound, pre-aim the entry it points to, and call it to the team. Stalls, read executes and
+    rotations now need something heard or seen. Fakes are real sounds, and a Reads team does not bite twice.
+  - The plan gains one choice: movement (team pace, run, mixed, quiet).
+- **Viewer.**
+  - Cones are off by default; tap a player to see theirs. Settings offer off, on tap, mine and all.
+  - A cone flashes by itself for a kill that came from outside the victim's view.
+  - Sound rings show only for sounds that changed something (or all, by setting).
+  - Noticed markers show who turned to a sound or a call.
+  - Caster view is the default; team view shows only what your team sees, with ghosts where enemies were last seen.
+    It is switchable in live matches and replays.
+  - Everything is drawn from the event log. The invariant test checks, over 2,000 rounds a map:
+    - nobody aims outside their view;
+    - nobody hears beyond a sound's radius;
+    - every drawn facing and ring has its sim event;
+    - team view never shows an enemy that nobody on the team sees.
+- **Result screen** keeps one "why" line and at most three positioning counts; the stats hub has the full set.
+- **Preparation is worth 4 points** at equal skill (54.1%, against 51.4% with the new effects off). The tape's hold
+  spots are pre-aimed from the first second, and the crossfire on their favourite site is rehearsed.
+- **Solo choices.** In Autopilot, sensible bots reach the team rank in 29% fewer games than random ones, and expert
+  bots in 44% fewer. Play it grows your player 1.3 to 1.5 times as fast.
+- **Ladder.**
+  - Splits are 9 hours, and the lower divisions play three matchdays.
+  - The regular-season winner goes up as well as both finalists.
+  - Full-sim careers: Open to Challengers in 5.8 days (stars) and 6.5 (aim). The fast model still says 15–21.
+- **Balance kept green**:
+  - utility is worth 82% of aim at level 55 and over 100% at 65;
+  - +15 is 88.7–97.9%;
+  - maps are 44.5–54.0% attack at level 60;
+  - rounds average 10.0 s at 1x;
+  - the caption variety test passes.
+
+### Not met, or only partly
+- **The style loop is short**:
+  - Structure > Tempo 59.0%, Tempo > Reads 56.4%, Reads > Structure 61.9% (target 60–66).
+  - Cones cost Tempo's attack the most. Six mechanisms tied to the stated reasons brought Tempo > Reads from 51% to
+    about 57%, and more than 20 other settings moved it by less than the noise.
+  - So the slow-suite loop test fails for Tempo > Reads: SLOW_LINE
+- **Matchups are not within 4 points**: Reads into Tempo is 6.4 points easier than Tempo into Structure at +4, and
+  is over its band at +4 (56.6%) and +8 (75.6%). It follows the weak Tempo > Reads edge.
+- **Lobby-dependent plan, the other way round.** The right risk now depends on the lobby: safe gains +0.23 logit
+  against weaker lobbies and +0.07 against much stronger ones, where aggressive gains +0.09. That is the reverse of
+  the brief's example. Holding wins against weaker aimers because they die peeking you, and the first shot is how
+  you beat better ones. The risk sheet says this in words. Lurking against fast rotators was measured (no edge),
+  not built.
+- **Out-of-cone kills rise with tier** (20% → 24%) instead of falling, and none of the probes found the cause.
+- **A fast, low-sense five does not win at the bottom**: 33.5%, 26.5%, 23.3% of maps at levels 40, 55, 70 (it does
+  lose more as the tier rises).
+- **Walking executes are never better than running** (3–6 points worse on attack, about 8 s slower to the plant).
+- **Two maps at level 45**: Saltworks 32.7% and Quarry 40.3% attack. Every map is inside 42–58% at 60 and 75.
+- **Mirrors**: Structure 53.8% at 1,000 maps (target 48–52).
+- **Performance**: a bo1 with logs takes 67 ms median, up from 40 ms. That is still well inside one frame budget
+  per round on a phone worker.
+
+### Changed rules worth knowing
+- Reaction time is a stat; aim no longer sets it. Older saves get a reaction time derived from aim and age.
+- The flat hold bonus is a third of what it was, because cones now model holding an angle.
+- Ladder splits are 9 hours. Open to Advanced play three matchdays. The regular-season winner also goes up.
+- The next ranked lobby is fixed before you queue: what the ranked page shows is what you get.
+- Risk moves you in the entry order (aggressive first, safe behind).
+
 ## Round 3
 
 Five parts, in the order asked: feel and menus, focus and the match plan, skill against style, world and records,

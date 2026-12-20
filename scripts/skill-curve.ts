@@ -28,6 +28,7 @@ if (!isMainThread) {
   if (process.env.TT) Object.assign(R.T, JSON.parse(process.env.TT));
   if (process.env.SNDX) Object.assign(R.SND, JSON.parse(process.env.SNDX));
   if (process.env.PREPX) Object.assign(R.PREP, JSON.parse(process.env.PREPX));
+  if (process.env.TX) Object.assign(R.T, JSON.parse(process.env.TX));
   if (process.env.VISX) Object.assign(R.VIS, JSON.parse(process.env.VISX));
   const st = (k: string) => (k === 'blend' ? BLEND : (PURE as Record<string, typeof BLEND>)[k]);
   for (const j of jobs) {
