@@ -150,8 +150,9 @@ test('a promotion is an event: badge, prize, fans, the next rivals', async ({ pa
     if (await page.locator('.headline').count()) { await page.click('text=Done', { timeout: 4000 }).catch(() => {}); await page.waitForTimeout(200); continue; }
     if (await page.locator('[data-view="live"]').count()) { await page.click('button[data-act="linstant"]'); await page.waitForTimeout(200); continue; }
     await openFromMenu(page, 'm-next');
-    const watch = page.locator('button[data-act="watchMatch"]');
-    if (await watch.count()) { await watch.first().click(); await page.waitForTimeout(300); continue; }
+    // round 5: every match of yours waits on its day; this loop only needs results, so it takes Autopilot
+    const auto = page.locator('button[data-act="instantMatch"]');
+    if (await auto.count()) { await auto.first().click(); await page.waitForTimeout(400); continue; }
     await toMenu(page);
     await away(page, 2);
   }

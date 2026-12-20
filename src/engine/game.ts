@@ -424,6 +424,7 @@ export function startQuickCup(w: World, now: number): Competition | null {
   const picks = [o.id, ...rng.shuffle(near).slice(0, 3).map((x) => x.id)];
   if (picks.length < 4) { saveRng(w, rng); return null; }
   w.flags.quickCups = (w.flags.quickCups ?? 0) + 1;
+  w.flags.quickCupAt = now;
   const c = compBase(w, 'online', `Quick Cup #${w.flags.quickCups}`, 'third', picks, 1);
   c.lives = 1; c.stopAt = 1; c.finalBo = 1; c.stage = 0.05; c.weekStep = 0;
   c.prizes = [Math.round((100 + 40 * ti * ti) / 10) * 10, Math.round((40 + 15 * ti * ti) / 10) * 10, 0, 0];
@@ -1182,7 +1183,7 @@ export function tierIndex(t: string): number {
 
 // ------------------------------------------------------------------------------- advancing time
 
-export interface AdvanceOpts { present?: boolean; maxSteps?: number; full?: boolean; autoKey?: boolean }
+export interface AdvanceOpts { present?: boolean; maxSteps?: number; full?: boolean; autoKey?: boolean; holdKeyOnly?: boolean }   // holdKeyOnly: the tests' time hook
 
 /** Next time something happens: the next week boundary or the next due match. */
 export function nextUserMatch(w: World): MatchRec | null {
@@ -1206,7 +1207,7 @@ export function advance(w: World, now: number, opts: AdvanceOpts = {}): { played
     for (const m of due) {
       const user = involvesUser(w, m);
       // round 5: your matches wait until you play them (Autopilot or Play it); nothing is missed
-      if (user && !opts.autoKey) { m.heldSince = m.heldSince ?? m.at; held.push(m); continue; }
+      if (user && !opts.autoKey && (!opts.holdKeyOnly || m.key)) { m.heldSince = m.heldSince ?? m.at; held.push(m); continue; }
       if (m.at >= nextDayAt && nextDayAt <= now) break;   // the morning comes first
       w.now = Math.max(w.now, m.at);
       playMatchRec(w, m, { full: opts.full });

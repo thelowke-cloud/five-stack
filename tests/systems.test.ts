@@ -135,6 +135,9 @@ describe('ladder promotion and relegation', () => {
     w.matches.fake = { id: 'fake', compId: 'none', label: 'Matchday 1', week: 0, at: T0 + 10 * DAY_MS, a: w.userOrgId, b: opp.id, bo: 1, key: false, played: false };
     expect(idleOffer(w, T0)).toBe(true);
     expect(idleOffer(w, T0 + 8.5 * DAY_MS)).toBe(false);
+    // and not again within a week of the last quick cup
+    w.flags.quickCupAt = T0 - 3 * DAY_MS;
+    expect(idleOffer(w, T0)).toBe(false);
   });
 });
 

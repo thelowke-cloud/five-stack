@@ -101,3 +101,9 @@ export function ageLine(w: World): string {
   const sd = seasonDay(w);
   return `Age ${y}, day ${d} · season ${w.season}, day ${sd.day} of ${sd.of}`;
 }
+
+/** Before a match of yours is played (Play it or Autopilot): the day runs up to its start, so the other results of the
+ *  day that come before it are in. Your matches are held, so nothing of yours is played on the way. */
+export function bringToMatch(w: World, m: MatchRec): void {
+  if (m.at > w.now && dayOf(w, m.at) <= dayOf(w)) { advance(w, m.at, { present: true }); w.now = Math.max(w.now, m.at); }
+}

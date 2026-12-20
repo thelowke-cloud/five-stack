@@ -1,4 +1,5 @@
 // Home: solo-queue dashboard in stage 1, the org dashboard after that.
+import { bringToMatch } from '../../engine/sleep';
 import type { App, Screen } from '../app';
 import { esc, icon, money, num, dur, ago, mono, sparkline, toast, off } from '../dom';
 import { userOrg, userPlayer, nextUserMatch, tierLabel, involvesUser } from '../../engine/game';
@@ -43,6 +44,7 @@ export const actions: Screen['actions'] = {
   instantMatch: async (app, id) => {
     const w = app.w!; const m = w.matches[id];
     if (!m || m.played) return;
+    bringToMatch(w, m);
     const { sa, sb, ctx } = userMatchArgs(w, m);
     const res = await runMatch(sa, sb, ctx);
     playMatchRec(w, m, { result: res });
@@ -62,7 +64,7 @@ export const actions: Screen['actions'] = {
   ...prepActions,
   ...climbActions,
   watchDetail: (app, id) => app.push('live', `detail:${id}`),
-  watchMatch: async (app, id) => { await preloadMatch(app, id); app.push('live', `match:${id}`); },
+  watchMatch: async (app, id) => { const m = app.w!.matches[id]; if (m) bringToMatch(app.w!, m); await preloadMatch(app, id); app.push('live', `match:${id}`); },
 };
 
 // ---------------------------------------------------------------- form a team, feed

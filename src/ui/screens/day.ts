@@ -2,7 +2,7 @@
 // overnight screen. Nothing in the game moves without these.
 import type { App, Screen } from '../app';
 import { esc, icon, toast } from '../dom';
-import { sleep, sleepUntil, today, ageLine, pendingToday, type Overnight } from '../../engine/sleep';
+import { sleep, sleepUntil, today, ageLine, pendingToday, bringToMatch, type Overnight } from '../../engine/sleep';
 import { playMatchRec } from '../../engine/game';
 import { focusOf, FOCUS } from '../../engine/plan';
 import { gamesLeft } from '../../engine/days';
@@ -29,8 +29,8 @@ export function dayStrip(app: App): string {
 /** Sleep from anywhere (also the tests' hook): a match waiting today is played on Autopilot first. */
 export function sleepNights(app: App): Overnight | null {
   const w = app.w!;
-  const p = pendingToday(w);
-  if (p) playMatchRec(w, p, {});
+  // every match of yours today, in order (a later round can only be drawn once the earlier one is played)
+  for (let p = pendingToday(w), n = 0; p && n < 8; p = pendingToday(w), n++) { bringToMatch(w, p); playMatchRec(w, p, {}); }
   const r = sleep(w);
   return 'blocked' in r ? null : r;
 }

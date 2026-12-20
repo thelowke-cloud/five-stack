@@ -20,7 +20,7 @@ const archs = ['fragger', 'support', 'caller', 'anchor', 'flex'] as const;
 export const PURE: Record<StyleId, StyleBlend> = { tempo: { tempo: 1, structure: 0, reads: 0 }, structure: { tempo: 0, structure: 1, reads: 0 }, reads: { tempo: 0, structure: 0, reads: 1 } };
 export const BLEND: StyleBlend = { tempo: 1 / 3, structure: 1 / 3, reads: 1 / 3 };
 
-function roster(rng: Rng, lvl: number): Player[] {
+export function roster(rng: Rng, lvl: number): Player[] {
   const taken = new Set<string>();
   return archs.map((a) => { const p = genPlayer(rng, { level: lvl, age: 22, week: 0, archetype: a, taken, spread: 6 }); p.traits = []; return p; });
 }
@@ -34,7 +34,7 @@ function clone(ps: Player[], tag: string, delta = 0, stat?: string): Player[] {
   });
 }
 type Side = MatchSide & { prof: Profile };
-function side(ps: Player[], name: string, blend: StyleBlend, q: number, rng: Rng): Side {
+export function side(ps: Player[], name: string, blend: StyleBlend, q: number, rng: Rng): Side {
   const igl = [...ps].sort((a, b) => b.stats.comms + b.stats.sense - a.stats.comms - a.stats.sense)[0];
   const prof = newProfile(blend, rng, ps, 0);
   const tendency: MatchSide['tendency'] = {};

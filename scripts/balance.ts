@@ -48,6 +48,7 @@ export interface CareerResult {
   rrDay: number[]; gapDay: number[];     // RR and (level - RR) at the end of each day
   ageAt: Record<string, number>;         // age when each tier was first reached
   playMinAt: Record<string, number>;     // active play minutes when each tier was first reached
+  optMinAt: Record<string, number>;      // of which optional ranked by the captain
   activeDays: number; quietDays: number;
   dayMin: number[]; dayKind: string[];  // minutes of play each day, and the day's kind (s solo, m own match, q quiet)
   quickCups: number;
@@ -181,13 +182,14 @@ export function runCareer(policy: Policy, seed: string, days: number, full: bool
   if (!full) w.flags.quickSim = 1;
   const rng = new Rng(`bot:${seed}`);
   const start = w.now;
-  const res: CareerResult = { policy, seed, soloPlayMin: 0, soloRealH: 0, rankedGames: 0, reachedDay: {}, finalTier: 'solo', failed: false, stuckAt: null, money: [], income: {}, retiredDay: null, peakRank: '', wonAt: {}, playedAt: {}, maxGapH: 0, gapsOver4: 0, gaps: 0, quickCups: 0, choice, mode, unlockPlayMin: [], totalPlayMin: 0, soloGrowthPerGame: 0, soloDays: null, plat: null, rest, rrDay: [], gapDay: [], ageAt: {}, playMinAt: {}, activeDays: 0, quietDays: 0, dayMin: [], dayKind: [] };
+  const res: CareerResult = { policy, seed, soloPlayMin: 0, soloRealH: 0, rankedGames: 0, reachedDay: {}, finalTier: 'solo', failed: false, stuckAt: null, money: [], income: {}, retiredDay: null, peakRank: '', wonAt: {}, playedAt: {}, maxGapH: 0, gapsOver4: 0, gaps: 0, quickCups: 0, choice, mode, unlockPlayMin: [], totalPlayMin: 0, soloGrowthPerGame: 0, soloDays: null, plat: null, rest, rrDay: [], gapDay: [], ageAt: {}, playMinAt: {}, activeDays: 0, quietDays: 0, dayMin: [], dayKind: [], optMinAt: {} };
   const day = () => dayOf(w) - dayOf(w, start);
   const me = w.players[w.userPlayerId];
-  const mark = (t: string) => { if (res.reachedDay[t] === undefined) { res.reachedDay[t] = day(); res.ageAt[t] = +ageOf(me, w.week).toFixed(2); res.playMinAt[t] = +(trackOf(w).playSec / 60).toFixed(1); } };
+  const mark = (t: string) => { if (res.reachedDay[t] === undefined) { res.reachedDay[t] = day(); res.ageAt[t] = +ageOf(me, w.week).toFixed(2); res.playMinAt[t] = +(trackOf(w).playSec / 60).toFixed(1); res.optMinAt[t] = +(optSec / 60).toFixed(1); } };
   const ovr0 = overall(me.stats);
+  let optSec = 0;   // optional ranked the captain queues on days without a match (counted apart from team play)
   while (day() < days) {
-    const play0 = trackOf(w).playSec;
+    const play0 = trackOf(w).playSec, opt0 = optSec;
     if (w.stage === 'solo') {
       const s = soloSession(w, w.now, rng, choice, mode, { rest });
       if (!res.plat && me.peakRr >= FORM_RR) res.plat = { games: w.solo.rankedGames, playMin: +(w.solo.playTimeSec / 60).toFixed(1), days: day() };
@@ -198,7 +200,7 @@ export function runCareer(policy: Policy, seed: string, days: number, full: bool
       void s;
     } else {
       // the captain still queues a few games on a day with no match of their own
-      if (w.stage === 'captain' && me.peakRr < 2300 && !pendingToday(w)) soloSession(w, w.now, rng, choice, mode, { captain: true, rest });
+      if (w.stage === 'captain' && me.peakRr < 2300 && !pendingToday(w)) { const p0 = trackOf(w).playSec; soloSession(w, w.now, rng, choice, mode, { captain: true, rest }); optSec += trackOf(w).playSec - p0; }
       manage(w, policy, rng, w.now);
       trackOf(w).playSec += PACING.estSec.checkIn;     // a team-stage check-in: agenda, lineup, cards, news
       if (idleOffer(w, w.now) && startQuickCup(w, w.now)) res.quickCups++;
@@ -213,13 +215,14 @@ export function runCareer(policy: Policy, seed: string, days: number, full: bool
     const next = morningOf(w, dayOf(w) + 1);
     for (let guard = 0; guard < 20; guard++) {
       const r = advance(w, next, {});
-      for (const m of r.held) { const big = !!m.key; playMatchRec(w, m); trackOf(w).playSec += (mode === 'play' || big) ? PACING.estSec.matchPlayed : PACING.estSec.matchAuto; }   // key matches (finals) are watched
+      for (const m of r.held) { const big = m.key && /^(grand |upper |lower )?final$/i.test(m.label); playMatchRec(w, m); trackOf(w).playSec += (mode === 'play' || big) ? PACING.estSec.matchPlayed : PACING.estSec.matchAuto; }   // key matches (finals) are watched
       if (!r.held.length) break;
     }
     w.now = Math.max(w.now, next);
     const dayPlay = trackOf(w).playSec - play0;
+    const dayOpt = optSec - opt0;
     if (dayPlay > 120) res.activeDays++; else res.quietDays++;
-    res.dayMin.push(+(dayPlay / 60).toFixed(2)); res.dayKind.push(w.stage === 'solo' ? 's' : Object.values(w.matches).some((m) => m.played && involvesUser(w, m) && dayOf(w, m.at) === dayOf(w) - 1) ? 'm' : 'q');
+    res.dayMin.push(+((dayPlay - dayOpt) / 60).toFixed(2)); res.dayKind.push(w.stage === 'solo' ? 's' : Object.values(w.matches).some((m) => m.played && involvesUser(w, m) && dayOf(w, m.at) === dayOf(w) - 1) ? 'm' : 'q');
     res.rrDay.push(Math.round(me.rr)); res.gapDay.push(Math.round(belongRr(me) - me.rr));
     const o = userOrg(w);
     if (o) {

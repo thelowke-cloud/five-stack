@@ -265,7 +265,8 @@ export class App {
   }
 
   /** Test hook: move the calendar on by engine time, playing your matches on Autopilot (as if you had slept through). */
-  devAdvance(ms: number) { if (!this.w) return; advance(this.w, this.w.now + ms, { present: true, autoKey: true }); this.save(true); this.render(); }
+  // tests only: key matches wait to be watched, the rest play
+  devAdvance(ms: number) { if (!this.w) return; advance(this.w, this.w.now + ms, { present: true, holdKeyOnly: true }); this.save(true); this.render(); }
 }
 
 /** After the next paint; a timer backs up the frame so an action can never hang on a frame that does not come. */

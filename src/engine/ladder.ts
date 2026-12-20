@@ -201,7 +201,10 @@ export function rivalsIn(w: World, tier: string): string[] {
 /** Nothing on today or tomorrow: the player can enter a quick cup (or ask for a scrim). Round 5: in days. */
 export function idleOffer(w: World, now: number): boolean {
   if (!w.userOrgId || w.stage === 'solo') return false;
-  const soon = Object.values(w.matches).some((m) => !m.played && involvesUser(w, m) && m.at <= now + 2 * DAY_MS);
+  // round 5: a filler for a real gap: nothing of yours in the next three days, and no quick cup in the last week
+  // (two idle days alone came up between almost every pair of ladder matchdays)
+  if (now - (w.flags.quickCupAt ?? -Infinity) < 7 * DAY_MS) return false;
+  const soon = Object.values(w.matches).some((m) => !m.played && involvesUser(w, m) && m.at <= now + 3 * DAY_MS);
   return !soon;
 }
 void Rng; void STAT_KEYS; void reviewedRecs; void nextUserMatch;

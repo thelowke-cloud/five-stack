@@ -119,9 +119,9 @@ function soloItems(app: App): Item[] {
 function teamItems(app: App): Item[] {
   const w = app.w!, o = userOrg(w)!, now = app.now();
   const m = nextUserMatch(w);
-  const held = Object.values(w.matches).some((x) => !x.played && involvesUser(w, x) && x.key && x.at <= now);
+  const held = Object.values(w.matches).some((x) => !x.played && involvesUser(w, x) && dayOf(w, x.at) <= dayOf(w));
   let next = 'No fixture yet';
-  if (m) { const opp = w.orgs[oppOf(w, m)]; next = m.at <= now ? `Ready to watch vs ${opp?.tag ?? '?'}` : `vs ${opp?.tag ?? '?'} ${whenDay(w, m.at)}`; }
+  if (m) { const opp = w.orgs[oppOf(w, m)]; next = dayOf(w, m.at) <= dayOf(w) ? `Today vs ${opp?.tag ?? '?'}: ready` : `vs ${opp?.tag ?? '?'} ${whenDay(w, m.at)}`; }
   else if (idleOffer(w, now)) next = 'Nothing due: a quick cup is open';
   const st = o.roster.map((id) => w.players[id]).filter(Boolean);
   const tired = st.slice(0, 5).filter((p) => p.fatigue > 60).length;
@@ -264,20 +264,20 @@ const nextView: Screen = {
     let next = `<div class="panel"><h2><span>Next match</span></h2><div class="dim">No fixture yet.</div></div>`;
     if (m) {
       const oppId = oppOf(w, m); const opp = w.orgs[oppId]; const c = w.comps[m.compId];
-      const pc = winChance(w, m, o.id); const ready = m.at <= now;
+      const pc = winChance(w, m, o.id); const ready = dayOf(w, m.at) <= dayOf(w);   // round 5: a match is ready on its day
       next = `<div class="panel next" data-testid="next-match"><h2><span>${esc(c?.name ?? '')} · ${esc(m.label)}</span><span class="dim">bo${m.bo}${m.map ? ` · ${esc(cap(m.map))}` : ''}${c?.lan ? ' · on stage' : ' · online'}</span></h2>
-        <div class="vs"><div class="team">${mono(o.name, '#C8F250')}<span>${esc(o.tag)}</span></div><div class="countdown">${ready ? (m.key ? 'Ready' : 'Live') : cap(whenDay(w, m.at))}</div><div class="team">${esc(opp?.tag ?? '?')}${opp ? mono(opp.name, opp.color) : ''}</div></div>
+        <div class="vs"><div class="team">${mono(o.name, '#C8F250')}<span>${esc(o.tag)}</span></div><div class="countdown">${ready ? 'Today' : cap(whenDay(w, m.at))}</div><div class="team">${esc(opp?.tag ?? '?')}${opp ? mono(opp.name, opp.color) : ''}</div></div>
         <div><div class="row between dim" style="font-size:12px;margin-bottom:4px"><span>Win chance ${Math.round(pc * 100)}%</span><span>${esc(opp?.name ?? '')}${opp?.isRival ? ' · rival' : ''}</span></div><div class="wcbar"><i style="width:${pc * 100}%"></i><i style="width:${(1 - pc) * 100}%"></i></div></div>
         ${rivalsLine(app, oppId)}
-        ${ready && m.key ? `<div class="btns"><button class="btn primary" data-act="watchMatch" data-arg="${m.id}">${icon('play', 'ic s')}Watch live</button><button class="btn" data-act="instantMatch" data-arg="${m.id}">Result only</button></div>` :
-          `<div class="btns"><button class="btn" data-act="open" data-arg="lineup|${m.id}" data-testid="lineup-open">Lineup</button><button class="btn" data-act="open" data-arg="opp|${oppId}">Their file</button></div>`}
+        ${ready ? `<div class="btns"><button class="btn primary" data-act="watchMatch" data-arg="${m.id}">${icon('play', 'ic s')}Play it</button><button class="btn" data-act="instantMatch" data-arg="${m.id}">Autopilot</button></div>` : ''}
+          ${`<div class="btns"><button class="btn" data-act="open" data-arg="lineup|${m.id}" data-testid="lineup-open">Lineup</button><button class="btn" data-act="open" data-arg="opp|${oppId}">Their file</button></div>`}
         ${!m.map ? `<button class="btn wide mt" data-act="open" data-arg="veto|${m.id}" data-testid="veto-open">${icon('swap', 'ic s')}Veto${w.vetoPlan?.matchId === m.id ? ' · set' : ' · standing orders'}</button>` : ''}
-        ${m.key && !ready ? `<div class="dim" style="font-size:12px">${icon('clock', 'ic s')} Playoff match: it waits up to 12 h for you to watch.</div>` : ''}</div>`;
+        ${ready ? '' : `<div class="dim" style="font-size:12px">${icon('clock', 'ic s')} It waits for you: nothing is played without you.</div>`}</div>`;
     }
-    const held = Object.values(w.matches).filter((x) => !x.played && involvesUser(w, x) && x.key && x.at <= now && x.id !== m?.id);
+    const held = Object.values(w.matches).filter((x) => !x.played && involvesUser(w, x) && dayOf(w, x.at) <= dayOf(w) && x.id !== m?.id);
     const lastM = Object.values(w.matches).filter((x) => x.played && involvesUser(w, x) && x.detail && w.details[x.detail]).sort((a, b) => b.at - a.at)[0];
     const lastHtml = lastM ? (() => { const d = w.details[lastM.detail!]; const won = d.winner === 0; const opp = w.orgs[d.vs]; return `<div class="panel" data-testid="last-match"><h2><span>Last match</span><span class="${won ? 'lime' : 'coral'}">${won ? 'Win' : 'Loss'} ${d.mapScore.join('-')}</span></h2><div class="row between"><span class="dim" style="font-size:13px">${esc(opp?.name ?? '')} · ${esc(d.compName)}</span><div class="row"><button class="btn small" data-act="watchDetail" data-arg="${lastM.detail}">${icon('film', 'ic s')}Replay</button><button class="btn small" data-act="open" data-arg="result|${lastM.detail}">Result</button></div></div></div>`; })() : '';
-    return `${pageHead('Next match')}${next}${held.map((x) => `<div class="panel"><div class="row between"><span>${esc(w.comps[x.compId]?.name ?? '')} · ${esc(x.label)} is waiting</span><button class="btn small primary" data-act="watchMatch" data-arg="${x.id}">Watch</button></div></div>`).join('')}${idlePanel(app)}${prepPanel(app)}${lastHtml}${trackPanel(app)}`;
+    return `${pageHead('Next match')}${next}${held.map((x) => `<div class="panel"><div class="row between"><span>${esc(w.comps[x.compId]?.name ?? '')} · ${esc(x.label)} is today</span><button class="btn small primary" data-act="watchMatch" data-arg="${x.id}">Play it</button></div></div>`).join('')}${idlePanel(app)}${prepPanel(app)}${lastHtml}${trackPanel(app)}`;
   },
 };
 const staffPage: Screen = {
