@@ -5,8 +5,10 @@ import { App } from './ui/app';
 const app = new App(document.getElementById('app')!);
 (window as unknown as { __fs: unknown }).__fs = {
   app,
-  // test hooks: move the injected clock as if the player had been away
-  away: async (hours: number) => { app.flushSave(); app.shiftClock(hours * 3600_000); await app.onOpen(); },
+  // test hook (round 5): move the calendar on by engine hours, your matches on Autopilot (as if slept through)
+  away: async (hours: number) => { app.devAdvance(hours * 3600_000); },
+  // test hook: sleep n nights the way the Sleep button does (playing today's match on Autopilot first if one waits)
+  sleep: async (n = 1) => { const { sleepNights } = await import('./ui/screens/day'); for (let i = 0; i < n; i++) sleepNights(app); app.render(); },
   // test hooks: the one back path (as the hardware button uses it), leave the title screen
   back: () => app.back(),
   // test hook: the live viewer's state

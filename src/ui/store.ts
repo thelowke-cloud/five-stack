@@ -3,6 +3,7 @@ import { reactOf } from '../engine/player';
 import { SAVE_VERSION, type World, emptyLedger } from '../engine/world';
 import { START_POOL } from '../engine/maps/maps';
 import { starterBook } from '../engine/plays';
+import { dayOf, DAY_MS, SOLO_DAILY } from '../engine/days';
 
 const DB = 'five-stack';
 const STORE = 'saves';
@@ -83,6 +84,16 @@ export function migrate(raw: Record<string, unknown>): World {
     if (me && !me.book) me.book = starterBook(undefined, w.pool);
     w.vetoPlan = undefined; w.lineupFor = undefined;
     v = 6;
+  }
+  if (v < 7) {
+    // v7 (round 5): the game calendar. The world's clock stays where it was left (it only moves by sleeping now);
+    // pending real-time timers become days: a scout trip ends within four days, focus starts the day full, the
+    // solo stage gets its savings, and your matches that were waiting stay waiting (they are today's).
+    w.day = dayOf(w);
+    const s = w.solo;
+    s.focus = Math.max(s.focus ?? 100, 100); s.cash ??= SOLO_DAILY.start; s.dayGames = 0; s.dayDrills = 0; s.breaks = 0; s.drills = 0;
+    for (const sc of w.scouts) if (sc.trip && sc.trip.doneAt > w.now) { sc.trip.doneAt = Math.min(sc.trip.doneAt, w.now + 4 * DAY_MS); sc.busyUntil = sc.trip.doneAt; }
+    v = 7;
   }
   w.version = SAVE_VERSION;
   return w;

@@ -4,7 +4,7 @@ import type { Competition, MatchRec } from './comps';
 import type { Patch } from './agents';
 import type { StandingOrders, MatchResult } from './match';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 export type CareerStage = 'solo' | 'captain' | 'owner';
 
@@ -72,6 +72,10 @@ export interface SoloState {
   reviewFor?: string;        // detail id waiting for a post-game review
   autoplay?: boolean;        // last mode used
   cardColour?: string;       // your player card colour (unlocked on the track)
+  cash?: number;             // round 5: your savings in the solo stage (a small cost every day; it starts the team's bank)
+  lastNight?: 'normal' | 'short';   // how you slept: a short night starts the day below full focus
+  dayGames?: number;         // ranked games played today
+  dayDrills?: number;        // drill blocks done today
   next?: { mates: string[]; foes: string[] };  // the next ranked lobby, drawn ahead so the plan page can show it
 }
 
@@ -83,6 +87,7 @@ export interface World {
   version: number;
   seed: string;
   epoch: number;
+  day?: number;                // round 5: the current in-game day (days since the epoch); advance() runs each morning
   now: number;                 // last processed real time
   week: number;                // current absolute game week
   season: number;

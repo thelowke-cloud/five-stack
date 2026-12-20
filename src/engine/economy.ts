@@ -13,6 +13,26 @@ export const FACILITY_BUILD = { bootcamp: [0, 3000, 9000, 25000], gaming: [0, 20
 
 const SPONSOR_NAMES = ['Kettle Energy', 'Fulcrum Chairs', 'Lowlight Monitors', 'Brisket Bros', 'Northpaw Mice', 'Tidal Fibre', 'Copperline Bank', 'Ostrich Headsets', 'Halfmoon Noodles', 'Gridlock Insurance', 'Pebble Phones', 'Static Socks'];
 
+/** What your team costs per week: wages, staff, facility upkeep. */
+export function weeklyCosts(w: World): { wages: number; staff: number; fac: number } {
+  const o = w.userOrgId ? w.orgs[w.userOrgId] : null;
+  if (!o) return { wages: 0, staff: 0, fac: 0 };
+  const wages = o.roster.reduce((s, id) => s + (w.players[id]?.contract?.wage ?? 0), 0);
+  const staff = w.staff.reduce((s, x) => s + x.wage, 0) + w.scouts.reduce((s, x) => s + x.wage, 0) * (w.stage === 'owner' ? 1 : 0.2);
+  const fac = FACILITY_COST.bootcamp[w.facilities.bootcamp] + FACILITY_COST.gaming[w.facilities.gaming] + FACILITY_COST.analysis[w.facilities.analysis];
+  return { wages, staff, fac };
+}
+/** Each morning in the team stage: a seventh of the week's wages, staff and upkeep. Idle days are not free. */
+export function econDay(w: World) {
+  const o = w.userOrgId ? w.orgs[w.userOrgId] : null;
+  if (!o) return;
+  const c = weeklyCosts(w);
+  const L = w.ledger, S = w.ledgerSeason;
+  const add = (k: keyof typeof L, v: number) => { L[k] += v; S[k] += v; w.stats.incomeBySource[k] += v; };
+  const wd = Math.round(c.wages / 7), sd = Math.round(c.staff / 7), fd = Math.round(c.fac / 7);
+  o.money -= wd + sd + fd;
+  add('wages', -wd); add('staff', -sd); add('facilities', -fd);
+}
 export function econWeek(w: World, rng: Rng) {
   for (const o of Object.values(w.orgs)) {
     if (o.isUser) continue;
@@ -26,12 +46,7 @@ export function econWeek(w: World, rng: Rng) {
   if (!o) return;
   const L = w.ledger, S = w.ledgerSeason;
   const add = (k: keyof typeof L, v: number) => { L[k] += v; S[k] += v; w.stats.incomeBySource[k] += v; };
-  // wages
-  const wages = o.roster.reduce((s, id) => s + (w.players[id]?.contract?.wage ?? 0), 0);
-  const staff = w.staff.reduce((s, x) => s + x.wage, 0) + w.scouts.reduce((s, x) => s + x.wage, 0) * (w.stage === 'owner' ? 1 : 0.2);
-  const fac = FACILITY_COST.bootcamp[w.facilities.bootcamp] + FACILITY_COST.gaming[w.facilities.gaming] + FACILITY_COST.analysis[w.facilities.analysis];
-  o.money -= wages + staff + fac;
-  add('wages', -wages); add('staff', -staff); add('facilities', -fac);
+  // wages, staff and upkeep are paid daily (econDay, round 5)
   // merch scales with fans; streamers bring more
   const streamers = o.roster.slice(0, 5).reduce((s, id) => s * traitNum(w.players[id]?.traits ?? [], 'fans'), 1);
   const merch = Math.round(o.fans * 0.022 * Math.min(2, streamers));

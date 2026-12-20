@@ -162,7 +162,7 @@ describe('save migration (v6)', () => {
     raw.version = 5; delete raw.pool; for (const x of Object.values(raw.orgs) as { book?: unknown }[]) delete x.book;
     raw.vetoPlan = { matchId: 'gone', veto: [] };
     const m = migrate(raw);
-    expect(m.version).toBe(6);
+    expect(m.version).toBeGreaterThanOrEqual(6);
     expect(m.pool).toEqual(START_POOL);
     expect(m.orgs[o.id].book?.active.kiln.atk.length).toBe(4);
     expect(m.vetoPlan).toBeUndefined();

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { createWorld } from '../src/engine/game';
+import { morningOf, dayOf } from '../src/engine/days';
+import { createWorld, advance } from '../src/engine/game';
 import { playRanked, drill, warmUp, reviewOptions, applyReview } from '../src/engine/solo';
 import { focusOf, spendFocus, takeBreak, planGrowth, newTally, defaultPlan, focusPenalty, tiltChance, FOCUS } from '../src/engine/plan';
 import { isOpen, lockReason, nextUnlocks, addTrack, trackOf, trackItems } from '../src/engine/unlocks';
@@ -8,16 +9,25 @@ import { MIN, HOUR } from '../src/engine/clock';
 const T0 = 1_700_000_000_000;
 
 describe('focus', () => {
-  it('wears down with games, comes back with time away, and breaks give less each time', () => {
+  it('wears down with games, comes back only by sleeping (a short night if pushed far), breaks give less each time', () => {
     const w = createWorld('f1', T0, 'tester');
     expect(focusOf(w, T0)).toBe(100);
     spendFocus(w, T0, 40);
     expect(focusOf(w, T0)).toBe(60);
     const b1 = takeBreak(w, T0), b2 = takeBreak(w, T0), b3 = takeBreak(w, T0);
     expect(b1).toBeGreaterThan(b2); expect(b2).toBeGreaterThan(b3);
-    expect(focusOf(w, T0 + 2 * HOUR)).toBe(100);
-    // a new session resets the break count
+    // time alone gives nothing back; the next morning does
+    expect(focusOf(w, T0 + 2 * HOUR)).toBeLessThan(100);
+    advance(w, morningOf(w, dayOf(w) + 1), { autoKey: true });
+    expect(focusOf(w)).toBe(100);
     expect(w.solo.breaks).toBe(0);
+    // pushing far below the tired line costs part of the next day
+    spendFocus(w, w.now, 90);
+    advance(w, morningOf(w, dayOf(w) + 1), { autoKey: true });
+    expect(focusOf(w)).toBeLessThan(100);
+    expect(w.solo.lastNight).toBe('short');
+    // about eight ranked games fit above the tired line
+    expect(Math.floor((100 - FOCUS.sharpAbove) / FOCUS.ranked)).toBe(8);
   });
   it('low focus costs stats and can start a game tilted; high focus does not', () => {
     expect(Object.values(focusPenalty(90)).every((v) => v === 0)).toBe(true);
@@ -75,8 +85,8 @@ describe('match plan', () => {
     expect(ra.win).toBe(rb.win);
     expect(rb.gains.reduce((s, g) => s + g.gain, 0)).toBeGreaterThan(ra.gains.reduce((s, g) => s + g.gain, 0));
     expect(ra.planLines.length).toBeGreaterThan(0);
-    expect(ra.focusAfter).toBe(100 - FOCUS.ranked);
-    expect(rb.focusAfter).toBe(100 - FOCUS.played);
+    expect(ra.focusAfter).toBe(Math.round(100 - FOCUS.ranked));
+    expect(rb.focusAfter).toBe(Math.round(100 - FOCUS.played));
   });
   it('the plan changes what your player does in the full sim', () => {
     const w = createWorld('beh', T0, 'tester');

@@ -1,5 +1,6 @@
 // The ladder as something to climb: what is needed next, what the next division unlocks, the
 // money a win brings, what a close loss teaches, milestones, and the career timeline.
+import { DAY_MS } from './days';
 import { Rng, clamp } from './rng';
 import type { World } from './world';
 import type { MatchRec, Competition } from './comps';
@@ -197,10 +198,10 @@ export function rivalsIn(w: World, tier: string): string[] {
   return strong.slice(0, 3);
 }
 
-/** Nothing due in the next four hours: the player can enter a quick cup (or ask for a scrim). */
+/** Nothing on today or tomorrow: the player can enter a quick cup (or ask for a scrim). Round 5: in days. */
 export function idleOffer(w: World, now: number): boolean {
   if (!w.userOrgId || w.stage === 'solo') return false;
-  const soon = Object.values(w.matches).some((m) => !m.played && involvesUser(w, m) && m.at <= now + 2 * 3600_000);
+  const soon = Object.values(w.matches).some((m) => !m.played && involvesUser(w, m) && m.at <= now + 2 * DAY_MS);
   return !soon;
 }
 void Rng; void STAT_KEYS; void reviewedRecs; void nextUserMatch;

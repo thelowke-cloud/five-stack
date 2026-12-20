@@ -397,3 +397,13 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .crowd.cheer i:nth-child(3n) { animation-delay: .08s; } .crowd.cheer i:nth-child(3n+1) { animation-delay: .16s; }
 @keyframes cheer { 0% { height: 4px; } 25% { height: 10px; background: var(--gold); } 100% { height: 4px; } }
 @media (prefers-reduced-motion: reduce) { .crowd.cheer i { animation: none; background: var(--gold); } }
+/* the day (round 5): agenda, focus left, Sleep — compact so the menu stays one screen */
+.day-strip { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 6px 10px; margin: 6px 0; }
+.day-strip .ds-top { font-size: 11px; }
+.day-strip .ds-items { margin: 3px 0; }
+.ds-item { font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-item.urgent { color: var(--lime); font-weight: 600; }
+.ds-bar { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; }
+.ds-bar .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-btns { display: flex; gap: 6px; flex: none; }
+.ds-btns .btn.small { min-height: 34px; padding: 0 10px; }

@@ -11,6 +11,7 @@ const P: Record<string, string> = {
   org: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h2M14 7h2M8 11h2M14 11h2M8 15h2M14 15h2"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   play: '<path d="M7 5l12 7-12 7z"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
   skip: '<path d="M5 5l9 7-9 7zM18 5v14"/>',
   up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>',

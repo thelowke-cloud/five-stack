@@ -7,6 +7,7 @@ import { makeOrgName, makePersonName, REGIONS } from './names';
 import { makePatch, AGENT_BY_ID } from './agents';
 import { MAP_IDS, START_POOL } from './maps/maps';
 import { injured, weeklyLoad, growthStopped } from './load';
+import { dayOf, morningOf, dayTick, SOLO_DAILY } from './days';
 import type { Book } from './plays';
 import { gapFeature, playMatch, DEFAULT_ORDERS, pickComp, profOn, ONLINE, type MatchSide, type MatchResult, type LiveHook, type MatchCtx } from './match';
 import { newTable, sortTable, roundRobin, nextElimRound, elimFinished, elimPlacements, type Competition, type MatchRec, type CompKind } from './comps';
@@ -16,11 +17,11 @@ import { traitNum } from './traits';
 import { onWeekDrama } from './drama';
 import { scoutingWeek } from './scouting';
 import { transferWeek, ensureRosters } from './transfers';
-import { econWeek } from './economy';
+import { econWeek, econDay } from './economy';
 import { renderFeed } from './text/feed';
 import QUICKFIT from './quickfit.json';
 import { retirementCheck, dropSkin } from './career';
-import { maybeTryoutOffer } from './solo';
+import { maybeTryoutOffer, belongRr } from './solo';
 import { scoutingTick } from './scouting';
 import { playOf, sideStyle, readOf, recordMatch, weeklyPlaybook, patchDrift, prepLevel, bookOf, gainPlay, mapStrength } from './playbook';
 import { matchupEdge, styleQ, teamFit } from './style';
@@ -113,7 +114,7 @@ export function createWorld(seed: string, now: number, handle: string): World {
   const w: World = {
     version: SAVE_VERSION, seed, epoch: now, now, week: 0, season: 1, patch: makePatch(1, rng.nextU32()),
     players: {}, orgs: {}, comps: {}, matches: {}, details: {}, userPlayerId: '', userOrgId: null, rivalOrgId: '', stage: 'solo',
-    solo: { focus: 100, focusAt: now, trainingUntil: 0, trainingStat: null, rankedGames: 0, wins: 0, placementsLeft: PACING.placementGames, contacts: [], history: [], tryoutOffers: [], playTimeSec: 0 },
+    solo: { focus: 100, cash: SOLO_DAILY.start, trainingUntil: 0, trainingStat: null, rankedGames: 0, wins: 0, placementsLeft: PACING.placementGames, contacts: [], history: [], tryoutOffers: [], playTimeSec: 0 },
     track: newTrack(),
     feed: [], feedSeq: 1, cards: [], cardLog: [], scouts: [], prospects: [], staff: [], sponsors: [], skins: [], facilities: { bootcamp: 0, gaming: 0, analysis: 0 },
     orders: { ...DEFAULT_ORDERS }, studied: {}, moments: [], ledger: emptyLedger(), ledgerSeason: emptyLedger(), trophies: [], ladderMap: MAP_IDS[0],
@@ -428,8 +429,8 @@ export function startQuickCup(w: World, now: number): Competition | null {
   c.prizes = [Math.round((100 + 40 * ti * ti) / 10) * 10, Math.round((40 + 15 * ti * ti) / 10) * 10, 0, 0];
   w.comps[c.id] = c;
   startElim(w, c, rng);
-  // the first round starts in ten minutes
-  const at = now + 10 * 60_000;
+  // the first round is later today
+  const at = now + 10 * 60_000;   // a few engine minutes: still today
   for (const id of c.rounds![0]) w.matches[id].at = at;
   saveRng(w, rng);
   return c;
@@ -1195,14 +1196,18 @@ export function advance(w: World, now: number, opts: AdvanceOpts = {}): { played
   const held: MatchRec[] = [];
   let guard = 0;
   const max = opts.maxSteps ?? 100000;
+  w.day ??= dayOf(w);
   while (guard++ < max) {
     const nextWeekAt = weekStart(w, w.week + 1);
+    const nextDayAt = morningOf(w, w.day + 1);
     const due = Object.values(w.matches).filter((m) => !m.played && m.a && m.b && m.at <= now && m.at < nextWeekAt).sort((a, b) => a.at - b.at);
     let progressed = false;
     held.length = 0;
     for (const m of due) {
       const user = involvesUser(w, m);
-      if (user && m.key && now < m.at + PACING.holdKeyMatchMs && !opts.autoKey) { m.heldSince = m.heldSince ?? m.at; held.push(m); continue; }
+      // round 5: your matches wait until you play them (Autopilot or Play it); nothing is missed
+      if (user && !opts.autoKey) { m.heldSince = m.heldSince ?? m.at; held.push(m); continue; }
+      if (m.at >= nextDayAt && nextDayAt <= now) break;   // the morning comes first
       w.now = Math.max(w.now, m.at);
       playMatchRec(w, m, { full: opts.full });
       played.push(m.id);
@@ -1211,6 +1216,13 @@ export function advance(w: World, now: number, opts: AdvanceOpts = {}): { played
     }
     if (progressed) continue;
     // a held user match only holds its own bracket; the rest of the world keeps moving
+    if (nextDayAt <= now && nextDayAt < nextWeekAt) {
+      w.day++; w.now = Math.max(w.now, nextDayAt);
+      const rng = rngOf(w);
+      dayTick(w, rng, { belong: belongRr, dailyCosts: econDay });
+      saveRng(w, rng);
+      continue;
+    }
     if (nextWeekAt <= now) {
       w.week++;
       w.now = nextWeekAt;
@@ -1219,6 +1231,8 @@ export function advance(w: World, now: number, opts: AdvanceOpts = {}): { played
       weekly(w, rng);
       saveRng(w, rng);
       progressComps(w, rngOf(w));
+      // the week's first morning
+      if (morningOf(w, w.day + 1) <= w.now) { w.day++; const r2 = rngOf(w); dayTick(w, r2, { belong: belongRr, dailyCosts: econDay }); saveRng(w, r2); }
       continue;
     }
     break;

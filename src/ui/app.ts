@@ -1,6 +1,8 @@
 // App shell: a title screen, then a main menu, then pages pushed on a stack. One back path for the
 // on-screen arrow, Android's hardware back and the browser's back. Clock, autosave, transitions.
-import { SystemClock, HOUR } from '../engine/clock';
+import { HOUR } from '../engine/clock';
+/** Day 0 of every career's calendar (the engine's epoch; any fixed number would do). */
+export const GAME_EPOCH = 1_767_600_000_000;
 import { createWorld, advance, userOrg } from '../engine/game';
 import type { World } from '../engine/world';
 import { focusOf } from '../engine/plan';
@@ -20,6 +22,7 @@ import * as HistS from './screens/history';
 import * as PbS from './screens/playbook';
 import * as VetoS from './screens/veto';
 import * as LineupS from './screens/lineup';
+import * as DayS from './screens/day';
 import { animateCountups } from './screens/climb';
 import { installPress, afterRender, captureRows, feedback, applySettings, initNative, isNative } from './feel';
 
@@ -42,7 +45,7 @@ function asPage(title: string, s: { render(app: App): string; mount?: Screen['mo
 
 export class App {
   w: World | null = null;
-  clock = new SystemClock(Number(localStorage.getItem('fs.clockOffset') ?? 0));
+  /** Round 5: no real-time clock. The game's time is the world's own calendar, moved only by sleeping. */
   stack: View[] = [];
   root: HTMLElement;
   views: Record<string, Screen> = {};
@@ -66,12 +69,12 @@ export class App {
     this.views.scout = asPage('Scout', Scout);
     this.views.compete = asPage('Compete', Compete);
     this.views.org = asPage('Org', OrgS);
-    Object.assign(this.views, Squad.VIEWS, Scout.VIEWS, Compete.VIEWS, OrgS.VIEWS, Live.VIEWS, Home.VIEWS, Tactics.VIEWS, Menu.VIEWS, PlanS.VIEWS, HistS.VIEWS, PbS.VIEWS, VetoS.VIEWS, LineupS.VIEWS);
+    Object.assign(this.views, Squad.VIEWS, Scout.VIEWS, Compete.VIEWS, OrgS.VIEWS, Live.VIEWS, Home.VIEWS, Tactics.VIEWS, Menu.VIEWS, PlanS.VIEWS, HistS.VIEWS, PbS.VIEWS, VetoS.VIEWS, LineupS.VIEWS, DayS.VIEWS);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !this.titleMode) this.onOpen(); else this.flushSave(); });
     applySettings();
   }
 
-  now(): number { return this.clock.now(); }
+  now(): number { return this.w?.now ?? GAME_EPOCH; }
 
   async boot() {
     await initNative();
@@ -79,7 +82,7 @@ export class App {
     this.hasSave = !!this.w;
     this.titleMode = true;
     this.render();
-    this.tickTimer = window.setInterval(() => { if (!this.titleMode) this.tick(); }, 20_000);
+    void this.tickTimer;
     // one back path: Android's hardware back, and the browser's back (kept as a guard entry)
     if (isNative()) {
       const { App: CapApp } = await import('@capacitor/app');
@@ -92,8 +95,10 @@ export class App {
   }
 
   async newGame(handle: string) {
-    const now = this.now();
-    this.w = createWorld(`${now}:${handle}`, now, handle);
+    // a fresh seed for every career (randomness, not time); the calendar starts on day 0 of the game epoch
+    const seed = Array.from(crypto.getRandomValues(new Uint32Array(2))).map((x) => x.toString(36)).join('');
+    this.w = createWorld(`${seed}:${handle}`, GAME_EPOCH, handle);
+    const now = this.w.now;
     this.hasSave = true;
     this.awayFrom = now;
     this.lastAway = 0;
@@ -109,62 +114,15 @@ export class App {
     if (!this.w) return;
     this.titleMode = false;
     this.stack = [];
-    await this.onOpen();
-    if (this.lastAway > 2 * HOUR && this.w.feed.some((f) => f.at >= this.awayFrom && f.important)) this.stack = [{ kind: 'away' }];
+    // nothing happened while the app was closed: the world is exactly as it was left
     this.render('push');
   }
 
-  /** Coming back to the app: compute everything that happened since it was closed, in chunks. */
-  async onOpen() {
-    if (!this.w) return;
-    const now = this.now();
-    const lastSeen = Number(localStorage.getItem('fs.lastSeen') ?? this.w.now);
-    this.lastAway = now - lastSeen;
-    this.awayFrom = this.lastAway > 20 * 60_000 ? lastSeen : this.awayFrom || lastSeen;
-    await this.catchUp(now);
-    focusOf(this.w, now);
-    localStorage.setItem('fs.lastSeen', String(now));
-    this.save();
-    this.render();
-  }
+  /** Coming back to the app: nothing to compute, the calendar only moves when you sleep. */
+  async onOpen() { if (!this.w) return; this.save(); this.render(); }
 
-  /** Advance the world to `now` in small steps, yielding to the screen between them. */
-  async catchUp(now: number) {
-    const w = this.w; if (!w) return;
-    const weeks = Math.max(1, Math.round((now - w.now) / (3 * HOUR)));
-    if (weeks <= 2) { try { advance(w, now, { present: true }); } catch (err) { console.warn('advance failed', err); } return; }
-    this.catching = { done: 0, total: weeks };
-    const startWeek = w.week;
-    this.render();
-    for (let guard = 0; guard < 5000; guard++) {
-      let more = false;
-      try { more = advance(w, now, { present: true, maxSteps: 6 }).more; } catch (err) { console.warn('advance failed', err); break; }
-      this.catching = { done: Math.min(weeks, w.week - startWeek), total: weeks };
-      const bar = this.root.querySelector<HTMLElement>('#catchbar');
-      if (bar) bar.style.transform = `scaleX(${this.catching.done / Math.max(1, this.catching.total)})`;
-      if (!more) break;
-      await new Promise((r) => setTimeout(r, 0));
-    }
-    this.catching = null;
-  }
-
-  tick(force = false) {
-    const w = this.w;
-    if (!w || (this.busy && !force) || this.titleMode || this.catching) return;
-    if (this.stack.some((v) => v.kind === 'live')) return; // the world waits while a match is watched
-    const now = this.now();
-    try {
-      if (now - w.now > 2 * 3 * HOUR) { void this.onOpen(); return; }
-      advance(w, now, { present: true });
-      focusOf(w, now);
-    } catch (err) { console.warn('advance failed', err); }
-    localStorage.setItem('fs.lastSeen', String(now));
-    this.save();
-    // never swap the page under a finger that is down, or under the reaction drill
-    const top = this.stack[this.stack.length - 1]?.kind;
-    if (this.root.querySelector('.pressed') || top === 'reaction') return;
-    this.render();
-  }
+  /** Kept for old call sites: the calendar moves only by sleeping (engine/sleep.ts). */
+  tick(_force = false) { /* round 5: no real-time ticking */ }
 
   save(immediate = false) {
     if (!this.w) return;
@@ -172,7 +130,7 @@ export class App {
     if (immediate) { void saveWorld(this.w); return; }
     this.saveTimer = window.setTimeout(() => { if (this.w) void saveWorld(this.w); }, 400);
   }
-  flushSave() { if (this.w && !this.titleMode) { localStorage.setItem('fs.lastSeen', String(this.now())); void saveWorld(this.w); } }
+  flushSave() { if (this.w && !this.titleMode) void saveWorld(this.w); }
 
   async reset() { await clearSave(); this.w = null; this.hasSave = false; this.stack = []; this.titleMode = true; this.render('pop'); }
 
@@ -297,15 +255,15 @@ export class App {
     // let the busy state paint before the work
     await nextPaint();
     const top = this.stack[this.stack.length - 1];
-    const handlers = [Overlays.actions, top ? this.views[top.kind]?.actions : undefined, HistS.actions, Menu.actions, Home.actions, Squad.actions, Scout.actions, OrgS.actions, ...Object.values(this.views).map((v) => v.actions)];
+    const handlers = [Overlays.actions, top ? this.views[top.kind]?.actions : undefined, DayS.actions, HistS.actions, Menu.actions, Home.actions, Squad.actions, Scout.actions, OrgS.actions, ...Object.values(this.views).map((v) => v.actions)];
     try {
       for (const h of handlers) if (h && h[act]) { await h[act](this, arg, el); this.save(); return; }
       console.warn('no handler for', act);
     } finally { if (showBusy) el.classList.remove('busy'); }
   }
 
-  // dev/test hooks: move the clock (simulates time away)
-  shiftClock(ms: number) { const off = Number(localStorage.getItem('fs.clockOffset') ?? 0) + ms; localStorage.setItem('fs.clockOffset', String(off)); this.clock.setOffset(off); }
+  /** Test hook: move the calendar on by engine time, playing your matches on Autopilot (as if you had slept through). */
+  devAdvance(ms: number) { if (!this.w) return; advance(this.w, this.w.now + ms, { present: true, autoKey: true }); this.save(true); this.render(); }
 }
 
 /** After the next paint; a timer backs up the frame so an action can never hang on a frame that does not come. */
@@ -313,5 +271,5 @@ export function nextPaint(): Promise<void> {
   return new Promise((r) => { let done = false; const f = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(() => setTimeout(f, 0)); setTimeout(f, 50); });
 }
 
-export function hoursAway(app: App): number { return app.lastAway / HOUR; }
+export function hoursAway(_app: App): number { return 0; }
 export function org(app: App) { return app.w ? userOrg(app.w) : null; }

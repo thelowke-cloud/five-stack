@@ -84,20 +84,20 @@ export function applyGains(me: Player, gains: Gain[]) { for (const g of gains) m
 // ------------------------------------------------------------------------------- focus
 /** Focus replaces energy: long sessions wear it down, low focus plays worse and can tilt.
  *  It comes back with time away. Nothing waits on it. */
-export const FOCUS = { max: 100, recoverPerMin: 0.7, ranked: 8, played: 10, pug: 5, drill: 4, warmup: 2, sessionGapMin: 45, sharpAbove: 70 };
-export function focusOf(w: World, now: number): number {
+/** Round 5: focus is per day. You wake with it (days.ts: how you slept), spend it on games, drills and reviews, and it
+ *  comes back only by sleeping. About eight ranked games (or eight drill blocks) fit above the tired line. */
+export const FOCUS = { max: 100, ranked: 3.75, played: 4.25, pug: 2.5, drill: 3.75, warmup: 1, review: 1, sharpAbove: 70 };
+export function focusOf(w: World, _now?: number): number {
   const s = w.solo;
-  s.focus ??= FOCUS.max; s.focusAt ??= now;
-  const mins = (now - s.focusAt) / 60_000;
-  if (mins > 0) { s.focus = Math.min(FOCUS.max, s.focus + mins * FOCUS.recoverPerMin); s.focusAt = now; }
-  if (mins > FOCUS.sessionGapMin) { s.breaks = 0; s.drills = 0; s.reactTests = 0; if (s.lastWin) s.endedOnWin = true; }
+  s.focus ??= FOCUS.max;
   return s.focus;
 }
-export function spendFocus(w: World, now: number, n: number) { focusOf(w, now); w.solo.focus = Math.max(0, (w.solo.focus ?? 100) - n); w.solo.focusAt = now; }
+export function spendFocus(w: World, _now: number, n: number) { w.solo.focus = Math.max(0, (w.solo.focus ?? 100) - n); }
 /** A break: some focus back, less each time in one session. */
 export function takeBreak(w: World, now: number): number {
   focusOf(w, now);
-  const n = [14, 9, 6, 4, 2][Math.min(4, w.solo.breaks ?? 0)];
+  // within the day a break gives a little back, less each time
+  const n = [6, 4, 2, 1, 0][Math.min(4, w.solo.breaks ?? 0)];
   w.solo.breaks = (w.solo.breaks ?? 0) + 1;
   w.solo.focus = Math.min(FOCUS.max, (w.solo.focus ?? 0) + n);
   return n;

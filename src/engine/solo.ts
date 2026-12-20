@@ -7,6 +7,7 @@ import { overall, rankName, rankTier, IMMORTAL3_RR, levelForRR, wageAsk, reactOf
 import { gapFeature, playMatch, DEFAULT_ORDERS, type MatchSide, type MatchResult, type MatchCtx } from './match';
 import { MAP_IDS } from './maps/maps';
 import { feed, moment, nid, rngOf, saveRng, pickIgl, weekStart, quickWeights, MAP_NOISE, poolOf } from './game';
+import { DAY_MS, SOLO_DAILY } from './days';
 import { traitNum } from './traits';
 import { addTrack, TRACK_POINTS } from './unlocks';
 import { defaultPlan, focusOf, spendFocus, tiltChance, planGrowth, focusEdge, planRatingEdge, applyGains, planLines, newTally, planEdge, FOCUS, type MatchPlan, type Gain, type PlanTally } from './plan';
@@ -68,6 +69,10 @@ export function lobbyInfo(w: World): LobbyInfo | null {
   return { avgRr, myRr: me.rr, foeRr, rank: rankName(avgRr), aimGap };
 }
 
+/** Where a player's stats belong on the ranked ladder (RR). */
+export function belongRr(p: Player): number { return (overall(p.stats) - 14) / 62 * 2400; }
+/** The pull toward that level, per game: gentle near it, strong far from it. */
+export function rankPull(gap: number): number { return clamp(gap / 30 + Math.sign(gap) * Math.max(0, Math.abs(gap) - 80) / 8, -40, 40); }
 export function playRanked(w: World, now: number, opts: RankedOpts = {}): RankedOutcome | null {
   const prep = prepareRanked(w, now, opts);
   if (!prep) return null;
@@ -149,9 +154,9 @@ export function finishRanked(w: World, now: number, res: MatchResult, s: FinishC
   const gainMult = traitNum(me.traits, 'rankedGain');
   const place = w.solo.placementsLeft > 0 ? 2.6 : 1;
   let delta = win ? (21 + perf) * gainMult : -(19 - perf * 0.8);
-  // the skill gap pulls rating toward where the player belongs
-  const belong = (overall(me.stats) - 14) / 62 * 2400;
-  delta += clamp((belong - me.rr) / 40, -8, 8);
+  // the skill gap pulls rating toward where the player belongs, harder the further off it is (round 5: one tired
+  // streak must not bury a player; 300 RR under their level, they climb back within about ten decent games)
+  delta += rankPull(belongRr(me) - me.rr);
   delta = Math.round(delta * place);
   const before = me.rr;
   me.rr = Math.max(0, me.rr + delta);
@@ -169,6 +174,7 @@ export function finishRanked(w: World, now: number, res: MatchResult, s: FinishC
   applyGains(me, gains);
   const lines = planLines(plan, tally);
   spendFocus(w, now, played ? FOCUS.played : FOCUS.ranked);
+  w.solo.dayGames = (w.solo.dayGames ?? 0) + 1;
   w.solo.lastWin = win; w.solo.endedOnWin = false; w.solo.warmup = 0; w.solo.autoplay = !played;
   if (played) w.solo.reviewFor = id;
   const lobby = w.solo.lobby ?? 'quiet';
@@ -258,20 +264,25 @@ export function drill(w: World, stat: StatKey, now: number): { stat: StatKey; ga
   const rng = rngOf(w);
   const room = clamp((me.potential - me.stats[stat]) / 30, 0.15, 1.2);
   const weekly = s.weekFocus === stat ? 1.3 : 1;
-  const gain = +(rng.range(0.45, 0.85) * room * weekly * traitNum(me.traits, 'growth') / (1 + n * 0.45)).toFixed(2);
+  // a drill block costs the same focus as a ranked game; a day of them grows clearly more than a day of ranked,
+  // and a day given over to training (no ranked game yet today) gets a little more from each block
+  const dedicated = (s.dayGames ?? 0) === 0 ? DRILL_DAY.dedicated : 1;
+  const gain = +(rng.range(DRILL_DAY.lo, DRILL_DAY.hi) * room * weekly * dedicated * traitNum(me.traits, 'growth') / (1 + n * DRILL_DAY.fade)).toFixed(2);
   me.stats[stat] = clamp(me.stats[stat] + gain, 1, 99);
-  const back = n < 3 ? 3 : 0;
-  s.focus = Math.min(FOCUS.max, (s.focus ?? 0) + back);
-  s.drills = n + 1;
-  s.trainingStat = stat; s.trainingUntil = now + 30 * 60_000;   // "still at the range" for drama cards
+  spendFocus(w, now, FOCUS.drill);
+  const back = 0;
+  s.drills = n + 1; s.dayDrills = (s.dayDrills ?? 0) + 1;
+  s.trainingStat = stat; s.trainingUntil = now + DAY_MS;   // "still at the range" for drama cards: the rest of the day
   s.playTimeSec += 60;
   feed(w, 'trainDone', { stat: DRILLS[stat].name, gain: +gain.toFixed(1) }, { at: now });
   saveRng(w, rng);
   addTrack(w, TRACK_POINTS.drill, 60, now);
-  const why = [weekly > 1 ? 'weekly focus' : '', n ? `drill ${n + 1} this session` : '', room < 0.5 ? 'near your ceiling' : ''].filter(Boolean).join(', ');
+  const why = [weekly > 1 ? 'weekly focus' : '', dedicated > 1 ? 'training day' : '', n ? `block ${n + 1} today` : '', room < 0.5 ? 'near your ceiling' : ''].filter(Boolean).join(', ');
   return { stat, gain, focus: back, why };
 }
 /** Compatibility for the balance scripts: a drill is instant now. */
+/** Drill blocks (round 5): sized so a full day of training (eight blocks) is a real alternative to a day of ranked. */
+export const DRILL_DAY = { lo: 0.45, hi: 0.75, fade: 0.15, dedicated: 1.15 };
 export function startTraining(w: World, stat: StatKey, now: number): boolean { drill(w, stat, now); return true; }
 
 export function playPug(w: World, now: number): { contact?: string; win: boolean } | null {
@@ -344,7 +355,7 @@ export function formTeam(w: World, name: string, tag: string, picks: string[], n
   const me = w.players[w.userPlayerId];
   const org: Org = {
     id, name: name.trim() || auto.name, tag: (tag.trim() || auto.tag).toUpperCase().slice(0, 4), color: '#C8F250', isUser: true, owner: me.handle,
-    roster: [me.id, ...chosen.map((p) => p.id)], igl: null, money: 600, fans: 40, rep: 4, tier: 'open', partner: false, circuitPoints: 0, pointsCore: [],
+    roster: [me.id, ...chosen.map((p) => p.id)], igl: null, money: 600 + Math.max(0, Math.round(w.solo.cash ?? SOLO_DAILY.start)), fans: 40, rep: 4, tier: 'open', partner: false, circuitPoints: 0, pointsCore: [],
     style: 'balanced', wageBudget: 0, history: [], trophies: [], mapPrefs: Object.fromEntries(MAP_IDS.map((m) => [m, 0.3])), staff: [], facilities: {},
   };
   taken.add(org.name); w.takenOrgNames = [...taken];

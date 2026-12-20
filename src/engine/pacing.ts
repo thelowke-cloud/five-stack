@@ -3,7 +3,7 @@ import { HOUR, MIN } from './clock';
 
 export const PACING = {
   // calendar
-  weekMs: 3 * HOUR,            // one game week = 3 real hours
+  weekMs: 3 * HOUR,            // one game week in engine time; a day is a seventh of it (days.ts). Nothing is real time.
   weeksPerSeason: 56,          // one season (and one year of age) = 7 real days
   // solo stage
   energyMax: 6,
@@ -14,7 +14,7 @@ export const PACING = {
   placementGames: 3,
   contactsToForm: 4,
   // matches waiting for the player
-  holdKeyMatchMs: 12 * HOUR,
+  holdKeyMatchMs: Infinity,          // your matches wait until you play them (round 5: nothing is missed)
   // ladder
   ladderGroupSize: 6,
   ladderSplitWeeks: 3,         // perception round: 9 h. Matchdays at three a week, then semi and final
@@ -35,8 +35,8 @@ export const PACING = {
   retireAge: 26,
   startAge: 17,
   // scouting
-  scoutTripMs: 5 * HOUR,
-  rescoutMs: 6 * HOUR,
+  scoutTripMs: 4 * (3 * HOUR / 7),   // a scout trip: 4 days (a little shorter for a skilled scout)
+  rescoutMs: 3 * (3 * HOUR / 7),     // a second look: 3 days
   // fatigue (per map played / per week of rest)
   fatiguePerMap: 7,
   fatigueRecoverPerWeek: 11,

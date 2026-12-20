@@ -12,6 +12,7 @@ import { STAT_LABEL } from '../../engine/types';
 import { PACING } from '../../engine/pacing';
 import { winChance, oppOf, cap, statBars, SHORT_TIER } from '../helpers';
 import { prepPanel } from './tactics';
+import { dayStrip } from './day';
 import { trackPanel, idlePanel } from './climb';
 import { feedHtml, relevantFeed } from './home';
 import { promotionTrack, winsToClinch, idleOffer, unlocked } from '../../engine/ladder';
@@ -167,6 +168,7 @@ const menuView: Screen = {
     const head = o ? `<div class="mh-name">${esc(o.name)}</div><div class="mh-sub">${esc(o.partner ? 'Partner org' : tierLabel(o.tier))} · <span data-count="fans" data-v="${o.fans}" data-fmt="int">${o.fans}</span> fans</div>`
       : `<div class="mh-name">${esc(userPlayer(w).handle)}</div><div class="mh-sub">Solo queue · ${esc(rankName(userPlayer(w).rr))}</div>`;
     return `<div class="menu-head"><div>${head}</div><button class="back" data-act="open" data-arg="settings" aria-label="Settings" data-testid="m-settings">${icon('gear')}</button></div>
+      ${dayStrip(app)}
       ${w.stage !== 'solo' ? trackStrip(app) : ''}
       ${unlockStrip(app)}
       <div class="menu" data-testid="menu">${items.map(itemHtml).join('')}</div>`;
@@ -277,6 +279,7 @@ const newsView: Screen = {
     return `${pageHead('News')}<div class="panel feed"><div class="list">${items.map((f) => `<div class="li ${f.id > seen && f.important ? 'unread' : ''}"><span class="when">${ago(app.now() - f.at)}</span><div class="main" style="white-space:normal">${esc(f.text ?? f.key)}</div></div>`).join('') || '<div class="dim">Nothing yet.</div>'}</div></div>`;
   },
 };
+/** Round 5: replaced by the overnight screen (day.ts). */
 const awayView: Screen = {
   render(app) {
     const w = app.w!; const o = userOrg(w);
@@ -314,6 +317,6 @@ export const actions: Screen['actions'] = {
 export const VIEWS: Record<string, Screen> = {
   title: titleView, newCareer: newCareerView, settings: settingsView, menu: menuView,
   ranked: rankedView, train: trainView, pugs: pugsView, tryouts: tryoutsView, next: nextView, staff: staffPage,
-  news: newsView, feed: newsView, away: awayView,
+  news: newsView, feed: newsView,
 };
-void feedHtml; void unlocked; void sortTable;
+void feedHtml; void unlocked; void sortTable; void awayView;

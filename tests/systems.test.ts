@@ -1,5 +1,7 @@
 // Part 3: unit tests for the competition, contract, scouting, money and save systems.
 import { describe, it, expect } from 'vitest';
+import { DAY_MS } from '../src/engine/days';
+import { econDay } from '../src/engine/economy';
 import { Rng } from '../src/engine/rng';
 import { roundRobin, nextElimRound, elimFinished, elimPlacements, newTable, sortTable, type Competition } from '../src/engine/comps';
 import { createWorld, advance, LADDER, applyThreeOfFive, userOrg, tierIndex , TOP_TWO_FROM } from '../src/engine/game';
@@ -126,13 +128,13 @@ describe('ladder promotion and relegation', () => {
       if (k !== null && k > 0) expect(t.need).toContain(`Win ${k}`);
     }
   });
-  it('when nothing is due in two hours there is always something to play', () => {
+  it('when nothing is on today or tomorrow there is always something to play (round 5: in days)', () => {
     const w = withTeam('idle');
-    for (const m of Object.values(w.matches)) if (m.a === w.userOrgId || m.b === w.userOrgId) m.at = T0 + 10 * HOUR;
+    for (const m of Object.values(w.matches)) if (m.a === w.userOrgId || m.b === w.userOrgId) m.at = T0 + 10 * DAY_MS;
     const opp = Object.values(w.orgs).find((o) => !o.isUser && o.tier === 'open')!;
-    w.matches.fake = { id: 'fake', compId: 'none', label: 'Matchday 1', week: 0, at: T0 + 10 * HOUR, a: w.userOrgId, b: opp.id, bo: 1, key: false, played: false };
+    w.matches.fake = { id: 'fake', compId: 'none', label: 'Matchday 1', week: 0, at: T0 + 10 * DAY_MS, a: w.userOrgId, b: opp.id, bo: 1, key: false, played: false };
     expect(idleOffer(w, T0)).toBe(true);
-    expect(idleOffer(w, T0 + 8.5 * HOUR)).toBe(false);
+    expect(idleOffer(w, T0 + 8.5 * DAY_MS)).toBe(false);
   });
 });
 
@@ -216,8 +218,9 @@ describe('income and wages', () => {
     const merch = Math.round(o.fans * 0.022);
     const before = o.money;
     econWeek(w, new Rng('e'));
-    expect(o.money).toBeLessThanOrEqual(before - wages + merch + 1);
-    expect(w.ledger.wages + wages).toBeCloseTo(0);
+    for (let d = 0; d < 7; d++) econDay(w);   // round 5: wages are paid daily, a seventh each morning
+    expect(o.money).toBeLessThanOrEqual(before - wages + merch + 8);
+    expect(Math.abs(w.ledger.wages + wages)).toBeLessThanOrEqual(4);
     expect(w.ledger.merch).toBeGreaterThan(0);
     const opp = Object.values(w.orgs).find((x) => !x.isUser && x.tier === 'open')!;
     w.comps.lg = { id: 'lg', name: 'Open Ladder', kind: 'ladder', tier: 'open', season: 1, teams: [o.id, opp.id], format: 'league', bo: 1, startWeek: 0, weekStep: 1, matchIds: ['m1'], done: false, placements: [], prizes: [], points: [], stage: 0, lan: false };
