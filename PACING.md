@@ -1,59 +1,101 @@
 # Pacing
 
-Every pacing number lives in `src/engine/pacing.ts`. The engine never reads the system time: the app passes
-an injected clock value into `advance(world, now)`, which plays out everything due since the last call.
+Every pacing number lives in `src/engine/pacing.ts` and `src/engine/days.ts`. **Nothing reads real time** (round 5): the
+world's clock is game time and moves only when the player sleeps. Opening the app after a week shows the world exactly
+as it was left (a static test and a Playwright test check this). Minutes of play below are the estimates in
+`PACING.estSec`, measured by the balance bot (`npm run balance -- 6 1960 x out.json`, then
+`npx tsx scripts/pacing-report.ts out.json`).
 
 ## Calendar
 | Setting | Value | Meaning |
 |---|---|---|
-| `weekMs` | 3 h | One game week is three real hours. The Home screen shows "Season S · Week W". |
-| `weeksPerSeason` | 56 | One season, and one year of every player's age, is seven real days. |
-| `ladderSplitWeeks` | 3 | A ladder split lasts about 9 h (perception round; was 12 h). Matchdays run three a week. Open, Intermediate and Advanced play 3 bo1 matchdays (`ladderLowDays`), Elite and up all 5; then bo3 semi-finals and a bo3 final. Both finalists go up, and so does the team that topped the regular season if the playoff went against it. |
-| `ladderGroupSize` | 6 | Teams per ladder division. |
-| `challengersSplitWeeks` | 3 | A Challengers split is a single round robin of bo3 matches, three matchdays a week, in step with the ladder splits (about 9 h). The table runs across splits; bottom two go down, top three earn qualifier spots. |
-| Circuit season | weeks 6–40 | Open Qualifier 1 (w6) → Kickoff (w8, 12 teams, triple elimination, top 3 to Masters) → Qualifier 2 (w15) → Cup 1 (w17) → Masters 1 (w22) → Qualifier 3 (w27) → Cup 2 (w29) → Masters 2 (w34) → Champions (w40). Partner review at w46. Off-season after that. |
-| Third-party events | | Night Owl online cups every 2 weeks (Open–Elite, bo1, tiny prizes); Crossfire mixed cups every 8 weeks (Elite–Challengers); two invitationals in the off-season by reputation. |
-| `holdKeyMatchMs` | 12 h | Playoff and final matches involving the player wait up to 12 h to be watched live. While one waits, the world waits. |
+| A day | a seventh of a game week | The unit of play. The menu shows "Age 17, day 42 · season 1, day 43 of 392", the day's agenda, focus, and Sleep. |
+| `weeksPerSeason` | 56 | A season is 392 days, and one year of every player's age. |
+| Sleep | one night | The only thing that moves the calendar. Refused while a match of yours waits today ("Autopilot, then sleep" is offered). |
+| To next match | up to 30 nights | Stops early on a match today, a drama card, a tryout offer, a scout report, an injury or burnout, a moment, a deadline. |
+| `ladderSplitWeeks` | 3 (21 days) | Matchdays three a week; Open to Advanced play 3 of the 5 round-robin matchdays, Elite and up all 5; then a bo3 semi and final. |
+| `challengersSplitWeeks` | 3 (21 days) | In step with the ladder splits. |
+| Circuit season | weeks 6–40 | Unchanged (see below); a Kickoff is now about two weeks of days. |
+| Your matches | wait for you | A match of yours is ready on its day: Play it or Autopilot. Nothing is played without you, and the world stops at it. |
+| Quick cup | a real gap | Offered when nothing of yours is on for 3 days, at most one a week (it used to come after 2 idle hours). |
 
-## Solo stage
-There is no energy timer: you can always play. **Focus** (`src/engine/plan.ts`, `FOCUS`) wears down over a session
-and comes back with time away; only world events (matches, scout trips) have timers.
+## Durations in days
+| Thing | Duration |
+|---|---|
+| Scout trip | 4 days (a little shorter for a skilled scout) |
+| A second look at a prospect | 3 days |
+| Trial | its sessions (played, not timed) |
+| Contract talks, injuries, burnout breaks | in game weeks as before: 7 days each |
+| A drill's "still at the range" (for drama cards) | the rest of the day |
+| Offers and deadlines | dated on the calendar; they expire while you sleep |
 
+## The day: focus, sleep and costs
 | Setting | Value | Meaning |
 |---|---|---|
-| Focus | 100 at the start of a session | Costs 8 per Autopilot ranked game, 10 per game played live, 5 per pick-up game, 2 per warm-up. |
-| Recovery | 0.7 a minute away | Empty to full in about 2.5 hours; a gap of 45 minutes starts a new session (breaks and drills reset). |
-| Low focus | below 70 | Aim, sense, consistency and clutch drop (up to 10 points at zero); below 55 a game can start tilted. Measured in the full sim: focus 50 costs 2.0 win-rate points and 0.07 rating, focus 30 costs 4.6 points and 0.17 rating. |
-| Breaks | +14, +9, +6, +4, +2 | Each break in one session gives less. |
-| Drills | instant | Each drill in a session is worth 1 / (1 + 0.45 n) of the first; the first three give +3 focus. The weekly focus stat drills 30% better. |
-| Warm-up, reaction drill | start bonus 1 or 2 | No measured win-rate change; +0.015 rating per level. Ending the last session on a win adds 1. |
-| `placementGames` | 3 | Placement games swing RR 2.6x. |
-| Form a team | 4 contacts and Platinum 1 | Unchanged (`FORM_RR`, `contactsToForm`): the pacing check below lands where it did with energy. |
+| Focus | 100 a morning after a good night | Ranked 3.75 (4.25 played live), drill block 3.75, pick-up 2.5, warm-up 1, review 1. About 8 ranked games (or 8 drill blocks) fit above the tired line. The menu says "about N games or N drill blocks left". |
+| Tired line | 70 | Below it the plan's Play buttons show the cost ("Tired: aim −7, consistency −9, 45% chance to start tilted") with Sleep beside them, and the result screen's first why line says so. |
+| Breaks | +6, +4, +2, +1, then nothing | Each in one day gives less. |
+| Sleep quality | full above 40 | Each point under 40 at bedtime costs 0.6 of the next morning's focus (a day ended at 0 wakes at 76). |
+| Practice curve | (60 / (60 + reps))^1.5 | Each ranked game or drill block teaches a little less than the one before, over a career. |
+| Tired reps | down to 30% | Below the tired line a rep teaches less, in step with focus. |
+| Training day | +15% a block | A day of drills with no ranked game yet. A full day of drills grows clearly more than a day of ranked, with no rank and no contacts. |
+| Living costs | $25 a day | Solo stage, from $3,000 of savings. The team stage pays wages, staff and facilities daily. |
+| Rivals | overnight | Bots near you on the ranked ladder drift toward their level; league tables move with the matchdays. |
+| Momentum | cools overnight | The player's form × 0.92 and the team's × 0.96 a morning. |
+| Rank pull | gap/30, plus (gap − 80)/8 past 80 RR, at most 40 a game | Toward the rank-dependent level (`level.ts`). 300 RR under, about ten decent games bring you back within 80. |
 
-### Pacing check (bots, 30 careers per policy and mode, 30 days, `BOT_SOLO=1 npm run balance -- 30 30`)
-Policies (`scripts/bot-solo.ts`): **random** picks every option at random and stops after each game on a 15% coin;
-**sensible** plays a job that suits its role at normal risk, drills its weakest stats, takes one break and stops while
-still sharp (focus 70); **expert** also uses the measured best options (safe risk), a warm-up, its best contact as a
-duo, a weekly focus, and ends a session on a win.
+### How a player ends the day (`scripts/rest-policies.ts`, slow test `tests/slow/rest-policies.test.ts`)
+Solo queue only, 30 days, 12 careers each (90-day figures in brackets):
 
-| Policy | Mode | Games to Platinum 1 | Play minutes to Platinum 1 | Days | Own overall per ranked game |
-|---|---|---|---|---|---|
-| random | Autopilot | 57 | 112 | 2.3 | 0.30 |
-| random | Play it | 46 | 335 | 1.7 | 0.41 |
-| sensible | Autopilot | 54 | 108 | 1.8 | 0.30 |
-| sensible | Play it | 42 | 361 | 0.8 | 0.44 |
-| expert | Autopilot | 34 | 78 | 1.8 | 0.40 |
-| expert | Play it | 29 | 258 | 1.3 | 0.53 |
+| Policy | Games a day | Wakes with | Final RR | Days > 150 RR under level |
+|---|---|---|---|---|
+| cautious (stops at 82) | 4.9 | 100 | 1401 (1587) | 0% |
+| balanced (stops at the line) | 7.9 | 100 | 1451 (1602) | 0% |
+| grinder (stops at 30) | 15.5 | 96 | 1437 (1508) | 0% |
+| keeps queueing (20 a day) | 20.0 | 77 | 1228 (1285) | 3%, longest run 1 day |
 
-- Autopilot careers progress: every Autopilot career formed a team and reached Elite or better in 30 days.
-- Play it grows your own player 1.35 to 1.47 times as fast per game (target about 1.5), and needs 20% fewer games.
-  It takes more minutes, because you watch.
-- Expert climbs much faster than sensible (34 games against 54). **Sensible is only slightly faster than random
-  (54 against 57): that target is not met.** The plan options are honest sim behaviour, and measured over 1000
-  paired games only safe risk moves an average player's win rate (+3.7 points); job, priority, money and site
-  are within noise. Random players also stop on their own often enough that they seldom play tired. The fix
-  is in the open list: make the right risk depend on the lobby (aim above the lobby should reward aggression).
-- Before plans (energy, round 2): about 85 minutes of play and 48 ranked games to form a team.
+None of the first three dominates. Keeps-queueing ends clearly below rested and is never more than 150 RR under its
+level for long.
+
+## Minutes of play
+| Day | Measured (median) | Target |
+|---|---|---|
+| An active solo day | 6.7 min (8 Autopilot games at about 45 s, two drill blocks, a pick-up game now and then) | 3–8 min |
+| A team match day on Autopilot | 0.9 min | under 1 min |
+| A team match day played (Play it) | about 7.3 min a match (estimate: 7 min a match plus the check-in) | 5–10 min |
+| A quiet team day | 0.3 min (agenda, Sleep) | seconds |
+| The solo stage | 83 min, 11 days, 90 ranked games | 1–2 hours |
+
+The captain may still queue ranked on days without a match. That is optional, and it is counted apart from team
+play below (about 3 minutes on the days it is used).
+
+## Day counts (24 careers, 5 seasons; and 12 careers, 9 seasons)
+| Tier | Reached | Day (p25 / median / p75) | Age (median) |
+|---|---|---|---|
+| Open (team formed) | 24/24 | 7 / 11 / 12 | 17.0 |
+| Intermediate | 24/24 | 33 / 33 / 33 | 17.1 |
+| Advanced | 24/24 | 54 / 75 / 117 | 17.2 |
+| Elite | 24/24 | 96 / 180 / 222 | 17.4 |
+| Contender | 21/24 | 250 / 607 / 754 | 18.5 |
+| Invite | 18/24 | 418 / 943 / 1006 | 19.4 |
+| Challengers | 11/24 | 961 / 1045 / 1381 | 19.7 |
+| Circuit (9 seasons) | 6/12 | 2863 / 3255 / 3339 | 25.3 |
+| Partner (9 seasons) | 3/12 | 3458 | 25.8 |
+
+- **Open to Challengers for a good player** (the fastest quarter of careers): 613 days and **9.7 hours of team play**
+  (plus about 20 hours of optional ranked as captain). All careers that got there: median 1,041 days, 18 hours.
+- **Age matters.** The decline starts at 25. Over nine seasons, half the careers reach the Circuit, at a median age
+  of 25.3. Only careers that climbed well get there before the decline (the best at 23.1); most meet it on the way
+  up.
+
+## Rhythm
+A day is one look at the agenda, then one of:
+- an active solo day (a few minutes of ranked and drills);
+- a match day (Play it or Autopilot);
+- a quiet day (read the news, Sleep).
+
+"To next match" skips quiet stretches. The longest gap between your own matches in the team stage is about a week
+(median 7 days).
 
 ## The unlock track
 Everything feeds one number (`src/engine/unlocks.ts`): ranked game 2 (4 if played live), a win +1, rank-up 4, placements
@@ -105,11 +147,6 @@ Gaps between unlocks, in minutes of active play (180 bot careers, all policies a
 8.5 minutes** (target under 20), p90 28. **After 10 hours: median 25, p90 47, worst gap 80 minutes** (target never
 over 90); no career had a gap over 90 after the first 10 hours. One long early gap remains possible for a Play it
 player who finishes the solo items before forming a team (201 minutes at worst, once).
-
-## Rhythm
-Three to five check-ins a day, 2 to 5 minutes each. A check-in typically has: a feed of what happened, one or two
-drama cards, a match that was played on standing orders, and a next match counting down (the ladder plays two
-matchdays every 3 hours). Key matches wait for the player.
 
 ## Economy
 | Setting | Value | Meaning |
