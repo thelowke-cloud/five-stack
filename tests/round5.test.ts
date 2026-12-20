@@ -130,3 +130,40 @@ describe('practice curve and the tired head', () => {
     expect(tiredLearn(0)).toBeCloseTo(0.3);
   });
 });
+
+describe('headline grammar (round 5)', () => {
+  it('a team name agrees with its verb, and a sentence starts with a capital', async () => {
+    const { agree, sentenceCase, isPluralName } = await import('../src/engine/text/grammar');
+    expect(sentenceCase(agree('the enemy team win 13-2. The VOD will be unpleasant.', 'the enemy team'))).toBe('The enemy team wins 13-2. The VOD will be unpleasant.');
+    expect(agree('Kestrel take it 13-9.', 'Kestrel')).toBe('Kestrel takes it 13-9.');
+    expect(agree('Northside Falcons take it 13-9.', 'Northside Falcons')).toBe('Northside Falcons take it 13-9.');
+    expect(agree('the enemy team were not consulted.', 'the enemy team')).toBe('the enemy team was not consulted.');
+    expect(isPluralName('Glass')).toBe(false);
+    expect(isPluralName('Night Owls')).toBe(true);
+  });
+  it('no generated headline puts a singular team before a plural verb', async () => {
+    const { headline } = await import('../src/engine/text/headline');
+    const w = createWorld('hl', T0, 'tester');
+    const plural = /\b(team|Kestrel) (win|take|file|beat|lose|were|have)\b/;
+    // every branch: comeback, collapse, blowout, overtime, close, for a win and a loss
+    const rounds = (seq: number[]) => { let a = 0, b = 0; return seq.map((x) => { if (x) a++; else b++; return { score: [a, b] } as any; }); };
+    const map = (seq: number[]) => { const r = rounds(seq); const s = r[r.length - 1].score; return { score: s, winner: s[0] > s[1] ? 0 : 1, rounds: r } as any; };
+    const cases = [
+      [...Array(13).fill(0)].map((_, i) => (i < 2 ? 1 : 0)),            // 2-11 ... a blowout loss
+      [1, 1, 1, 1, 1, ...Array(13).fill(0)],                                // collapse
+      [...Array(9).fill(1), ...Array(4).fill(0), 1, 1, 1, 1],              // a win
+      [0, 0, 0, 0, 0, ...Array(13).fill(1)],                                // comeback
+      [...Array(12).fill(1), ...Array(13).fill(0), 0],                      // overtime loss
+      [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0], // close loss
+    ];
+    for (const seq of cases) for (const opp of ['the enemy team', 'Kestrel']) {
+      const m = map(seq);
+      const d = { maps: [m], mapScore: [m.winner === 0 ? 1 : 0, m.winner === 1 ? 1 : 0], winner: m.winner } as any;
+      for (const rating of [0.6, 1, 1.5]) {
+        const h = headline(w, d, [{ id: 'x', rating } as any], m.winner === 0, opp);
+        expect(h, h).not.toMatch(plural);
+        expect(h[0], h).toBe(h[0].toUpperCase());
+      }
+    }
+  });
+});
