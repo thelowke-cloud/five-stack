@@ -1017,6 +1017,19 @@ function onlineOf(w: World, m: MatchRec, lan: boolean, sides: MatchSide[]): { on
   return { online: { pause: ONLINE.pause, lag } };
 }
 
+/** Dev and test hook (screenshots, Playwright): a stage invitational starting now with your team and seven strong teams,
+ *  double elimination, bo3. Not reachable from the game's own screens. */
+export function devStageEvent(w: World): string | null {
+  if (!w.userOrgId) return null;
+  const others = Object.values(w.orgs).filter((o) => !o.isUser && o.roster.length >= 5 && (o.tier === 'circuit' || o.tier === 'challengers')).sort((a, b) => b.rep - a.rep).slice(0, 7).map((o) => o.id);
+  const c = compBase(w, 'invitational', 'Harbour Invitational', 'third', [w.userOrgId, ...others], 3);
+  c.lives = 2; c.stopAt = 1; c.finalBo = 3; c.lan = true; c.weekStep = 0.5; c.stage = STAGE_OF.invitational;
+  c.prizes = [20000, 10000, 5000, 3000];
+  w.comps[c.id] = c;
+  startElim(w, c, rngOf(w));
+  return c.id;
+}
+
 /** A team short of five plays with a stand-in from the free-agent pool. */
 export function ensureFive(w: World, o: Org) {
   o.roster = o.roster.filter((id) => w.players[id] && !w.players[id].retired);

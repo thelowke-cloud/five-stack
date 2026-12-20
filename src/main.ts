@@ -13,6 +13,8 @@ const app = new App(document.getElementById('app')!);
   live: async () => (await import('./ui/screens/live')).liveState(),
   // test hook: add unlock-track points quietly (no reveals)
   track: async (n: number) => { const u = await import('./engine/unlocks'); const w = app.w!; w.flags.quietUnlocks = 1; u.addTrack(w, n); delete w.flags.quietUnlocks; app.render(); },
+  // dev hook for screenshots: a stage invitational with your team in it (double elimination)
+  devStage: async () => { const { devStageEvent } = await import('./engine/game'); const id = devStageEvent(app.w!); app.render(); return id; },
   // dev hook for screenshots: skip the solo stage with the best contacts available
   devTeam: async () => {
     const w = app.w!; const { formTeam } = await import('./engine/solo');

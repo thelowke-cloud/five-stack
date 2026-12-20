@@ -22,7 +22,7 @@ function tableHtml(w: World, c: Competition, prevKey: string): string {
 
 /** Your path through a bracket in one line: each of your matches, its lane, and how it went. */
 function pathLine(w: World, c: Competition): string {
-  const lanes = ['Upper', 'Middle', 'Lower'];
+  const lanes = (c.lives ?? 1) === 2 ? ['Upper', 'Lower'] : ['Upper', 'Middle', 'Lower'];
   const ms = (c.rounds ?? []).flat().map((id) => w.matches[id]).filter((m) => m && (w.orgs[m.a ?? '']?.isUser || w.orgs[m.b ?? '']?.isUser));
   if (!ms.length) return '';
   const step = (m: typeof ms[number]) => `${(c.lives ?? 1) > 1 && m.pool !== undefined ? lanes[m.pool] ?? '' : ''} ${m.label === 'Grand final' ? 'Final' : `R${(m.round ?? 0) + 1}`} ${m.played ? (w.orgs[m.winner ?? '']?.isUser ? 'W' : 'L') : 'next'}`.trim();
@@ -30,7 +30,7 @@ function pathLine(w: World, c: Competition): string {
 }
 function bracketHtml(w: World, c: Competition): string {
   if (!c.rounds?.length) return '<div class="dim">Draw pending.</div>';
-  const lanes = ['Upper', 'Middle', 'Lower'];
+  const lanes = (c.lives ?? 1) === 2 ? ['Upper', 'Lower'] : ['Upper', 'Middle', 'Lower'];
   return `${pathLine(w, c)}<div class="bracket">${c.rounds.map((ids, r) => {
     // old brackets can point at matches the save budget has pruned (only results the user played are kept)
     const ms = ids.map((id) => w.matches[id]).filter(Boolean);
