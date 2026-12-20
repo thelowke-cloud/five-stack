@@ -1,5 +1,49 @@
 # Five Stack — report
 
+## Round 5b: one choice before a game
+
+The ranked page asked for thirteen things. Now it asks for one: a play style. Then Autopilot or Play it.
+- **The page:** the lobby in one line ("Gold 2 lobby · they aim a little better than you · Kiln"), the style cards,
+  a closed Details row once it has opened, and the two buttons.
+  - It fits 360×640 without scrolling.
+  - A returning player starts with one tap: the last style is selected.
+- **Four styles:** Carry, Team player, Safe, Lurk.
+  - New players have the first two; Safe and Lurk come on the track.
+  - Each card says what the style means and what it trains. The trains line is measured, and a slow test checks it.
+  - The best card for this lobby and map is marked Suggested; it is also preselected the first time.
+- **Automatic:** the map (random, shown with the lobby), the agent (shown on the card), the warm-up (before the
+  first game of the day), and the sites.
+- **Moved:** the reaction test to Train, and lobby manner to My player.
+- **Details** opens after you have played all four styles. It holds the old options; changing one makes a Custom
+  card you can name and keep.
+- **In team matches** the same cards set your own play style, with the job your role allows. Find it on the Next
+  match page.
+- **After the game** the plan line names the style ("Carry: 6 first kills, 7 first deaths"). The why line says so
+  when the style decided the game.
+- **The main menu** has no cut-off text at 360 px. A Playwright check fails if any comes back.
+- **Saves:** an existing save keeps its plan as a Custom card.
+
+**What the sim says** (BALANCE.md):
+- The styles move a game by 1–4 points; one player is a fifth of a team.
+- No style is best everywhere: Carry when the enemy aims slightly worse, Safe on compact maps, Lurk narrowly
+  elsewhere. Safe is clearly worse on long-rotation maps.
+- Two settings differ from the brief because the sim punished them: Safe follows the team's buys, and Lurk runs.
+- The lurker job now does what it promises: it walks into the back of the rotation (a sim fix).
+- A sensible bot that follows the suggestion reaches Platinum in 111 games (random: 133). Playing it, 48 (random:
+  102).
+
+| New player: two cards | Later: four cards and Details |
+|---|---|
+| ![new](screenshots/phone-390/r5b-plan-new.png) | ![later](screenshots/phone-390/r5b-plan-later.png) |
+
+**Verification.**
+- `npm test`: 178 tests, including the new styles tests.
+- `npm run test:slow`: 38 tests in 8 files pass, including the new check that every card's "Trains" line matches
+  the sim.
+- Playwright at both sizes: every spec passes. That includes the new page (two cards, a one-tap start, four cards
+  and Details, a saved Custom card, 360×640 without scrolling), the team-match cards, and the menu truncation check.
+- CI: both workflows run on the push (see below).
+
 ## Round 5: in-game days, updates that keep the save, systems that decide matches
 
 **Before you install:** this build is signed with a new, fixed key. **The first install needs one uninstall** of the

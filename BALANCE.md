@@ -6,6 +6,61 @@ Two kinds of evidence:
 
 Scripts: `scripts/ablate.ts`, `scripts/fit-quick.ts`, `scripts/roster-types.ts`, `scripts/trait-impact.ts`, `scripts/balance.ts` (`npm run balance -- 2000 35`), `scripts/balance-report.ts`.
 
+## Round 5b: play styles
+
+`scripts/style-check.ts`: a player at level 50 (1,400 RR) plays full-sim ranked bo1s.
+- The lobbies are drawn 300 RR weaker, 150 weaker, even, and 150 stronger. The even lobbies are also split by long
+  rotations (Longreach) against compact maps.
+- Stats, RR and focus are reset each game.
+- **Paired:** every style plays the same lobbies, maps and seeds.
+- 600 games a cell. Win rate, with the enemy's mean aim against yours:
+
+| Lobby | Carry | Team player | Safe | Lurk |
+|---|---|---|---|---|
+| Weaker (enemy aim −7.3) | 72.8 | 75.5 | 75.3 | **76.7** |
+| Slightly weaker (−3.4) | **64.8** | 61.8 | 62.2 | 64.2 |
+| Even (+0.9) | 42.3 | 40.8 | 43.8 | **45.2** |
+| Stronger (+4.8) | 26.7 | 27.2 | 26.0 | **27.5** |
+| Even, long rotations | 45.8 | 47.3 | 40.0 | **49.0** |
+| Even, compact maps | 42.7 | 44.0 | **46.0** | 42.2 |
+
+Opening duels per game (first kills / first deaths), even lobbies: Carry 2.1 / 2.9, Team player 1.5 / 2.2, Safe
+1.0 / 1.1, Lurk 2.4 / 3.7. Mean rating: Safe 1.01, the others 0.82–0.90.
+
+- **No style is best in every lobby.** Carry leads when the enemy aims slightly worse, Safe on compact maps, and
+  Lurk, by a point or two, elsewhere.
+- **The differences are small.** One player's style moves a fifth of a team: 1–4 points in most lobbies. The large
+  effect is Safe on long-rotation maps (6–9 points down).
+- **How the presets were tuned:**
+  - Safe saving more often cost 5–8 points everywhere, so it follows the team's buys.
+  - Lurk moving quietly cost about 10 points, so it runs.
+  - Sites made no measurable difference.
+  - The planned lurker now walks into the rotation's back (the `LURK` fix, DECISIONS.md). Before it, Lurk was last
+    in every lobby.
+- **The fast model** uses these numbers for plans that are a style (`STYLE_EDGE`), as logit against the mean of the
+  four.
+
+**What each style trains** (`scripts/style-trains.ts`, 200 full-sim games, gain per game; the cards say the top two):
+
+| Style | Top two | Next |
+|---|---|---|
+| Carry | aim 0.32, clutch 0.10 | comms 0.09, utility 0.09 |
+| Team player | aim 0.18, comms 0.17 | clutch 0.12 |
+| Safe | clutch 0.30, consistency 0.22 | utility 0.18, aim 0.18 |
+| Lurk | game sense 0.33, aim 0.22 | clutch 0.15 |
+
+**Solo bots choosing styles** (`BOT_SOLO=1 npm run balance -- 30 40`, games to Platinum 1):
+
+| Policy | Autopilot | Play it |
+|---|---|---|
+| Random | 133 | 102 |
+| Sensible | **111** (13 days, against 21) | **48** |
+| Expert | 68 | 41 |
+
+- With the first, hand-written suggestion rule, sensible needed 158 games: it picked Team player in even lobbies,
+  where Team player measured worst.
+- With random styles, sensible needed 134, the same as random. The style choice is now what makes sensible faster.
+
 ## Round 5: in-game days, the skill curve by rank, systems that decide matches
 
 Scripts:

@@ -845,3 +845,107 @@ Contract talks, injuries and burnout breaks were already counted in game weeks; 
   - Sentences start with a capital.
   - When the opponent is the subject, their score comes first ("The enemy team wins 13-2").
   - Tested over every headline branch.
+
+## Round 5b: one choice before a game
+
+**The page.** Before a ranked game there is one choice, a play style. The page, top to bottom:
+- the lobby in one line: its rank, how the enemy aims against you, and the map. When a contact can queue with you
+  and Duo queue is open, a toggle sits on that line.
+- the play-style cards;
+- one Details row, closed, once it has opened;
+- Autopilot and Play it, fixed at the bottom, with the tired warning and Sleep as before.
+
+The page fits 360×640 without scrolling, for a new player (2 cards) and a later one (4 cards plus Details). The
+Playwright spec measures both. A returning player starts a game with one tap: the last style is preselected.
+
+**Play styles** (`src/engine/styles.ts`). A style only fills the match plan's fields; the plan in the engine is
+unchanged.
+
+| Style | Job | Risk | Priority | Money | Movement |
+|---|---|---|---|---|---|
+| Carry | entry | aggressive | kills | follow | run |
+| Team player | trade | normal | round | follow | team pace |
+| Safe | anchor | safe | round | follow | mixed |
+| Lurk | lurker | normal | kills | follow | run |
+
+Tuned in the full sim (`scripts/style-check.ts`, paired games, BALANCE.md). Two settings differ from the brief, on
+purpose:
+- **Safe follows the team's buys instead of saving more often.** Saving cost it 5–8 points of win rate in every
+  lobby; following the buys makes it the best style on compact maps.
+- **Lurk runs instead of moving quietly.** Quiet movement cost it about 10 points everywhere: it is never best in
+  this sim (an open item since the perception round).
+
+**A sim fix, not a setting.** Until now a lurker walked into the back of the defence's rotation only when the whole
+team played the Reads style. A player who chose the lurker job never did the one thing the job is for. A planned
+lurker now does it when the rotation is called, more reliably with more game sense (`LURK` in `round.ts`). It
+touches only a player's own plan, so the style loop and map sides are unaffected.
+
+**What a card shows.**
+- Its name and one line of what it means.
+- One line of what it trains: the two stats its games grow most, measured (`scripts/style-trains.ts`). Three cards
+  were corrected by the measurement. A slow test keeps every card honest.
+- On the selected card, the agent picked for you.
+
+**The suggestion** is the measured best open card for what the player can see: the enemy's aim against yours, and
+the map (`STYLE_EDGE` in `plan.ts`).
+- A hand-written rule was tried first (Carry against worse aimers, Team player otherwise, and so on). With a new
+  player's two cards it picked Team player in even lobbies, where Team player measured worst. The sensible bot then
+  climbed slower than the random one, so the table replaced the rule.
+- The first time, the suggestion is preselected. After that the last used style is preselected and the suggestion
+  is only marked.
+- New players have Carry and Team player. Safe (6 track points) and Lurk (20) come on the track with a one-line
+  reveal.
+
+**Automatic now:**
+- **Map:** random from the pool, drawn with the lobby so the lobby line can show it; the map choice is gone from
+  ranked.
+- **Agent:** the best fit for your job and your mates' roles; changing it lives in Details.
+- **Warm-up:** done before the first game of the day once the warm-up unlock is open, at its normal focus cost.
+- **Sites:** from the style and the map. Measured, they change nothing, so for Carry and Team player they stay "team
+  call".
+- **The reaction test** lives in Train only.
+- **Lobby manner** is a setting on My player.
+
+**Details.**
+- It opens on the track once you have played a game with each of the four styles. Until then the row is not shown.
+- It holds job, risk, priority, money, movement, sites and agent. Changing any of them makes the selection
+  "Custom", which can be saved as a fifth card with a name.
+- An unsaved Custom plan that is played is kept as the card "Custom", so the last plan is never lost.
+- The old option unlocks on the track (risk, priority, movement, every job, money, where, presets, map choice,
+  agent choice) are gone; Details replaces them.
+
+**Team matches.**
+- "Your plan in team play" opens a page with the same cards. The job is limited to what your role in the team's
+  play gives you, and the card says when it falls back ("As Trade partner: your role gives no Entry").
+- It is reached from the Next match page. Team tactics, the lineup and the veto are unchanged.
+
+**After the game.**
+- The plan line names the style ("Carry: 6 first kills, 7 first deaths") and is shown without opening "More".
+- When the style clearly won or cost the game, the why line says so: a carry's opening duels three or more either
+  way, a lurk's picks or late arrivals, a safe anchor's holds or a game with too few kills, a team player's trades.
+
+**The fast model.** A plan that is a play style uses its measured edge (by the enemy's aim and the map); custom
+plans keep the old risk edge. The edges are small: no more than about 0.1 logit by aim, with the long-map effect
+(Safe −0.25) the one large one.
+
+**Bots.** The solo policies choose styles:
+- random: any open style;
+- sensible: the suggestion;
+- expert: the measured best.
+
+| Policy | Autopilot | Play it |
+|---|---|---|
+| Random | 133 games to Platinum, 21 days | 102 games |
+| Sensible | 111 games, 13 days | 48 games |
+| Expert | 68 games | 41 games |
+
+**Saves (version 8).** A save's existing plan becomes its Custom card ("My plan"), selected. The lobby drawn ahead is
+redrawn with its map.
+
+**Main menu text.** At 360 px every status line fits:
+- statuses are shorter ("Gold 3 · focus 100", "56 plays · 36% known", "Quick cup open");
+- locked tiles say "In about 4 games", "With a team" or "At Platinum 1";
+- status lines may wrap to a second line instead of being cut.
+
+A Playwright check fails when any menu text is clipped, in the solo stage, later in the solo stage, and in the team
+stage. The menu still fits one screen.

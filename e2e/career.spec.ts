@@ -110,7 +110,7 @@ test('new save: title, solo stage, form a team, first team match, a week of real
   // the org opens a little later on the track: shown locked with its condition, then open after a few matches
   await toMenu(page);
   if (await page.locator('[data-testid="m-org"][aria-disabled="true"]').count()) {
-    await expect(page.locator('[data-testid="m-org"] .mi-status')).toContainText('track point');
+    await expect(page.locator('[data-testid="m-org"] .mi-status')).toContainText('In about');   // round 5b: short enough for the tile
     for (let k = 0; k < 6 && await page.locator('[data-testid="m-org"][aria-disabled="true"]').count(); k++) { await away(page, 3); await toMenu(page); }
   }
   // every page from the menu
