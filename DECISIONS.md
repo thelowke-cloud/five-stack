@@ -522,3 +522,77 @@ Decisions made without being able to ask. Newest at the bottom of each section.
 - **A play's detail** runs one round of it in the round sim (`playdemo.ts`) against the standard defence, or an
   execute on its site for a defence play. The viewer draws that round with its own renderer. Up to eight seeds are
   tried for a round the play wins.
+
+### Part 2: map pool and veto
+- **Map strength is derived** (`mapStrength`). Depth is how many plays the team runs on the map (both sides, up to
+  four count fully) times how well it knows them. Experience is how many of its recent recorded maps were played
+  there (6 is full). Total = 0.65 depth + 0.35 experience. `Org.mapPrefs` is no longer read; old saves keep the
+  field.
+- **What map strength does in the sim:**
+  - Depth acts through the plays themselves (familiarity, Part 1).
+  - Experience seeds the team's spot memory with the map's three usual holds per site. Movers then check those
+    corners first; the memory fades over rounds as the real opponent's spots take over.
+  - The old flat bonus from map practice (utility up to ±8, game sense up to ±5) is removed as a hidden modifier.
+- **Two new maps**, built from the same room-and-box format: Ferrygate (long rotations, a plaza mid, a long B lane
+  by the water) and Cinderyard (an open yard mid between two long mains). Both pass the map validator, the
+  viewer invariants and spawn exposure. At level 60, 1,500 rounds each: Ferrygate 51.3% attack, Cinderyard 47.2%.
+  - Ferrygate's first two layouts failed: one made the spawns see each other; in another the mains were too wide
+    to count as doors, so the tactics layer saw one lane per site and attack won 32%.
+  - After the fix, attack won 60–63% with an 81% post-plant win; removing two post-plant boxes balanced it.
+- **The pool rotates**: five of the seven maps are in play.
+  - In week 48 the change is announced in the news: one map leaves (not one that entered within 40 weeks), one
+    arrives (a never-used map first, else the one out longest).
+  - The change applies at the start of the next season.
+  - A new map starts thin for everyone: your plays there start at 15% familiarity. A bot's start at 30% and
+    reach full over 24 weeks (top tiers) or 40 weeks (others).
+- **Interactive veto**: one tap per ban or pick, and the opponent answers at once with the same rule bots use
+  (`vetoChoice`, now shared with `veto`). Each map row shows your depth and recent games there, and theirs as
+  far as you know (recent games played; plays seen on tape if you reviewed them). "Use my standing orders"
+  clears it.
+
+### Part 3: online against stage
+- **Online texture.**
+  - A technical pause before a round: 1.2% of rounds online. It halves both teams' tilt and confidence.
+  - A bad connection: 7% of matches in Open, 5% in Intermediate, 3% in Advanced, per team. One player plays the
+    match 14 ms slower.
+  - Stage matches have neither.
+- **Composure on stage** comes from stage experience (`stageMaps`; 20 maps on stage is full) instead of total
+  matches, so a first time on stage is a real test. Your team's first stage match is a moment of its own, naming
+  the players for whom it is their first stage.
+- **Presentation**, cheap to draw: a gold stage frame, the event and round in a bar, and a 28-bar crowd strip that
+  jumps on big rounds (a won clutch, an eco win, four or more kills by the winning team, a map point). Reduced
+  motion shows it without the animation. The Next match panel says "on stage" or "online".
+
+### Part 4: brackets and the last chance
+- **Last Chance Qualifier** in week 37, online, double elimination, bo3, 8 teams: those ranked 7th to 14th on
+  circuit points. Two qualify for Champions, which now takes the top six by points directly plus those two.
+  Prize pool 30,000; no points.
+- **Lower-bracket runs cost** through the existing schedule: elimination rounds come every half week, so a team
+  that drops down plays more maps in the same days and carries more fatigue into the final.
+- **Bracket screen**: your path in one line (lane, round, result), your matches outlined, and your next opponent's
+  tag opens their page.
+
+### Part 5: rest, load and the sixth player
+- **Lineup screen** before each of your matches:
+  - each starter's fatigue and what playing tired costs, in the sim's own numbers (aim, consistency, ms);
+  - Rest, per starter;
+  - per pool map, an optional map specialist from the bench, in for a starter.
+  
+  Without a lineup, the standing order rotates tired starters, as for Autopilot matches. Swapping between maps of
+  a series costs nothing.
+- **Burnout** (`load.ts`):
+  - It builds when weekly fatigue is above 48 (0.4 a point) and falls 7 a week otherwise. A psychologist of
+    skill 100 slows it by 40%.
+  - At 60, form slips and growth stops; at 72, the player asks for a break.
+  - At 92, they are out for 3–5 weeks.
+- **Wrist strain** comes only from fatigue above 62 (0.55 a point) and falls 9 a week otherwise. At 40 there are
+  warning signs in the news; at 78, an injury of 3–6 weeks. Injured players miss matches; the bench or a
+  stand-in covers.
+- **Stand-ins and new signings** (joined under two weeks ago) know none of the plays. Each one in the five takes
+  12% off every play's familiarity for the match.
+- **Morale**: a specialist who wins the map they came in for gains 14 morale (3 if the map is lost). The existing
+  weekly bench penalty stays.
+
+### Part 6: bootcamps and travel (cut)
+- Cut, as the prompt allows when time is short. The bootcamp facility and the division unlock named "bootcamp" are
+  unchanged. Travel and arriving early are not built.
