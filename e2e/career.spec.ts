@@ -130,7 +130,8 @@ test('new save: title, solo stage, form a team, first team match, 8 hours away',
   // close the app, then open it again eight hours later: title screen, Continue, catch-up, the summary
   await toMenu(page);
   const weekBefore = await page.evaluate(() => (window as any).__fs.app.w.week);
-  const feedBefore = await page.evaluate(() => (window as any).__fs.app.w.feed.length);
+  // the feed keeps its last 400 items, so compare the newest item's id, not the length
+  const feedBefore = await page.evaluate(() => (window as any).__fs.app.w.feedSeq as number);
   await page.evaluate(() => (window as any).__fs.app.flushSave());
   await page.waitForTimeout(300);
   await page.goto('about:blank');
@@ -144,7 +145,7 @@ test('new save: title, solo stage, form a team, first team match, 8 hours away',
   await page.click('[data-testid="t-continue"]');
   await expect(page.locator('[data-testid="away"]')).toBeVisible({ timeout: 60_000 });
   const weekAfter = await page.evaluate(() => (window as any).__fs.app.w.week);
-  const feedAfter = await page.evaluate(() => (window as any).__fs.app.w.feed.length);
+  const feedAfter = await page.evaluate(() => (window as any).__fs.app.w.feedSeq as number);
   expect(weekAfter).toBeGreaterThan(weekBefore);
   expect(feedAfter).toBeGreaterThan(feedBefore);
   await page.screenshot({ path: `screenshots/${dir}/20-after-8h.png`, fullPage: true });

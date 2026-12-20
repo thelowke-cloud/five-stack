@@ -453,3 +453,22 @@ Decisions made without being able to ask. Newest at the bottom of each section.
   them. Reaction is worth more where kills are quick, so speed gains value with tier. The intended "wins low, loses
   high" does not come out of the sim.
 - **Out-of-cone share rises with tier** (20% → 24%) and none of the probes flattened it. Reported, not forced.
+- **The loop, second pass (after the playbook-round prompt asked for a green base).** The slow suite failed
+  Tempo > Reads (54%). A 3×3 attack matrix by opening showed every Tempo opening losing 12–16 points to cones.
+  Attack-wide levers lifted both sides equally, and Tempo's timing knobs (rush rate, execute time, spacing, go wait,
+  a flash on the run) did nothing. What moved it:
+  - *Tempo's entries are drilled* (`ST.tDrill` 1.3). Tempo hits the same few doors over and over, so its rush and
+    execute pre-aim the common angles there, like Structure's scripted clear. Tempo > Reads 57 → 62.
+  - *Structure's stall burns harder and longer* (`sBurn` 55 → 90, `sDur` 9 → 13 s). This is Structure's stated
+    answer to Tempo, and it restored Structure > Tempo, which the Tempo drill had cut.
+  - *Peeker's advantage is a parameter* (`T.peekAdv`, 35 ms; was a fixed 40). It favours lurks and slow defaults, so
+    it trades Reads > Structure against Saltworks' attack rate. 35 ms keeps Saltworks at 43.5%.
+  
+  Final: 61.4 / 60.9 / 64.7 at 1,000 maps, and the slow suite passes 24 of 24.
+- **Rejected in the second pass** (1,200–1,500 maps each, within noise): a bigger pack (30), Reads waiting for more
+  than footsteps, more Reads fakes and lurks, turning onto the door as an execute enters, quieter runs, and cover
+  inside the Saltworks sites.
+- **Playwright flow tests**: the career test's solo climb may take up to 220 games (was 150) and the promotion test
+  up to 600 steps (was 400). Both seed the career from the clock, and they check the flow, not the pace.
+- **Naming**: the playbook prompt calls itself round 4, so the perception round is "the perception round" in every
+  document, between rounds 3 and 4.

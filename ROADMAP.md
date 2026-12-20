@@ -60,10 +60,8 @@ Delivered in order:
   and performance.
 
 Left open, carried into the next prompt:
-- **Style loop short**: Structure > Tempo 59%, Tempo > Reads 56%, Reads > Structure 62% (target 60–66). Cones favour
-  a slow, careful clear. Tempo needs a perceptual answer of its own, for example flashes that win the cone fight or
-  a rush that shares angles better.
-- **Matchups uneven**: Reads into Tempo is 6–12 points easier than Tempo into Structure at the same gap.
+- **Skill bands at the edges**: Reads into Tempo 0.4 over at +8, Tempo into Structure 1.7 short at +15, and the
+  two matchups 9 points apart at +8 (target 4).
 - **Out-of-cone kills rise with tier** (20% → 24%), and a fast low-sense five never wins at the bottom. Awareness
   (glances, calls, sound reads) should grow faster with game sense.
 - **Walking executes are never worth it.** Silence needs a payoff the sim does not give yet (a stack that misses the

@@ -15,36 +15,38 @@ moves the enemy lobby's RR), `scripts/fast-vs-full.ts`, `scripts/fit-quick.ts`, 
 
 ### What changed for balance
 - **Rebase.** Cones now model holding an angle, so the old flat hold bonus shrinks from 0.06 s to 0.02 s. Attack at
-  level 60 went from about 45% back to 50%. Safe risk keeps its own 0.036 s, so its measured edges stand.
+  level 60 went from about 45% back to 50%. Safe risk keeps its own 0.036 s, so its measured edges stand. The
+  peeker's advantage is now a parameter (35 ms, was a fixed 40).
 - **The style loop under cones** (DECISIONS.md, Part 6):
   - pack sight (22 units);
-  - drilled Structure clears;
+  - drilled entries: Structure's scripted clear, and Tempo's rush and execute through the same few doors;
   - Reads reading Structure's scripted entry;
   - corner checks from memory instead of truth;
   - a quicker turn toward a shot;
-  - Tempo defenders that vary their spots more (`tVary` 1.6) and peek forward more (`tPeek` 0.45).
+  - Tempo defenders that vary their spots and peek forward more;
+  - Structure's stall that burns harder and longer.
 - **Preparation through perception** (`PREP`):
   - the reviewed opponent's hold spots are pre-aimed and checked first;
   - the crossfire on their favourite site is rehearsed.
 - **Skill curve** `SKILL` gap 0.29, curve 0.05 (was 0.33, 0.036).
-- **Fast model**: reaction is a feature; refitted; style 0.14 and prep 0.10 across bands; stat calibration 0.72.
+- **Fast model**: reaction is a feature; refitted; style 0.165 and prep 0.10 across bands; stat calibration 0.72.
 
 ### Targets (full sim, 1,000 maps a row unless noted)
 
 | Target | After | Status |
 |---|---|---|
-| Style loop 60–66% | Structure > Tempo 59.0%, Tempo > Reads 56.4%, Reads > Structure 61.9% (earlier runs of the same settings at 1,200 maps: 59.9 / 56.8 / 61.6) | **Not met** for two of three. Tempo > Reads is about 4 short, Structure > Tempo about 1. See below |
-| Mirrors 48–52% | Tempo 48.9%, Structure 53.8%, Reads 50.6% | Structure 1.8 over (standard error 1.6) |
-| Blend against each pure style 45–55% | 51.9%, 53.3%, 47.4% | **Met** |
-| Preparation worth 3–5 points at equal skill | 54.1% with these effects (2,000 maps); 51.4% with them off (practice alone) | **Met** |
-| 4 points better into its counter: 47–55% | Tempo into Structure 50.2%, Reads into Tempo 56.6%, Structure into Reads 47.7% | Reads into Tempo 1.6 over |
-| 8 points better into its counter: 62–72% | 63.9%, 75.6%, 63.8% | Reads into Tempo 3.6 over |
-| 15 points better: at least 88% | 88.7%, 97.9%, 91.0% | **Met** |
-| Tempo into Structure and Reads into Tempo within 4 points | 6.4 apart at +4, 11.7 at +8 | **Not met**: it follows the weak Tempo > Reads edge |
-| +15 utility at least half of +15 aim in the middle tiers | Round points: level 55 utility +4.2 against aim +5.1 (82%); level 65 +3.6 against +3.4 (106%); level 45 +1.5 against +7.0 (21%) | **Met** in the middle tiers (aim no longer includes reaction) |
-| Maps 42–58% attack | Level 60: 44.5–54.0% (1,500 rounds a map). Level 75: 46.1–57.4%. Level 45: Saltworks 32.7%, Quarry 40.3%, the rest 42.2–54.3% | **Met** at 60 and 75; two maps under at level 45 |
-| Round length 8–12 s at 1x | 10.0 s (840 logged rounds) | **Met** |
-| Open to Challengers 6–9 days, two best policies | Full sim, 10 careers each: stars 5.8, aim 6.5, balanced 8.7, deep 14.0 days. Fast model, 60 each: stars 15.5, deep 17.7, balanced 20.2, aim 21.5 | **Met** in the full sim (stars 0.2 under). The fast model stays pessimistic, as in rounds 1 to 3. Measured before the final hold-bonus rebase |
+| Style loop 60–66% | Structure > Tempo 61.4%, Tempo > Reads 60.9%, Reads > Structure 64.7%. The slow suite (1,500 maps, its own seeds) passes | **Met** |
+| Mirrors 48–52% | Tempo 49.1%, Structure 51.7%, Reads 49.8% | **Met** |
+| Blend against each pure style 45–55% | 49.4%, 52.0%, 51.5% | **Met** |
+| Preparation worth 3–5 points at equal skill | 54.0% (2,000 maps); 51.4% with the new effects off (practice alone) | **Met** |
+| 4 points better into its counter: 47–55% | Tempo into Structure 50.7%, Reads into Tempo 55.0%, Structure into Reads 47.7% | **Met** (two at the edges) |
+| 8 points better into its counter: 62–72% | 63.1%, 72.4%, 65.6% | Reads into Tempo 0.4 over |
+| 15 points better: at least 88% | 86.3%, 96.5%, 91.2% | Tempo into Structure 1.7 short |
+| Tempo into Structure and Reads into Tempo within 4 points | 4.3 apart at +4, 9.3 at +8 | **Not met** at +8 |
+| +15 utility at least half of +15 aim in the middle tiers | Round points: level 55 utility +4.4 against aim +5.6 (79%); level 65 +2.4 against +2.8 (86%); level 45 +1.6 against +6.6 (24%) | **Met** in the middle tiers |
+| Maps 42–58% attack | Level 60: 43.5–53.7% (1,500 rounds a map). Level 75: 45.1–56.5%. Level 45: Saltworks 32.3%, Quarry 39.5%, Bellhouse 41.3%, the rest 44.9–54.6% | **Met** at 60 and 75; three maps under at level 45 |
+| Round length 8–12 s at 1x | 10.0 s (822 logged rounds) | **Met** |
+| Open to Challengers 6–9 days, two best policies | Full sim (the app's matches), 10 careers each on the final settings: aim 6.3, stars 8.8, balanced 9.7, deep 15.7 days. Fast model, 60 each (before the final tuning): stars 15.5, deep 17.7, balanced 20.2, aim 21.5 | **Met** in the full sim. The fast model stays pessimistic, as in rounds 1 to 3 |
 | Sensible solo choices at least 15% faster than random, expert about 40% | Games to the team rank, Autopilot: random 68, sensible 48 (29% fewer), expert 38 (44% fewer). Play minutes: 130, 95, 89 | **Met** |
 | Play it about 1.5x Autopilot growth | Own overall per ranked game: random 1.36x, sensible 1.48x, expert 1.30x | Close (1.3–1.5) |
 
@@ -52,12 +54,12 @@ moves the enemy lobby's RR), `scripts/fast-vs-full.ts`, `scripts/fit-quick.ts`, 
 
 | Check | Level 40 | Level 55 | Level 70 | Reading |
 |---|---|---|---|---|
-| 20 ms quicker against 10 aim better (maps won by the quicker five) | 44.3% | 53.0% | 54.3% | About even. Reaction counts for more where kills are quicker |
-| Fast low-sense five (25 ms quicker, 15 less sense) against the slow smart mirror | 33.5% | 26.5% | 23.3% | Loses more as the tier rises, as intended, but **does not win at the bottom**. With a smaller sense gap (8) the fast five wins everywhere, and more at the top |
-| Kills that began outside the victim's view | 20.1% | 22.1% | 23.9% | **Rises with tier; the target is a fall** |
-| Attack rounds won, running (all executes) | 44.2% | 50.5% | 53.5% | |
-| Attack rounds won, walking near the sites | 37.7% | 47.3% | 48.0% | Walking costs 3–6 points and about 8 s to the plant |
-| Attack rounds won, walking all the way | 35.4% | 41.7% | 47.5% | Planting at 60 s against 48 s |
+| 20 ms quicker against 10 aim better (maps won by the quicker five) | 46.0% | 52.0% | 56.8% | About even. Reaction counts for more where kills are quicker |
+| Fast low-sense five (25 ms quicker, 15 less sense) against the slow smart mirror | 31.5% | 27.3% | 26.3% | Loses more as the tier rises, as intended, but **does not win at the bottom**. With a smaller sense gap (8) the fast five wins everywhere, and more at the top |
+| Kills that began outside the victim's view | 20.4% | 22.1% | 24.0% | **Rises with tier; the target is a fall** |
+| Attack rounds won, running (all executes) | 46.3% | 50.9% | 54.5% | |
+| Attack rounds won, walking near the sites | 39.8% | 47.0% | 48.9% | Walking costs 4–6 points and about 8 s to the plant |
+| Attack rounds won, walking all the way | 36.8% | 44.1% | 46.0% | Planting at 60 s against 48 s |
 
 **Why the out-of-cone share rises.** The obvious causes were switched off one at a time (200 maps a tier each); none
 of them flattens the rise:
@@ -70,22 +72,23 @@ The share by killer and victim task rises a little in every kind of fight: holde
 retakes. The likeliest reading is that higher tiers kill faster, so a player caught facing the other way has less
 time to turn. Making awareness grow faster with game sense is the open fix.
 
-**Why Tempo > Reads stays short.** The 3×3 attack matrix showed the cause. Cones cost Tempo's attack 10 to 15
-points against every defence, Structure's about 7 and Reads' 3. Corner checks are the largest single effect on
-attack: switching them off drops every attack by 6 to 15 points, Reads' the most. More than 20 settings were
-tried; each moved Tempo > Reads by less than the noise (DECISIONS.md lists them). The six mechanisms kept raised it
-from 51% to about 57%.
+**How the loop was restored.** Cones first cost Tempo's attack 10 to 15 points against every defence (Structure's
+about 7, Reads' 3), and the loop fell to 53 / 51 / 64. In the 3×3 attack matrix, attack-wide levers lifted both
+sides of a pairing equally, and Tempo's timing knobs did nothing. Only changes to who wins the entry fight moved
+the edges. The decisive one was drilling Tempo's entries: its rushes go through the same few doors every round, so
+the standard angles there are pre-aimed, as Structure's scripted clear already was. Structure's burn was then
+strengthened to keep Structure > Tempo.
 
 ### The fast model against the full sim (level 56)
 
 | Row | Fast | Full |
 |---|---|---|
-| Style loop | 59.6% (all three) | 59.0 / 56.4 / 61.9% |
-| +4 / +8 / +15 into the counter (average) | 51.5 / 66.6 / 91.1% | 51.5 / 67.8 / 92.5% |
-| +15 aim / utility / sense at 55 | 60.8 / 56.0 / 67.6% | 63.3 / 60.8 / 72.6% |
+| Style loop | 61.2% (all three) | 61.4 / 60.9 / 64.7% |
+| +4 / +8 / +15 into the counter (average) | 49.8 / 65.0 / 90.4% | 51.1 / 67.0 / 91.3% |
+| +15 aim / utility / sense at 55 | 60.8 / 56.0 / 67.6% | 64.4 / 61.5 / 72.4% |
 
 ### Performance (`scripts/perf-match.ts`, 40 bo1 matches with logs)
-Median 40 ms before this round, 67 ms after (p90 75 → 95 ms). Round length on screen unchanged (10.1 → 10.0 s).
+Median 40 ms before this round, 59 ms after (p90 75 → 82 ms). Round length on screen unchanged (10.1 → 10.0 s).
 
 ## Round 3: skill against style, and utility
 

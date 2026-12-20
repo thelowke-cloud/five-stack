@@ -4,7 +4,10 @@
 
 Part 0 (leftovers from round 3), then reaction time, vision cones, positioning, sound, the viewer, and balance, in
 that order. Everything is on `claude/trusting-cannon-1gi3qe`. Numbers are in BALANCE.md (perception round section),
-decisions in DECISIONS.md, pacing in PACING.md. TESTS_LINE
+decisions in DECISIONS.md, pacing in PACING.md. `npm test` passes (117 tests). `npm run test:slow` passes (24 full-sim tests:
+style loop, mirrors, blends, skill bands, preparation cap, map sides, viewer invariants at 2,000 rounds a map). Playwright
+passes at 390×844 (11 tests) and 360×640 (10, the video test runs once). `npm run build` succeeds. The APK workflow was
+green on every push of this round.
 
 **Player page with reaction time** · **Caster view: cones and a sound ring** · **Same moment, team view** · **Result with the positioning counts** · **Ranked page with the lobby line**
 
@@ -66,35 +69,35 @@ decisions in DECISIONS.md, pacing in PACING.md. TESTS_LINE
 - **Ladder.**
   - Splits are 9 hours, and the lower divisions play three matchdays.
   - The regular-season winner goes up as well as both finalists.
-  - Full-sim careers: Open to Challengers in 5.8 days (stars) and 6.5 (aim). The fast model still says 15–21.
+  - Full-sim careers on the final settings: Open to Challengers in 6.3 days (aim) and 8.8 (stars). The fast
+    model still says 15–21.
 - **Balance kept green**:
-  - utility is worth 82% of aim at level 55 and over 100% at 65;
-  - +15 is 88.7–97.9%;
-  - maps are 44.5–54.0% attack at level 60;
+  - the style loop is 61.4 / 60.9 / 64.7% and the slow suite passes;
+  - mirrors and blends are in their bands;
+  - utility is worth 79% of aim at level 55 and 86% at 65;
+  - +4 is inside 47–55 for all three matchups;
+  - maps are 43.5–53.7% attack at level 60;
   - rounds average 10.0 s at 1x;
-  - the caption variety test passes.
+  - the 2,000-round invariants and the caption variety test pass.
 
 ### Not met, or only partly
-- **The style loop is short**:
-  - Structure > Tempo 59.0%, Tempo > Reads 56.4%, Reads > Structure 61.9% (target 60–66).
-  - Cones cost Tempo's attack the most. Six mechanisms tied to the stated reasons brought Tempo > Reads from 51% to
-    about 57%, and more than 20 other settings moved it by less than the noise.
-  - So the slow-suite loop test fails for Tempo > Reads: SLOW_LINE
-- **Matchups are not within 4 points**: Reads into Tempo is 6.4 points easier than Tempo into Structure at +4, and
-  is over its band at +4 (56.6%) and +8 (75.6%). It follows the weak Tempo > Reads edge.
+- **The skill bands at the edges**: Reads into Tempo is 0.4 over at +8 (72.4%); Tempo into Structure is 1.7 short
+  at +15 (86.3%). The two matchups are 4.3 points apart at +4 and 9.3 at +8 (target 4).
 - **Lobby-dependent plan, the other way round.** The right risk now depends on the lobby: safe gains +0.23 logit
   against weaker lobbies and +0.07 against much stronger ones, where aggressive gains +0.09. That is the reverse of
   the brief's example. Holding wins against weaker aimers because they die peeking you, and the first shot is how
   you beat better ones. The risk sheet says this in words. Lurking against fast rotators was measured (no edge),
   not built.
 - **Out-of-cone kills rise with tier** (20% → 24%) instead of falling, and none of the probes found the cause.
-- **A fast, low-sense five does not win at the bottom**: 33.5%, 26.5%, 23.3% of maps at levels 40, 55, 70 (it does
+- **A fast, low-sense five does not win at the bottom**: 31.5%, 27.3%, 26.3% of maps at levels 40, 55, 70 (it does
   lose more as the tier rises).
-- **Walking executes are never better than running** (3–6 points worse on attack, about 8 s slower to the plant).
-- **Two maps at level 45**: Saltworks 32.7% and Quarry 40.3% attack. Every map is inside 42–58% at 60 and 75.
-- **Mirrors**: Structure 53.8% at 1,000 maps (target 48–52).
-- **Performance**: a bo1 with logs takes 67 ms median, up from 40 ms. That is still well inside one frame budget
-  per round on a phone worker.
+- **Walking executes are never better than running** (4–6 points worse on attack, about 8 s slower to the plant).
+- **Three maps at level 45**: Saltworks 32.3%, Quarry 39.5% and Bellhouse 41.3% attack. Every map is inside 42–58%
+  at 60 and 75.
+- **Performance**: a bo1 with logs takes a median of 59 ms, up from 40 ms (p90 82 ms, up from 75).
+- **Two Playwright flow tests had loop bounds too tight for a random climb** at 360×640: the solo climb took more
+  than 150 games once, and a promotion more than 400 steps. The bounds are now 220 games and 600 steps; pace is
+  measured by the bot careers, not by these tests.
 
 ### Changed rules worth knowing
 - Reaction time is a stat; aim no longer sets it. Older saves get a reaction time derived from aim and age.
@@ -102,6 +105,8 @@ decisions in DECISIONS.md, pacing in PACING.md. TESTS_LINE
 - Ladder splits are 9 hours. Open to Advanced play three matchdays. The regular-season winner also goes up.
 - The next ranked lobby is fixed before you queue: what the ranked page shows is what you get.
 - Risk moves you in the entry order (aggressive first, safe behind).
+- Peeker's advantage is 35 ms (was 40). Tempo's entries are drilled like Structure's; Structure's stall burns harder
+  and longer.
 
 ## Round 3
 
