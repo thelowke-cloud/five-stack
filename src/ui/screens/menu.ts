@@ -4,7 +4,7 @@ import type { App, Screen } from '../app';
 import { esc, icon, money, ago, mono, toast } from '../dom';
 import { userOrg, userPlayer, nextUserMatch, tierLabel, involvesUser } from '../../engine/game';
 import { rankName, IMMORTAL3_RR, overall } from '../../engine/player';
-import { DRILLS, canFormTeam, FORM_RR } from '../../engine/solo';
+import { DRILLS, canFormTeam, FORM_RR, drillOpen, drillId } from '../../engine/solo';
 import { focusOf, focusWord, FOCUS, planLabel } from '../../engine/plan';
 import { isOpen, lockReason, nextUnlocks } from '../../engine/unlocks';
 import { currentPlan } from '../../engine/solo';
@@ -222,8 +222,8 @@ const trainView: Screen = {
     const n = s.drills ?? 0;
     return `${pageHead('Train')}
       <div class="panel"><h2><span>Drills</span><span class="dim">${n ? `${n} this session` : 'instant'}</span></h2>
-        <div class="dim" style="font-size:12px;margin-bottom:8px">Each drill in a session is worth less than the last. The first three are a change of pace: focus +3 each (yours: ${f}).</div>
-        <div class="grid2">${(Object.keys(DRILLS) as StatKey[]).map((k) => `<button class="btn small ${s.weekFocus === k ? 'on' : ''}" data-act="train" data-arg="${k}" data-testid="drill-${k}">${esc(DRILLS[k].name)}<span class="bsub">${esc(STAT_LABEL[k])}${s.weekFocus === k ? ' · focus' : ''}</span></button>`).join('')}</div></div>
+        <div class="dim" style="font-size:12px;margin-bottom:8px">A drill block costs the same focus as a ranked game (yours: ${f}). A day of drills grows more than a day of ranked, with no rank and no contacts. Each block today is worth a little less than the last.</div>
+        <div class="grid2">${(Object.keys(DRILLS) as StatKey[]).map((k) => drillOpen(w, k) ? `<button class="btn small ${s.weekFocus === k ? 'on' : ''}" data-act="train" data-arg="${k}" data-testid="drill-${k}">${esc(DRILLS[k].name)}<span class="bsub">${esc(STAT_LABEL[k])}${s.weekFocus === k ? ' · focus' : ''}</span></button>` : `<button class="btn small off" aria-disabled="true" data-why="${esc(lockReason(w, drillId(k)))}" data-testid="drill-${k}">${icon('lock', 'ic s')}${esc(DRILLS[k].name)}<span class="bsub">${esc(lockReason(w, drillId(k)))}</span></button>`).join('')}</div></div>
       <div class="panel"><h2><span>Weekly focus</span>${isOpen(w, 'weekly') ? '' : `<span class="dim">${icon('lock', 'ic s')}</span>`}</h2>
         ${isOpen(w, 'weekly') ? `<div class="seg wrap">${(Object.keys(DRILLS) as StatKey[]).map((k) => `<button class="${s.weekFocus === k ? 'on' : ''}" data-act="weekFocus" data-arg="${k}">${esc(STAT_LABEL[k])}</button>`).join('')}</div><div class="dim" style="font-size:12px;margin-top:6px">Drills on this stat count 30% more.</div>` : `<div class="why-off">${esc(lockReason(w, 'weekly'))}</div>`}</div>
       <div class="panel"><div class="btns">${isOpen(w, 'warmup') ? '<button class="btn" data-act="open" data-arg="reaction">Reaction test<span class="bsub">Best of five, a better start next game</span></button>' : ''}<button class="btn" data-act="takeBreak">Take a break</button></div></div>

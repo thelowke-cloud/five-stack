@@ -167,3 +167,20 @@ describe('headline grammar (round 5)', () => {
     }
   });
 });
+
+describe('the rank-dependent level (round 5, part 3b)', () => {
+  it('aim 50 with the rest at 34 reaches about Gold; aim alone stalls around Platinum; rounded keeps climbing', async () => {
+    const { levelOfStats, rrAtLevel, mechShare } = await import('../src/engine/level');
+    const { reactFromAim, rankName } = await import('../src/engine/player');
+    const mk = (aim: number, o: number) => ({ aim, sense: o, util: o, clutch: o, comms: o, cons: o });
+    const rank = (a: number, o: number) => rankName(rrAtLevel(levelOfStats(mk(a, o), reactFromAim(a))));
+    expect(rank(50, 34)).toMatch(/^Gold/);
+    expect(rank(70, 34)).toMatch(/^Platinum/);
+    expect(rrAtLevel(levelOfStats(mk(90, 34), reactFromAim(90)))).toBeLessThan(1700);   // even aim 90 (the cap of a pure aim trainer): not past Diamond 2
+    expect(rank(70, 70)).toMatch(/^Immortal/);
+    // the curve: aim and reaction carry most low, about half in the middle, clearly less high
+    expect(mechShare(33)).toBeGreaterThan(0.5);
+    expect(mechShare(49)).toBeGreaterThan(0.4); expect(mechShare(49)).toBeLessThan(0.55);
+    expect(mechShare(64)).toBeLessThan(0.4);
+  });
+});

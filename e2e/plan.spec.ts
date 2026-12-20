@@ -68,10 +68,13 @@ test('ranked: plan page, Play it, half-time plan, clutch card, growth and review
   // finish: the result shows what the plan did and the bars it moved, each with a reason
   await page.click('button[data-act="linstant"]');
   await clearOverlays(page);
-  await expect(page.locator('[data-testid="plan-result"]')).toBeVisible();
+  // round 5: the result is compact; the plan's lines and the smaller gains are behind "More"
   await expect(page.locator('[data-testid="growth"] .growth-row').first()).toBeVisible();
+  await page.click('[data-testid="growth-more"] summary');
+  await expect(page.locator('[data-testid="plan-result"]')).toBeVisible();
   expect(await page.locator('[data-testid="growth"] .gr-why').count()).toBeGreaterThan(2);
-  await expect(page.locator('[data-testid="unlock-strip"]')).toBeVisible();
+  await expect(page.locator('[data-testid="next-unlock"]')).toBeVisible();
+  await expect(page.locator('[data-testid="result-done"]')).toBeInViewport();
   await page.waitForTimeout(900);
   await page.screenshot({ path: `screenshots/${dir}/r3-result-growth.png`, fullPage: true });
 

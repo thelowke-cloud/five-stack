@@ -412,3 +412,26 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 /* round 5: version line and the update note on the title screen */
 .version { font-size: 11px; text-align: center; margin-top: 14px; opacity: .7; }
 .update-note { margin-top: 14px; text-align: left; }
+/* round 5: the result screen. Done is fixed at the bottom; the next unlock is one line at the very end. */
+.done-bar { position: sticky; bottom: 0; padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--ground) 35%); z-index: 3; }
+.next-unlock { font-size: 12px; margin: 6px 2px 4px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.own-stats { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
+details.panel > summary, details.more > summary { cursor: pointer; list-style: none; font-weight: 600; font-size: 13px; }
+details.panel > summary .dim { font-weight: 400; font-size: 12px; margin-left: 6px; }
+details.more > summary { color: var(--dim, #8a8f98); font-size: 12px; margin-top: 6px; }
+/* round 5: veto map cards, with pressed, banned, picked and decider states */
+.veto-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.veto-card { text-align: left; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 10px; color: var(--text); font: inherit; min-height: 92px; display: flex; flex-direction: column; gap: 4px; transition: transform .08s, border-color .15s, opacity .15s; }
+.veto-card.open:not([disabled]):active, .veto-card.open.pressed { transform: scale(.97); border-color: var(--lime); }
+.veto-card .vc-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.veto-card .vc-top b { font-family: var(--num); font-size: 15px; }
+.veto-card .vc-state { font-size: 11px; color: var(--dim); }
+.veto-card .vc-s { font-size: 11px; color: var(--dim); }
+.veto-card.banned { opacity: .55; border-color: var(--coral); }
+.veto-card.banned .vc-top b { text-decoration: line-through; }
+.veto-card.banned .vc-state { color: var(--coral); }
+.veto-card.picked { border: 2px solid var(--lime); background: rgba(200, 242, 80, .07); }
+.veto-card.picked .vc-state { color: var(--lime); }
+.veto-card.decider { border: 2px solid var(--gold); }
+.veto-card.decider .vc-state { color: var(--gold); }
+.veto-card.open[disabled] { opacity: .8; }

@@ -30,15 +30,17 @@ describe('reaction time', () => {
     expect(p.react! - r0).toBeGreaterThan(4);           // about 8 ms a year at 27-28
     expect(aim0 - p.stats.aim).toBeLessThan(6);
   });
-  it('wages price it in, most for entry players', () => {
+  // round 5: value is the rank-dependent level (level.ts), so reaction is priced by what the sim says it is worth at
+  // the player's level, the same for every role (it used to be a role-based edge on top)
+  it('wages price it in, by what it is worth at the player level', () => {
     const rng = new Rng('mv');
     const p = genPlayer(rng, { level: 60, age: 21, week: 0, taken: new Set() });
     p.role = 'duelist'; p.react = reactFromAim(p.stats.aim) - 20;
     const fast = marketValue(p.stats, p);
     p.role = 'controller'; const fastCtrl = marketValue(p.stats, p);
     p.react = reactFromAim(p.stats.aim) + 20; p.role = 'duelist';
-    expect(fast).toBeGreaterThan(marketValue(p.stats, p) + 5);
-    expect(fast - marketValue(p.stats)).toBeGreaterThan(fastCtrl - marketValue(p.stats));
+    expect(fast).toBeGreaterThan(marketValue(p.stats, p) + 3);
+    expect(fast).toBeCloseTo(fastCtrl, 6);
   });
   it('the reaction test: best of five sets a capped bonus, false starts cost it, the best is kept', () => {
     const w = createWorld('rt', 1_700_000_000_000, 'tester');

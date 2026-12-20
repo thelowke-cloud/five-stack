@@ -1,3 +1,4 @@
+import { belongRrOf } from './level';
 // Stage 1: solo queue. One player, you. Ranked, drills, pick-up games, tryouts, then forming a team.
 import { Rng, clamp } from './rng';
 import type { World } from './world';
@@ -9,7 +10,7 @@ import { MAP_IDS } from './maps/maps';
 import { feed, moment, nid, rngOf, saveRng, pickIgl, weekStart, quickWeights, MAP_NOISE, poolOf } from './game';
 import { DAY_MS, SOLO_DAILY } from './days';
 import { traitNum } from './traits';
-import { addTrack, TRACK_POINTS } from './unlocks';
+import { addTrack, TRACK_POINTS, isOpen, lockReason } from './unlocks';
 import { defaultPlan, focusOf, spendFocus, tiltChance, planGrowth, focusEdge, planRatingEdge, applyGains, planLines, learnRep, newTally, planEdge, FOCUS, type MatchPlan, type Gain, type PlanTally } from './plan';
 import { makeOrgName } from './names';
 import type { Org } from './types';
@@ -70,7 +71,8 @@ export function lobbyInfo(w: World): LobbyInfo | null {
 }
 
 /** Where a player's stats belong on the ranked ladder (RR). */
-export function belongRr(p: Player): number { return (overall(p.stats) - 14) / 62 * 2400; }
+/** Where a player's stats belong on the ladder (round 5: the rank-dependent level, level.ts). */
+export function belongRr(p: Player): number { return belongRrOf(p); }
 /** The pull toward that level, per game: gentle near it, strong far from it. */
 export function rankPull(gap: number): number { return clamp(gap / 30 + Math.sign(gap) * Math.max(0, Math.abs(gap) - 80) / 8, -40, 40); }
 export function playRanked(w: World, now: number, opts: RankedOpts = {}): RankedOutcome | null {
@@ -257,8 +259,12 @@ export const DRILLS: Record<StatKey, { name: string; note: string }> = {
 
 /** A drill, done now. No timer. It is a change of pace: the first few in a session give a little focus back.
  *  Each drill in one session is worth less than the last; the week's focus stat drills 30% better. */
+/** The track id of a stat's drill (aim and game sense are open from the start). */
+export function drillId(stat: StatKey): string { return `drill-${stat}`; }
+export function drillOpen(w: World, stat: StatKey): boolean { return isOpen(w, drillId(stat)); }
 export function drill(w: World, stat: StatKey, now: number): { stat: StatKey; gain: number; focus: number; why: string } {
   const s = w.solo;
+  if (!drillOpen(w, stat)) return { stat, gain: 0, focus: 0, why: lockReason(w, drillId(stat)) };
   focusOf(w, now);
   const n = s.drills ?? 0;
   const me = w.players[w.userPlayerId];

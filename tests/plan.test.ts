@@ -137,6 +137,7 @@ describe('unlock track', () => {
     expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
     const w = createWorld('u2', T0, 'tester');
     w.flags.quietUnlocks = 1;
+    w.players[w.userPlayerId].peakRr = 2400;   // round 5: the drills open by rank as well as by points
     addTrack(w, 10_000);
     expect(trackOf(w).got.filter((id) => !items.find((i) => i.id === id)!.team).length).toBe(items.filter((i) => !i.team).length);
   });

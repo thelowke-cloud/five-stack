@@ -1,4 +1,5 @@
 // Player generation, development and ageing.
+import { levelOfStats } from './level';
 import { Rng, clamp } from './rng';
 import type { Player, Role, Stats, StatKey } from './types';
 import { STAT_KEYS } from './types';
@@ -174,12 +175,10 @@ export function formWord(p: Player, tilt = 0): 'hot' | 'wild' | 'ok' | 'tilted' 
 }
 
 /** What the market pays for: weighted toward what wins rounds (aim and game sense). */
+/** Round 5: value is the player's level (level.ts): their stats weighed the way the rank they play at weighs them,
+ *  reaction included. Wages and scouting value follow the same curve the matches do. */
 export function marketValue(s: Stats, p?: Player): number {
-  const base = (s.aim * 2.6 + s.sense * 1.4 + s.util * 0.5 + s.clutch * 0.5 + s.comms * 0.5 + s.cons * 0.5) / 6.0;
-  if (!p) return base;
-  // reaction is priced in against what aim would imply: most for entry players
-  const edge = (reactFromAim(s.aim) - reactOf(p)) * (p.role === 'duelist' ? 0.16 : 0.08);
-  return base + edge;
+  return levelOfStats(s, p ? reactOf(p) : reactFromAim(s.aim));
 }
 
 export const STAR_WAGE = { from: 65, perPoint: 0.02 };

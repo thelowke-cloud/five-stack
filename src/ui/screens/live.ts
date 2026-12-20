@@ -29,9 +29,8 @@ import { STYLE_IDS, STYLE_NAME, BEATEN_BY, mainStyle, pure, type StyleId } from 
 import type { RankedPrep, RankedOpts } from '../../engine/solo';
 import { planLabel, type MatchPlan, type ClutchMode } from '../../engine/plan';
 import { settings } from '../feel';
-import { isOpen } from '../../engine/unlocks';
+import { isOpen, nextUnlocks } from '../../engine/unlocks';
 import { planRows, setPlanField } from './plan';
-import { unlockStrip } from './menu';
 import { pinButton } from './history';
 import { histOf } from '../../engine/history';
 import { STAT_LABEL } from '../../engine/types';
@@ -483,28 +482,39 @@ function positioningChips(d: MatchResult): string {
   const sum = (ti: 0 | 1, k: keyof PercTeam) => d.maps.reduce((a, m) => a + (m.perc?.[ti]?.[k] ?? 0), 0);
   const c: { n: number; s: number; good: boolean; t: string }[] = [];
   const add = (k: keyof PercTeam, good: boolean, t: (n: number) => string) => { const n = sum(0, k), o = sum(1, k); if (n >= 2) c.push({ n, s: Math.abs(n - o) + n * 0.1, good, t: t(n) }); };
-  add('outCone', false, (n) => `${n} deaths from outside your view`);
-  add('untraded', false, (n) => `${n} deaths untraded`);
-  add('caughtOpen', false, (n) => `${n} caught in the open`);
-  add('crossfire', true, (n) => `${n} crossfire kills`);
-  add('flank', true, (n) => `${n} kills from the flank`);
-  add('offAngle', true, (n) => `${n} kills from off-angles`);
+  add('outCone', false, (n) => `${n} team deaths from outside their view`);
+  add('untraded', false, (n) => `${n} team deaths untraded`);
+  add('caughtOpen', false, (n) => `${n} team deaths in the open`);
+  add('crossfire', true, (n) => `${n} team crossfire kills`);
+  add('flank', true, (n) => `${n} team kills from the flank`);
+  add('offAngle', true, (n) => `${n} team kills from off-angles`);
   const top = c.sort((a, b) => b.s - a.s).slice(0, 3);
   return top.length ? `<div class="chips pos-chips" data-testid="positioning">${top.map((x) => `<span class="chip ${x.good ? 'good' : 'bad'}">${esc(x.t)}</span>`).join('')}</div>` : '';
 }
 
-/** What the plan did, and the bars it moved, each with its reason. */
+/** What you trained, compact: the three biggest gains; the rest, and the plan's lines, behind "more". */
 function growthHtml(app: App, id: string, g: MatchGrowth): string {
   const w = app.w!;
-  const max = Math.max(0.3, ...g.gains.map((x) => x.gain));
-  const notes = [g.played ? 'Played it: 1.5x growth' : 'Autopilot: normal growth', `focus ${g.focus[0]} to ${g.focus[1]}`, g.tilted ? 'started tilted' : '', g.warm ? 'warmed up' : ''].filter(Boolean).join(' · ');
+  const gains = [...g.gains].sort((a, b) => b.gain - a.gain);
+  const max = Math.max(0.3, ...gains.map((x) => x.gain));
+  const row = (x: typeof gains[number]) => `<div class="growth-row"><span>${esc(STAT_LABEL[x.stat])}</span><div class="bar"><i style="width:${Math.round((x.gain / max) * 100)}%"></i></div><span class="num lime">+<span data-count="g:${id}:${x.stat}" data-from="0" data-v="${x.gain.toFixed(2)}" data-fmt="r2">${x.gain.toFixed(2)}</span></span><span class="gr-why">${esc(x.why)}</span></div>`;
+  const notes = [g.played ? 'Played it: 1.5x growth' : 'Autopilot: normal growth', `focus ${g.focus[0]} to ${g.focus[1]}`, g.focus[0] < FOCUS.sharpAbove ? 'tired, so less sticks' : '', g.tilted ? 'started tilted' : '', g.warm ? 'warmed up' : ''].filter(Boolean).join(' · ');
   const review = w.solo.reviewFor === id && isOpen(w, 'review');
-  return `<div class="panel" data-testid="plan-result"><h2><span>The plan</span><span class="dim">${esc(planLabel(g.plan))}</span></h2>
-    ${g.lines.map((l) => `<div class="plan-line">${esc(l)}</div>`).join('')}
-    <div class="dim" style="font-size:12px;margin-top:6px">${esc(notes)}</div></div>
-    <div class="panel" data-testid="growth"><h2><span>What you trained</span></h2>${g.gains.map((x) => `<div class="growth-row"><span>${esc(STAT_LABEL[x.stat])}</span><div class="bar"><i style="width:${Math.round((x.gain / max) * 100)}%"></i></div><span class="num lime">+<span data-count="g:${id}:${x.stat}" data-from="0" data-v="${x.gain.toFixed(2)}" data-fmt="r2">${x.gain.toFixed(2)}</span></span><span class="gr-why">${esc(x.why)}</span></div>`).join('')}
-    ${review ? `<button class="btn wide mt" data-act="open" data-arg="review|${id}" data-testid="review-open">Review a moment<span class="bsub">A small, specific gain</span></button>` : ''}</div>
-    ${unlockStrip(app)}`;
+  const rest = gains.slice(3);
+  return `<div class="panel" data-testid="growth"><h2><span>What you trained</span><span class="dim">${esc(planLabel(g.plan))}</span></h2>${gains.slice(0, 3).map(row).join('')}
+    <details class="more" data-testid="growth-more"><summary>More</summary>${rest.map(row).join('')}<div data-testid="plan-result">${g.lines.map((l) => `<div class="plan-line">${esc(l)}</div>`).join('')}</div><div class="dim" style="font-size:12px;margin-top:6px">${esc(notes)}</div></details>
+    ${review ? `<button class="btn wide mt" data-act="open" data-arg="review|${id}" data-testid="review-open">Review a moment<span class="bsub">A small, specific gain</span></button>` : ''}</div>`;
+}
+/** Your own numbers, apart from the team's. */
+function ownLine(w: import('../../engine/world').World, l: PlayerLine | undefined, ranked: boolean): string {
+  if (!l) return '';
+  return `<div class="panel" data-testid="own-line"><h2><span>Your game</span><span class="num ${l.rating >= 1 ? 'lime' : 'coral'}">${l.rating.toFixed(2)}</span></h2><div class="own-stats"><span><b class="num">${l.k}</b> kills</span><span><b class="num">${l.d}</b> deaths</span><span><b class="num">${l.a}</b> assists</span>${l.fk || l.fd ? `<span><b class="num">${l.fk}-${l.fd}</b> opening duels</span>` : ''}${l.clutches ? `<span><b class="num">${l.clutches}</b> clutch${l.clutches > 1 ? 'es' : ''}</span>` : ''}</div>${ranked ? '' : `<div class="dim" style="font-size:12px;margin-top:4px">${esc(w.players[l.id]?.handle ?? '')}, your player. A rating of 1.00 is an average game.</div>`}</div>`;
+}
+/** The next unlock, one line, at the very end. */
+function nextUnlockLine(app: App): string {
+  const u = nextUnlocks(app.w!, 1)[0];
+  if (!u) return '';
+  return `<div class="next-unlock dim" data-testid="next-unlock">${icon('lock', 'ic s')} Next: <b>${esc(u.item.name)}</b> · ${esc(u.reason)} · ${Math.round(u.progress * 100)}%</div>`;
 }
 
 const rewarded = new Set<string>();
@@ -533,11 +543,13 @@ const resultView: Screen = {
       ${positioningChips(d)}
       ${bestWorstPlay(d)}
       ${d.maps.map((mp) => { const why = whyLine(mp, 0); return `<div class="mt"><div class="row between" style="font-size:12px"><span class="dim">${esc(cap(mp.map))}</span><span class="num">${mp.score[0]}-${mp.score[1]}</span></div><div class="strip">${Array.from({ length: Math.max(24, mp.rounds.length) }, (_, i) => { const r = mp.rounds[i]; return `<i class="${r ? (r.winner === 0 ? 'w' : 'l') : ''}"></i>`; }).join('')}</div>${why ? `<div class="why" data-testid="why">${esc(why)}</div>` : ''}</div>`; }).join('')}</div>
+      ${ownLine(w, d.lines.find((l) => l.id === w.userPlayerId), ranked)}
       ${d.growth ? growthHtml(app, id!, d.growth) : ''}
       ${payHtml(w, (d as typeof d & { pay?: MatchPay }).pay, (d as typeof d & { lessons?: Lesson[] }).lessons)}
-      <div class="panel"><h2><span>Ratings</span></h2>${lines.map((l: PlayerLine) => `<div class="rating"><span>${esc(w.players[l.id]?.handle ?? '?')}</span><div class="bar"><i class="${l.rating < 1 ? 'coral' : ''}" style="width:${(l.rating / maxR) * 100}%"></i></div><span class="num" style="text-align:right"><span data-count="rating:${id}:${l.id}" data-from="0" data-v="${l.rating.toFixed(2)}" data-fmt="r2">${l.rating.toFixed(2)}</span></span></div>`).join('')}</div>
-      ${keys.length ? `<div class="panel"><h2><span>Key rounds</span></h2><div class="btns">${keys.map((k) => `<span class="keyround"><button class="btn small" data-act="open" data-arg="live|round:${id}:${k.mi}:${k.ri}">${icon('play', 'ic s')}R${k.r.n}</button>${pinButton(app, id!, k.mi, k.ri)}</span>`).join('')}</div></div>` : ''}
-      <button class="btn primary wide" data-act="back">Done</button>`;
+      <details class="panel" data-testid="ratings"><summary>Ratings <span class="dim">1.00 is an average game</span></summary>${lines.map((l: PlayerLine) => `<div class="rating"><span>${esc(w.players[l.id]?.handle ?? '?')}</span><div class="bar"><i class="${l.rating < 1 ? 'coral' : ''}" style="width:${(l.rating / maxR) * 100}%"></i></div><span class="num" style="text-align:right">${l.rating.toFixed(2)}</span></div>`).join('')}</details>
+      ${keys.length ? `<details class="panel" data-testid="key-rounds"><summary>Key rounds</summary><div class="btns">${keys.map((k) => `<span class="keyround"><button class="btn small" data-act="open" data-arg="live|round:${id}:${k.mi}:${k.ri}">${icon('play', 'ic s')}R${k.r.n}</button>${pinButton(app, id!, k.mi, k.ri)}</span>`).join('')}</div></details>` : ''}
+      ${nextUnlockLine(app)}
+      <div class="done-bar"><button class="btn primary wide" data-act="back" data-testid="result-done">Done</button></div>`;
   },
 };
 

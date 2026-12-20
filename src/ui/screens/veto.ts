@@ -20,7 +20,6 @@ const vetoView: Screen = {
     if (forMatch !== m.id) { forMatch = m.id; steps = w.vetoPlan?.matchId === m.id ? [...w.vetoPlan.veto] : []; }
     const opp = w.orgs[oppOf(w, m)];
     const seq = vetoSeq(m.bo);
-    const pool = poolOf(w).filter((mp) => !steps.some((s) => s.map === mp));
     const done = steps.length > seq.length;
     const k = steps.length;
     const act = k < seq.length ? seq[k] : null;
@@ -28,17 +27,23 @@ const vetoView: Screen = {
     const oppPlayed = (mp: string) => (opp ? playOf(w, opp).recs.filter((r) => r.m === mp && !r.sc).length : 0);
     const onTape = (mp: string) => new Set(recs.filter((r) => r.m === mp).flatMap((r) => Object.keys(decodePl(mp, r.pl)))).size;
     const bar = (v: number) => `<div class="bar fam"><i style="width:${Math.round(v * 100)}%"></i></div>`;
-    const row = (mp: string) => {
+    // round 5: every map is a card. Open cards can be pressed; banned and picked ones stay in place with who did it.
+    const card = (mp: string) => {
       const me = mapStrength(w, o, mp);
-      return `<button class="li veto-row" data-act="vetoTap" data-arg="${mp}" data-testid="veto-${mp}" ${act ? '' : 'disabled'}>
-        <div class="main"><div class="t">${esc(cap(mp))}</div><div class="s">You: book ${Math.round(me.depth * 100)} · played ${Math.round(me.exp * 6)} lately</div>
-        <div class="s">${esc(opp?.tag ?? 'Them')}: played ${oppPlayed(mp)} lately${recs.length ? ` · ${onTape(mp)} plays on tape` : ' · not reviewed'}</div></div>${bar(me.total)}</button>`;
+      const st = steps.find((x) => x.map === mp);
+      const who = st ? (st.team === 0 ? o.tag : st.team === 1 ? opp?.tag ?? '?' : '') : '';
+      const state = !st ? 'open' : st.action === 'ban' ? 'banned' : st.action === 'pick' ? 'picked' : 'decider';
+      const label = state === 'banned' ? `Banned by ${who}` : state === 'picked' ? `Picked by ${who}` : state === 'decider' ? 'Decider' : act ? `Tap to ${act}` : '';
+      return `<button class="veto-card ${state} ${st?.team === 0 ? 'ours' : ''}" data-act="vetoTap" data-arg="${mp}" data-testid="veto-${mp}" ${!st && act ? '' : 'disabled'} aria-pressed="${!!st}">
+        <div class="vc-top"><b>${esc(cap(mp))}</b><span class="vc-state">${esc(label)}</span></div>
+        <div class="vc-bar">${bar(me.total)}</div>
+        <div class="vc-s">You: book ${Math.round(me.depth * 100)} · played ${Math.round(me.exp * 6)}</div>
+        <div class="vc-s">${esc(opp?.tag ?? 'Them')}: played ${oppPlayed(mp)}${recs.length ? ` · ${onTape(mp)} on tape` : ''}</div></button>`;
     };
-    const log = steps.map((s) => `<span class="pill ${s.action === 'ban' ? 'coral' : 'lime'}">${s.team === 0 ? esc(o.tag) : s.team === 1 ? esc(opp?.tag ?? '?') : 'Decider'} ${s.action === 'decider' ? '' : s.action} ${esc(cap(s.map))}</span>`).join(' ');
+    const all = poolOf(w);
     return `${head}
       <div class="panel" data-testid="veto"><h2><span>bo${m.bo} vs ${esc(opp?.name ?? '?')}</span><span class="dim">${done ? 'done' : act ? `your ${act}` : ''}</span></h2>
-        <div class="row" style="flex-wrap:wrap;gap:4px">${log || '<span class="dim" style="font-size:12px">You start.</span>'}</div>
-        ${done ? '' : `<div class="list mt">${pool.map(row).join('')}</div>`}
+        <div class="veto-grid">${all.map(card).join('')}</div>
         <div class="btns mt">${done ? `<button class="btn primary" data-act="vetoLock" data-testid="veto-lock">Lock it in</button>` : ''}<button class="btn" data-act="vetoReset">Start over</button><button class="btn" data-act="vetoOrders" data-testid="veto-orders">Use my standing orders</button></div>
         <div class="dim mt" style="font-size:12px">Book: how many plays you run on the map and how well you know them. They answer from their own read of you.</div></div>`;
   },

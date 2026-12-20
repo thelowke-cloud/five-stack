@@ -11,6 +11,26 @@ import { statBars, traitChips, cap, playerRow } from '../helpers';
 import { AGENT_BY_ID } from '../../engine/agents';
 import type { Player } from '../../engine/types';
 import { coloursOpen } from '../../engine/unlocks';
+import { worthAt, levelAtRr, levelOf, rrAtLevel, mechShare, WORTH_KEYS, type WorthKey } from '../../engine/level';
+
+/** Round 5: what each stat is worth at the rank you play at (measured in the sim), and where the curve bends. */
+const WORTH_LABEL: Record<WorthKey, string> = { aim: 'Aim', react: 'Reaction', sense: 'Game sense', util: 'Utility', comms: 'Comms', cons: 'Consistency', clutch: 'Clutch' };
+function whatWins(p: Player): string {
+  const L = levelAtRr(p.rr);
+  const wt = worthAt(L);
+  const tot = WORTH_KEYS.reduce((t, k) => t + wt[k], 0);
+  const rows = [...WORTH_KEYS].sort((a, b) => wt[b] - wt[a]);
+  const mech = Math.round(mechShare(L) * 100);
+  // the bends: Gold into Platinum (aim stops carrying), Diamond into Ascendant (the rest carries)
+  const bend = p.rr >= 700 && p.rr < 1300 ? 'From Platinum up, aim and reaction carry less with every rank, and game sense and consistency more. An aim-only player levels off there.'
+    : p.rr >= 1300 && p.rr < 1900 ? 'From Ascendant up, the other stats together count for about twice what aim and reaction do.'
+    : p.rr < 700 ? 'Down here, aim and reaction win most games. It changes from Gold.' : 'At the top, aim and reaction are a third of it at most.';
+  const lvl = levelOf(p);
+  return `<div class="panel" data-testid="what-wins"><h2><span>What wins at your rank</span><span class="dim">${esc(rankName(p.rr))}</span></h2>
+    ${rows.map((k) => `<div class="growth-row"><span>${esc(WORTH_LABEL[k])}</span><div class="bar"><i style="width:${Math.round((wt[k] / wt[rows[0]]) * 100)}%"></i></div><span class="num dim">${Math.round((wt[k] / tot) * 100)}%</span></div>`).join('')}
+    <div class="dim" style="font-size:12px;margin-top:6px">Aim and reaction: ${mech}% of what wins here. Your stats play at about ${esc(rankName(rrAtLevel(lvl)))}.</div>
+    <div class="why" data-testid="curve-bend">${esc(bend)}</div></div>`;
+}
 
 export function render(app: App): string {
   const w = app.w!;
@@ -55,6 +75,7 @@ const playerView: Screen = {
       ${p.isUser ? '<div class="dim" style="font-size:12px" data-testid="rank-made-of">Rank follows results, and results follow all six stats, not aim alone.</div>' : ''}
       <div class="react-line" data-testid="player-react"><span class="dim">Reaction</span>${mine || p.isUser ? `<b class="num">${Math.round(reactOf(p, w.week))} ms</b>${p.isUser && p.reactBest ? `<span class="dim">best test ${p.reactBest} ms</span>` : ''}` : `<b class="num">${Math.round(reactOf(p, w.week) / 10 - 2) * 10}–${Math.round(reactOf(p, w.week) / 10 + 2) * 10} ms</b><span class="dim">scout for more</span>`}</div>
       <div class="mt">${statBars(p)}</div><div class="mt">${traitChips(p, known)}</div></div>
+      ${p.isUser ? whatWins(p) : ''}
       ${p.isUser && w.stage === 'solo' && coloursOpen(w).length > 1 ? `<div class="panel"><h2><span>Card colour</span><span class="dim">${coloursOpen(w).length} open</span></h2><div class="swatches">${coloursOpen(w).map((c) => `<button class="swatch ${c === (w.solo.cardColour ?? '#C8F250') ? 'on' : ''}" style="background:${c}" data-act="cardColour" data-arg="${c}" aria-label="colour ${c}"></button>`).join('')}</div></div>` : ''}
       <div class="panel"><h2><span>Agents</span>${mine ? `<span class="dim">${(w as typeof w & { agentPicks?: Record<string, string> }).agentPicks?.[p.id] ? 'chosen' : 'auto'}</span>` : ''}</h2>${p.agents.map((a) => { const chosen = (w as typeof w & { agentPicks?: Record<string, string> }).agentPicks?.[p.id] === a.agent; return `<div class="kv"><span>${esc(AGENT_BY_ID[a.agent]?.name ?? a.agent)} <span class="dim">${esc(AGENT_BY_ID[a.agent]?.role ?? '')}</span></span><span class="row"><span class="n">${Math.round(a.prof * 100)}%</span>${mine ? `<button class="btn small ${chosen ? 'primary' : ''}" data-act="pickAgent" data-arg="${p.id}|${a.agent}">${chosen ? 'Playing' : 'Play'}</button>` : ''}</span></div>`; }).join('')}</div>
       <div class="panel"><div class="kv"><span>Matches</span><span class="n">${p.matches}</span></div><div class="kv"><span>K / D</span><span class="n">${p.kills} / ${p.deaths}</span></div><div class="kv"><span>Morale</span><span class="n">${Math.round(p.morale)}</span></div><div class="kv"><span>Fatigue</span><span class="n">${Math.round(p.fatigue)}</span></div>${p.contract ? `<div class="kv"><span>Wage</span><span class="n">${money(p.contract.wage)}/wk</span></div><div class="kv"><span>Contract</span><span class="n">${Math.max(0, p.contract.untilWeek - w.week)} wks</span></div><div class="kv"><span>Buyout</span><span class="n">${money(p.contract.buyout)}</span></div>` : ''}</div>

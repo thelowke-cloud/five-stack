@@ -4,6 +4,7 @@
 import type { World } from './world';
 import { UNLOCKS as DIVISION_UNLOCKS, peakTier } from './ladder';
 import { tierIndex, tierLabel, moment } from './game';
+import { rankName } from './player';
 
 export interface TrackItem {
   id: string;
@@ -12,6 +13,7 @@ export interface TrackItem {
   xp: number;              // track points needed (0: only the other condition)
   team?: boolean;          // team stage only (counted from the day the team is formed)
   tier?: string;           // division needed (a promotion unlock)
+  rr?: number;             // round 5: peak ranked rating needed (drills open as their stat starts to matter)
   go: string;              // where the reveal's button goes: "view" or "view|arg"
   big?: boolean;
 }
@@ -43,6 +45,12 @@ const AUTHORED: TrackItem[] = [
   { id: 'lobby', name: 'Lobby manner', what: 'Carry quietly, call the shots or flame: who notices you changes.', xp: 80, go: 'plan' },
   { id: 'mapPick', name: 'Map choice', what: 'Queue for the map you want.', xp: 90, go: 'plan' },
   { id: 'agentPick', name: 'Agent choice', what: 'Queue as the agent you want.', xp: 100, go: 'plan' },
+  // round 5: drills open as their stat starts to matter at your rank (the measured curve, level.ts). The aim trainer
+  // and VOD review (game sense) are open from the start: they matter from Iron.
+  { id: 'drill-cons', name: 'Routine drills', what: 'Consistency starts to count from Silver: the same warm-up, the same time, every day.', xp: 6, rr: 600, go: 'train' },
+  { id: 'drill-util', name: 'Lineups', what: 'From Gold, utility thrown well starts to win rounds: one smoke at a time.', xp: 10, rr: 900, go: 'train' },
+  { id: 'drill-clutch', name: 'Retake drills', what: 'From Platinum, late rounds are closer: 1v2s until they stop hurting.', xp: 14, rr: 1200, go: 'train' },
+  { id: 'drill-comms', name: 'Calling practice', what: 'From Diamond, what you say decides trades: saying less, sooner.', xp: 18, rr: 1500, go: 'train' },
   // team stage (points counted from the day the team was formed)
   { id: 'compete', name: 'Compete', what: 'Tables, brackets and the season calendar.', xp: 0, team: true, go: 'compete' },
   { id: 'squad', name: 'Squad', what: 'Your five, the bench, contracts.', xp: 0, team: true, go: 'squad' },
@@ -96,6 +104,7 @@ export function trackOf(w: World): TrackState {
 function meets(w: World, t: TrackItem, s: TrackState): boolean {
   if (t.team && w.stage === 'solo') return false;
   if (t.tier && peakTier(w) < tierIndex(t.tier)) return false;
+  if (t.rr && (w.players[w.userPlayerId]?.peakRr ?? 0) < t.rr) return false;
   return (t.team ? s.teamXp : s.xp) >= t.xp;
 }
 
@@ -112,6 +121,7 @@ export function lockReason(w: World, id: string): string {
   const s = trackOf(w);
   if (t.team && w.stage === 'solo') return 'Opens once you have a team.';
   if (t.tier && peakTier(w) < tierIndex(t.tier)) return `Opens in ${tierLabel(t.tier)}.`;
+  if (t.rr && (w.players[w.userPlayerId]?.peakRr ?? 0) < t.rr) return `Opens at ${rankName(t.rr)}, where the stat starts to matter.`;
   const left = Math.ceil(t.xp - (t.team ? s.teamXp : s.xp));
   return `Opens in ${left} track point${left === 1 ? '' : 's'}: ${left <= 3 ? 'about a game' : `about ${Math.ceil(left / 2.5)} games`}.`;
 }
@@ -123,11 +133,12 @@ export function nextUnlocks(w: World, n = 2): { item: TrackItem; progress: numbe
   // solo items first while solo; in the team stage only team items (and leftover solo ones)
   // solo items first while solo (then what the team stage brings); division unlocks only one step ahead
   const pool = items.filter((t) => !t.tier || peakTier(w) + 1 >= tierIndex(t.tier));
-  const val = (t: TrackItem) => (w.stage === 'solo' && t.team ? 1e6 : 0) + (t.tier ? tierIndex(t.tier) * 1000 : 0) + t.xp;
+  const val = (t: TrackItem) => (w.stage === 'solo' && t.team ? 1e6 : 0) + (t.tier ? tierIndex(t.tier) * 1000 : 0) + (t.rr ? t.rr / 10 : 0) + t.xp;
   return pool.sort((a, b) => val(a) - val(b)).slice(0, n).map((item) => {
     const have = item.team ? s.teamXp : s.xp;
     const prev = trackItems().filter((t) => !!t.team === !!item.team && !t.tier && t.xp < item.xp).reduce((m, t) => Math.max(m, t.xp), 0);
-    const progress = item.tier ? 0 : Math.max(0, Math.min(1, (have - prev) / Math.max(1, item.xp - prev)));
+    const peak = w.players[w.userPlayerId]?.peakRr ?? 0;
+    const progress = item.tier ? 0 : item.rr && peak < item.rr ? Math.max(0, Math.min(1, peak / item.rr)) : Math.max(0, Math.min(1, (have - prev) / Math.max(1, item.xp - prev)));
     return { item, progress, reason: lockReason(w, item.id) };
   });
 }

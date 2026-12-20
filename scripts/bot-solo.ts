@@ -6,7 +6,7 @@
 //   expert:   sensible, plus the measured best plan options, a warm-up, stops on a win once focus fades,
 //             a weekly focus on its weakest stat, duos with its best contact
 // mode: 'auto' always Autopilot, 'play' always Play it (1.5x growth, more play time per game).
-import { playRanked, lobbyInfo, drill, playPug, attendTryout, warmUp, reactionResult, reviewOptions, applyReview, DRILLS } from '../src/engine/solo';
+import { drillOpen, playRanked, lobbyInfo, drill, playPug, attendTryout, warmUp, reactionResult, reviewOptions, applyReview, DRILLS } from '../src/engine/solo';
 import { focusOf, takeBreak, defaultPlan, riskEdge, JOBS_FOR_ROLE, PLAN_EDGE, type MatchPlan, type Job, type Risk, type Priority, type MoneyHabit } from '../src/engine/plan';
 import { isOpen } from '../src/engine/unlocks';
 import { overall } from '../src/engine/player';
@@ -53,12 +53,13 @@ function weakest(w: World): StatKey {
   const me = w.players[w.userPlayerId];
   // aim and game sense count most in the sim
   const weight: Record<StatKey, number> = { aim: 1.3, sense: 1.2, util: 1, clutch: 0.8, comms: 0.9, cons: 1 };
-  return STATS.reduce((a, k) => (me.stats[k] / weight[k] < me.stats[a] / weight[a] ? k : a), STATS[0]);
+  const open = STATS.filter((k) => drillOpen(w, k));
+  return open.reduce((a, k) => (me.stats[k] / weight[k] < me.stats[a] / weight[a] ? k : a), open[0]);
 }
 
 export interface SessionOut { games: number; playSec: number }
 /** One check-in of the solo stage. Returns games played and active seconds. */
-export function soloSession(w: World, now: number, rng: Rng, choice: Choice, mode: Mode, opts: { captain?: boolean; rest?: Rest } = {}): SessionOut {
+export function soloSession(w: World, now: number, rng: Rng, choice: Choice, mode: Mode, opts: { captain?: boolean; rest?: Rest; drillStat?: (w: World) => StatKey; drills?: number } = {}): SessionOut {
   const rest = opts.rest ?? 'balanced';
   const out: SessionOut = { games: 0, playSec: 0 };
   const played = mode === 'play';
@@ -69,8 +70,8 @@ export function soloSession(w: World, now: number, rng: Rng, choice: Choice, mod
   else w.solo.lobby = isOpen(w, 'lobby') ? 'call' : 'quiet';
   // drills first (sensible and expert), random picks any
   if (!opts.captain) {
-    const nd = choice === 'random' ? rng.int(0, 3) : 2;
-    for (let i = 0; i < nd; i++) { drill(w, choice === 'random' ? rng.pick(STATS) : weakest(w), t); tick(PACING.estSec.drill); }
+    const nd = opts.drills ?? (choice === 'random' ? rng.int(0, 3) : 2);
+    for (let i = 0; i < nd; i++) { drill(w, opts.drillStat ? opts.drillStat(w) : choice === 'random' ? rng.pick(STATS) : weakest(w), t); tick(PACING.estSec.drill); }
   }
   if (choice === 'expert' && isOpen(w, 'warmup')) { if (rng.chance(0.5)) reactionResult(w, 260); else warmUp(w, t); tick(PACING.estSec.warmup); }
   const maxGames = opts.captain ? 4 : choice === 'random' ? 16 : rest === 'queue' ? 20 : rest === 'grinder' ? 16 : 12;
