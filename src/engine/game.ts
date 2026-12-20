@@ -2,7 +2,7 @@
 // Everything is driven by an injected clock value passed in as `now`.
 import { Rng, clamp } from './rng';
 import { PACING, TIER_LEVEL, type TierKey } from './pacing';
-import { starChemistry, genPlayer, overall, developWeek, weeklyRecovery, ageOf, wageAsk, IMMORTAL3_RR, rankTier, rankName, absenceChance, marketValue, reactOf } from './player';
+import { starChemistry, genPlayer, overall, developWeek, weeklyRecovery, fatigueLoad, ageOf, wageAsk, IMMORTAL3_RR, rankTier, rankName, absenceChance, marketValue, reactOf } from './player';
 import { makeOrgName, makePersonName, REGIONS } from './names';
 import { makePatch, AGENT_BY_ID } from './agents';
 import { MAP_IDS, START_POOL } from './maps/maps';
@@ -341,7 +341,8 @@ function scheduleElimRound(w: World, c: Competition, rng: Rng) {
   pairs.forEach(([a, b, pool], i) => {
     const label = final ? 'Grand final' : alive <= 4 && (c.stopAt ?? 1) === 1 ? 'Semi-final' : `Round ${r + 1}`;
     const bo = final ? (c.finalBo ?? c.bo) : c.bo;
-    const m = addMatch(w, c, a, b, Math.max(week, w.week), label, bo, { key: final || alive <= 4 || c.kind !== 'online', offsetH: 0.6 + i * 0.25 + (r % 2) * 1.4, round: r, pool });
+    // round 5: a rest day before an event's grand final (both finalists sleep on it; the lower-bracket side most of all)
+    const m = addMatch(w, c, a, b, Math.max(week, w.week), label, bo, { key: final || alive <= 4 || c.kind !== 'online', offsetH: 0.6 + i * 0.25 + (r % 2) * 1.4 + (final && c.kind !== 'online' && c.kind !== 'ladder' ? 3 / 7 : 0), round: r, pool });
     ids.push(m.id);
   });
   c.rounds!.push(ids);
@@ -734,7 +735,7 @@ export function teamFeatures(w: World, orgId: string, map?: string): number[] {
   const mv = st.map((p) => marketValue(p.stats)).sort((a, b) => b - a);
   f.push(mv.length >= 2 ? (mv[0] + mv[1]) / 2 - mv.reduce((a, b) => a + b, 0) / mv.length : 0);
   // reaction, in stat-point units (2 ms faster is about one point); tiredness slows it as in the full sim
-  f.push(st.reduce((s, p) => s + (250 - reactOf(p, w.week) - p.fatigue * 0.35) / 2, 0) / st.length);
+  f.push(st.reduce((s, p) => s + (250 - reactOf(p, w.week) - fatigueLoad(p) * 0.35) / 2, 0) / st.length);
   // the playbook on this map (or the pool's average) and experience there, in points (round 4)
   const maps = map ? [map] : poolOf(w);
   const ms = maps.map((m) => mapStrength(w, o!, m));

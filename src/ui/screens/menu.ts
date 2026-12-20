@@ -168,6 +168,12 @@ function trackStrip(app: App): string {
 }
 /** The next two unlocks with progress (menu and result screen). */
 export function unlockStrip(app: App): string {
+  // round 5: one line on the menu (the menu stays one screen at 360x640)
+  const nx = nextUnlocks(app.w!, 1);
+  if (!nx.length) return '';
+  return `<div class="unlock-strip one" data-testid="unlock-strip">${nx.map((u) => `<div class="us-item">${icon('lock', 'ic s')}<b>${esc(u.item.name)}</b><span class="bar thin"><i style="width:${Math.round(u.progress * 100)}%"></i></span><span class="us-why">${esc(u.reason)}</span></div>`).join('')}</div>`;
+}
+export function unlockCards(app: App): string {
   const nx = nextUnlocks(app.w!, 2);
   if (!nx.length) return '';
   return `<div class="unlock-strip" data-testid="unlock-strip">${nx.map((u) => `<div class="us-item"><div class="us-head">${icon('lock', 'ic s')}<b>${esc(u.item.name)}</b></div><div class="bar thin"><i style="width:${Math.round(u.progress * 100)}%"></i></div><div class="us-why">${esc(u.reason)}</div></div>`).join('')}</div>`;

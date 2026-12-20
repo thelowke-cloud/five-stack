@@ -16,9 +16,15 @@ export const WORTH_KEYS: WorthKey[] = ['aim', 'react', 'sense', 'util', 'comms',
 /** Measured worth (map win-rate points for +10, team-wide) at each rank's lobby level. Negative or tiny readings are
  *  floored at 0.5: no stat is worth nothing. Between levels the table is interpolated; outside it, held flat. */
 export const STAT_WORTH: { level: number; rank: string; w: Record<WorthKey, number> }[] = [
-  { level: 33, rank: 'Silver', w: { aim: 11.2, react: 26.0, sense: 11.2, util: 1.7, comms: 3.2, cons: 3.8, clutch: 0.5 } },
-  { level: 49, rank: 'Platinum', w: { aim: 7.3, react: 9.7, sense: 10.3, util: 2.3, comms: 0.5, cons: 5.3, clutch: 1.5 } },
-  { level: 64, rank: 'Ascendant', w: { aim: 5.3, react: 5.5, sense: 10.0, util: 2.5, comms: 0.5, cons: 6.5, clutch: 1.2 } },
+  // 600 maps a cell (BALANCE.md), each rank averaged with its neighbours (1-2-1): one cell's noise is about 3 points
+  { level: 18, rank: 'Iron', w: { aim: 15.9, react: 37.8, sense: 6.5, util: 0.9, comms: 1.4, cons: 4.8, clutch: 2.1 } },
+  { level: 26, rank: 'Bronze', w: { aim: 15.8, react: 33.4, sense: 9.2, util: 1.6, comms: 3, cons: 5.3, clutch: 2 } },
+  { level: 33, rank: 'Silver', w: { aim: 12.6, react: 26.2, sense: 10.9, util: 1.5, comms: 3.1, cons: 5.2, clutch: 2 } },
+  { level: 41, rank: 'Gold', w: { aim: 9.5, react: 18.1, sense: 11, util: 1.3, comms: 1.9, cons: 5.5, clutch: 2.7 } },
+  { level: 49, rank: 'Platinum', w: { aim: 7.8, react: 11.1, sense: 11.1, util: 3.3, comms: 1.2, cons: 6.2, clutch: 2.3 } },
+  { level: 56, rank: 'Diamond', w: { aim: 6.6, react: 7.2, sense: 11.4, util: 5.1, comms: 1.1, cons: 6.7, clutch: 1.5 } },
+  { level: 64, rank: 'Ascendant', w: { aim: 6.1, react: 5, sense: 12, util: 3.3, comms: 0.8, cons: 7.2, clutch: 2.4 } },
+  { level: 72, rank: 'Immortal', w: { aim: 6.5, react: 3.1, sense: 13.9, util: 1, comms: 0.5, cons: 7.9, clutch: 4.4 } },
 ];
 /** The lobby level of an RR (the same line players are generated on) and its inverse. */
 export function levelAtRr(rr: number): number { return 14 + (rr / 2400) * 62; }

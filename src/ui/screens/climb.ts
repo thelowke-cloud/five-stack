@@ -2,7 +2,7 @@
 // and the result screen's pay and lessons.
 import { SHORT_TIER } from '../helpers';
 import type { App, Screen } from '../app';
-import { esc, icon, money, toast } from '../dom';
+import { capList, esc, icon, money, toast } from '../dom';
 import { userOrg, startQuickCup, tierLabel, LADDER, nextUserMatch } from '../../engine/game';
 import { promotionTrack, idleOffer, MILESTONES, UNLOCKS, peakTier, unlocked } from '../../engine/ladder';
 import { STAT_LABEL } from '../../engine/types';
@@ -65,8 +65,8 @@ export function shelfHtml(app: App): string {
   const peak = peakTier(w);
   return `<div class="panel" data-testid="shelf"><h2><span>Trophy shelf</span><span class="dim">${tro.length}</span></h2>${shelf}</div>
     <div class="panel" data-testid="timeline"><h2><span>Career</span></h2>${tl.length ? `<div class="timeline">${tl.map((x) => `<div class="ev ${esc(x.kind)}"><span class="dim">S${x.season} W${(x.week % 56) + 1}</span><span>${esc(x.text)}</span></div>`).join('')}</div>` : '<div class="dim">The story starts with the first promotion.</div>'}</div>
-    <div class="panel"><h2><span>Milestones</span><span class="dim">${got}/${ms.length}</span></h2>${ms.map(({ m, at }) => `<div class="kv"><span class="${at ? '' : 'dim'}">${at ? icon('check', 'ic s') : ''}${esc(m.name)}</span><span class="n ${at ? 'lime' : 'dim'}">${esc(m.reward)}</span></div>`).join('')}</div>
-    <div class="panel"><h2><span>Unlocks</span></h2>${UNLOCKS.map((u) => { const on = peak >= STEPS.indexOf(u.tier); return `<div class="kv"><span class="${on ? '' : 'dim'}">${esc(u.name)}<div class="dim" style="font-size:12px">${esc(u.what)}</div></span><span class="pill">${on ? 'open' : esc(tierLabel(u.tier))}</span></div>`; }).join('')}</div>`;
+    <div class="panel"><h2><span>Milestones</span><span class="dim">${got}/${ms.length}</span></h2>${capList([...ms.filter((x) => !x.at), ...ms.filter((x) => x.at)].map(({ m, at }) => `<div class="kv"><span class="${at ? '' : 'dim'}">${at ? icon('check', 'ic s') : ''}${esc(m.name)}</span><span class="n ${at ? 'lime' : 'dim'}">${esc(m.reward)}</span></div>`), 2, 'milestones', 'milestones-all')}</div>
+    <div class="panel"><h2><span>Unlocks</span></h2>${capList([...UNLOCKS.filter((u) => peak < STEPS.indexOf(u.tier)), ...UNLOCKS.filter((u) => peak >= STEPS.indexOf(u.tier))].map((u) => { const on = peak >= STEPS.indexOf(u.tier); return `<div class="kv"><span class="${on ? '' : 'dim'}">${esc(u.name)}<div class="dim" style="font-size:12px">${esc(u.what)}</div></span><span class="pill">${on ? 'open' : esc(tierLabel(u.tier))}</span></div>`; }), 1, 'unlocks', 'unlocks-all')}</div>`;
 }
 
 /** Count-up for numbers in moments and the result screen. */

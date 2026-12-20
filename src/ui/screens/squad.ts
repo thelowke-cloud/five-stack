@@ -3,7 +3,7 @@ import type { App, Screen } from '../app';
 import { feedback } from '../feel';
 import { playOf } from '../../engine/playbook';
 import { blendName } from '../../engine/style';
-import { esc, icon, money, mono, sparkline, toast } from '../dom';
+import { capList, esc, icon, money, mono, sparkline, toast } from '../dom';
 import { userOrg, userPlayer, tierLabel } from '../../engine/game';
 import { overall, ageOf, formWord, rankName, wageAsk, reactOf } from '../../engine/player';
 import { setLineup, setIgl, offerContract, releaseFromUser, askingWage, bidForPlayer } from '../../engine/roster';
@@ -27,9 +27,9 @@ function whatWins(p: Player): string {
     : p.rr < 700 ? 'Down here, aim and reaction win most games. It changes from Gold.' : 'At the top, aim and reaction are a third of it at most.';
   const lvl = levelOf(p);
   return `<div class="panel" data-testid="what-wins"><h2><span>What wins at your rank</span><span class="dim">${esc(rankName(p.rr))}</span></h2>
-    ${rows.map((k) => `<div class="growth-row"><span>${esc(WORTH_LABEL[k])}</span><div class="bar"><i style="width:${Math.round((wt[k] / wt[rows[0]]) * 100)}%"></i></div><span class="num dim">${Math.round((wt[k] / tot) * 100)}%</span></div>`).join('')}
-    <div class="dim" style="font-size:12px;margin-top:6px">Aim and reaction: ${mech}% of what wins here. Your stats play at about ${esc(rankName(rrAtLevel(lvl)))}.</div>
-    <div class="why" data-testid="curve-bend">${esc(bend)}</div></div>`;
+    <div class="why" data-testid="curve-bend">${esc(bend)}</div>
+    <details class="more"><summary>Each stat</summary>${rows.map((k) => `<div class="growth-row"><span>${esc(WORTH_LABEL[k])}</span><div class="bar"><i style="width:${Math.round((wt[k] / wt[rows[0]]) * 100)}%"></i></div><span class="num dim">${Math.round((wt[k] / tot) * 100)}%</span></div>`).join('')}</details>
+    <div class="dim" style="font-size:12px;margin-top:6px">Aim and reaction: ${mech}% of what wins here. Your stats play at about ${esc(rankName(rrAtLevel(lvl)))}.</div></div>`;
 }
 
 export function render(app: App): string {
@@ -99,7 +99,7 @@ const marketView: Screen = {
     const fa = Object.values(w.players).filter((p) => !p.contract && !p.retired && !p.isUser && (role === 'all' || p.role === role)).sort((a, b) => overall(b.stats) - overall(a.stats)).slice(0, 40);
     return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>Free agents</h1></div>
       <div class="seg">${['all', 'duelist', 'initiator', 'controller', 'sentinel'].map((r) => `<button class="${role === r ? 'on' : ''}" data-act="mRole" data-arg="${r}">${r === 'all' ? 'All' : cap(r).slice(0, 4)}</button>`).join('')}</div>
-      <div class="panel"><div class="list">${fa.map((p) => playerRow(w, p, `${cap(p.role)} · ${Math.floor(ageOf(p, w.week))} · aim ${Math.round(p.stats.aim)} · ${money(o ? askingWage(w, p.id) : wageAsk(p, w.week))}/wk`)).join('')}</div></div>`;
+      <div class="panel"><div class="list">${capList(fa.map((p) => playerRow(w, p, `${cap(p.role)} · ${Math.floor(ageOf(p, w.week))} · aim ${Math.round(p.stats.aim)} · ${money(o ? askingWage(w, p.id) : wageAsk(p, w.week))}/wk`)), 10, 'free agents', 'market-all')}</div></div>`;
   },
   actions: { mRole: (app, r) => { (app as App & { mRole?: string }).mRole = r; app.render(); } },
 };

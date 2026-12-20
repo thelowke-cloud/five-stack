@@ -7,7 +7,7 @@ import { simulateRound, newMemory, STYLE_IDS, PREP, type SimPlayerIn, type TeamI
 import { AGENT_BY_ID, agentsForRole, type Patch, type AbilityKind } from './agents';
 import type { Player, Stats, StatDelta, Side } from './types';
 import { STAT_KEYS } from './types';
-import { reactOf } from './player';
+import { reactOf, fatigueLoad } from './player';
 import { traitMods, TRAIT_BY_ID, traitNum, traitBehaviour } from './traits';
 import type { RoundEvent } from './events';
 import { focusPenalty, newTally as newPlanTally, type MatchPlan, type ClutchMode, type PlanTally } from './plan';
@@ -266,7 +266,8 @@ function effStats(p: Player, side: MatchSide, ctx: MatchCtx, live: Live, map: st
   s.aim -= live.tilt * 0.11; s.sense -= live.tilt * 0.09; s.cons -= live.tilt * 0.12; s.comms -= live.tilt * 0.06;
   s.aim += live.conf; s.cons += live.conf;
   // fatigue
-  s.aim -= p.fatigue * 0.12; s.cons -= p.fatigue * 0.15; s.sense -= p.fatigue * 0.08; s.comms -= p.fatigue * 0.06; s.util -= p.fatigue * 0.06;
+  const fl = fatigueLoad(p);   // round 5: match rhythm (the first 20 points) costs nothing
+  s.aim -= fl * 0.12; s.cons -= fl * 0.15; s.sense -= fl * 0.08; s.comms -= fl * 0.06; s.util -= fl * 0.06;
   // stage pressure: composure from clutch and big-match experience
   // on stage what counts is stage experience: a first time out there is a real test; online, matches played
   const exp = ctx.lan ? Math.min(1, (p.stageMaps ?? 0) / 20) : Math.min(1, p.matches / 120);
@@ -529,7 +530,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
         const isPlan = !!pl && ti === planSide && p.id === pl.playerId;
         if (isPlan) for (const [k, d] of Object.entries(focusPenalty(pl!.focus))) (eff as Record<string, number>)[k] = clamp((eff as Record<string, number>)[k] + (d ?? 0), 1, 100);
         // reaction today: tired, tilted or unfocused players are slower; confidence and a warm-up help a little
-        const reactMs = serverReact(p, ti) + p.fatigue * 0.35 + L.tilt * 0.25 - L.conf * 2 + (isPlan ? Math.max(0, 70 - pl!.focus) * 0.5 : 0) + (ctx.online?.lag.includes(p.id) ? ONLINE.lagMs : 0);
+        const reactMs = serverReact(p, ti) + fatigueLoad(p) * 0.35 + L.tilt * 0.25 - L.conf * 2 + (isPlan ? Math.max(0, 70 - pl!.focus) * 0.5 : 0) + (ctx.online?.lag.includes(p.id) ? ONLINE.lagMs : 0);
         const kit = AGENT_BY_ID[agent].kit;
         const util: Partial<Record<AbilityKind, number>> = {};
         const kinds = Object.keys(kit) as AbilityKind[];
@@ -633,6 +634,8 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
       const r = (playRecs[ti][id] ??= [0, 0]); r[won ? 0 : 1]++;
     }
     const dm = mem[1 - atkTeam];
+    // round 5: the defence has now seen this attack play run at it once more (repetition is readable)
+    if (res.plays[0]) { const sp = (dm.seenPlays ??= {}); sp[res.plays[0]] = (sp[res.plays[0]] ?? 0) + 1; }
     if (res.site) dm.oppSiteHits[res.site] = dm.oppSiteHits[res.site] * 0.85 + 1;
     const setupA = +(res.setup.split('-')[0] ?? 2), setupB = +(res.setup.split('-')[2] ?? 2);
     am.oppStack.A = am.oppStack.A * 0.8 + (setupA - 2) * 0.6; am.oppStack.B = am.oppStack.B * 0.8 + (setupB - 2) * 0.6;

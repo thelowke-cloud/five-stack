@@ -1,6 +1,7 @@
 // The game calendar (round 5): nothing depends on real time. The world's clock (World.now) moves only when the player
 // sleeps; a day is one seventh of an engine week. Each morning the world plays its day: focus resets by how you slept,
 // momentum cools, living costs and wages are paid, rivals on the ranked ladder play their games.
+import { nightRecovery } from './player';
 import { clamp, Rng, type Rng as RngT } from './rng';
 import { PACING } from './pacing';
 import type { World } from './world';
@@ -38,6 +39,8 @@ export function dayTick(w: World, rng: RngT, hooks: { belong: (p: import('./type
   const me = w.players[w.userPlayerId];
   if (me) me.form = +(me.form * 0.92).toFixed(2);
   if (w.userOrgId) for (const id of w.orgs[w.userOrgId]?.roster ?? []) { const p = w.players[id]; if (p && !p.isUser) p.form = +(p.form * 0.96).toFixed(2); }
+  // fatigue sleeps off a little every night (the part above match fitness fastest)
+  for (const p of Object.values(w.players)) if (!p.retired && p.fatigue > 0) nightRecovery(p);
   // living costs: savings in the solo stage, wages and upkeep for a team
   if (w.stage === 'solo') s.cash = (s.cash ?? SOLO_DAILY.start) - SOLO_DAILY.cost;
   else hooks.dailyCosts(w);

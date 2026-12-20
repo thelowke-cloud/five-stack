@@ -5,7 +5,7 @@
 //   rest      a rested five against the same five tired (fatigue 70), and what a lower-bracket run costs
 //   copy      a copied play at low familiarity against a well-practised weaker play
 import { Rng, clamp } from '../src/engine/rng';
-import { genPlayer } from '../src/engine/player';
+import { genPlayer, nightRecovery } from '../src/engine/player';
 import { playMap, playMatch, DEFAULT_ORDERS, type MatchSide } from '../src/engine/match';
 import { PACING } from '../src/engine/pacing';
 const PACING_FATIGUE = PACING.fatiguePerMap;
@@ -15,6 +15,10 @@ import { libraryOf, playById, type Book } from '../src/engine/plays';
 import type { Player } from '../src/engine/types';
 import { BLEND } from './style-loop';
 
+import { PLAYK, REP, RUSH } from '../src/engine/round';
+if (process.env.PLAYKX) Object.assign(PLAYK, JSON.parse(process.env.PLAYKX));
+if (process.env.REPX) Object.assign(REP, JSON.parse(process.env.REPX));
+if (process.env.RUSHX) Object.assign(RUSH, JSON.parse(process.env.RUSHX));
 const check = process.argv[2] ?? 'plays';
 const N = +(process.argv[3] ?? 300);
 const patch = makePatch(1, 1);
@@ -103,6 +107,16 @@ if (check === 'plays') {
     }
     console.log(`bo${bo}: strong on four maps beats excellent on one in ${pct(win / N)} of series`);
   }
+} else if (check === 'book1') {
+  // one map: a practised four-play book against a thin, barely known two-play book (no veto)
+  let win = 0;
+  for (let i = 0; i < N; i++) {
+    const rng = new Rng(`b1:${i}`);
+    const base = roster(rng, 58);
+    const A = side(copy(base, 'a'), 'A', bookOfK(rng, 4, 0.75)), B = side(copy(base, 'b'), 'B', bookOfK(rng, 2, 0.25));
+    if (playMap(START_POOL[i % START_POOL.length], A, B, ctxOf(`b1:${i}`), rng.fork(1), (i % 2) as 0 | 1).winner === 0) win++;
+  }
+  console.log(`one map: four plays at 75% against two at 25% wins ${pct(win / N)}`);
 } else if (check === 'rest') {
   for (const lvl of [45, 60]) {
     let win = 0;
@@ -115,18 +129,24 @@ if (check === 'plays') {
     }
     console.log(`level ${lvl}: rested five (fatigue 10) against the same five tired (70) wins ${pct(win / N)} of maps`);
   }
-  // a lower-bracket run: two extra bo3s in the same days before the final, about 5 maps, against an upper-bracket finalist
-  // net of the recovery between rounds (half a week each): 5 maps of fatigue less two half-weeks of rest
-  const extra = Math.round(5 * PACING_FATIGUE - 2 * 0.5 * PACING.fatigueRecoverPerWeek);
+  // a lower-bracket run (round 5, in days): both finalists start at fatigue 30. The lower-bracket team plays two extra
+  // bo3s on the two days before the final (3 maps, then 2); everyone sleeps each night (nightRecovery); then the rest
+  // day before the final. The upper-bracket team only sleeps.
+  const fake = (f: number) => ({ fatigue: f, traits: [] } as unknown as Player);
+  const night = (f: number) => { const p = fake(f); nightRecovery(p); return p.fatigue; };
+  let lb = 30, ub = 30;
+  lb = night(lb + 3 * PACING_FATIGUE); ub = night(ub);
+  lb = night(lb + 2 * PACING_FATIGUE); ub = night(ub);
+  lb = night(lb); ub = night(ub);   // the rest day
   let win = 0;
   for (let i = 0; i < N; i++) {
     const rng = new Rng(`lb:${i}`);
     const base = roster(rng, 62);
     const book = bookOfK(rng, 5, 0.7);
-    const A = side(copy(base, 'a', (p) => { p.fatigue = 30 + extra; }), 'A', book), B = side(copy(base, 'b', (p) => { p.fatigue = 30; }), 'B', book);
+    const A = side(copy(base, 'a', (p) => { p.fatigue = lb; }), 'A', book), B = side(copy(base, 'b', (p) => { p.fatigue = ub; }), 'B', book);
     if (playMatch(A, B, ctxOf(`lb:${i}`, 3)).winner === 0) win++;
   }
-  console.log(`lower-bracket run: +${extra} fatigue going into the final; the lower-bracket team wins ${pct(win / N)} of bo3 finals at equal skill`);
+  console.log(`lower-bracket run: fatigue ${lb.toFixed(1)} against ${ub.toFixed(1)} going into the final (after the rest day); the lower-bracket team wins ${pct(win / N)} of bo3 finals at equal skill`);
 } else if (check === 'copy') {
   // first find a strong and a weaker execute on Kiln from the field, then: strong play copied (15%) against weaker play practised (90%)
   const lib = libraryOf('kiln').filter((p) => p.side === 'atk' && (p.kind === 'exec' || p.kind === 'rush' || p.kind === 'split'));

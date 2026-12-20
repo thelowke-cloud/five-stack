@@ -42,7 +42,7 @@ export const PACING = {
   estSec: { rankedAuto: 45, rankedPlayed: 420, drill: 20, pug: 40, review: 60, tryout: 60, checkIn: 15, matchAuto: 40, matchPlayed: 420, warmup: 30 },
   // fatigue (per map played / per week of rest)
   fatiguePerMap: 7,
-  fatigueRecoverPerWeek: 11,
+  fatigueRecoverPerWeek: 11,   // round 5: recovered nightly (a seventh each night), see FATIGUE in player.ts
 } as const;
 
 export const TIER_KEYS = ['open', 'intermediate', 'advanced', 'elite', 'contender', 'invite', 'challengers', 'circuit'] as const;

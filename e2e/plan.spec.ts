@@ -116,7 +116,7 @@ test('the unlock track: reveals with a button that goes there, and the menu grow
   // Pick-up games and Tryouts start locked, with their condition on the menu
   await expect(page.locator('[data-testid="m-pugs"]')).toHaveAttribute('aria-disabled', 'true');
   await expect(page.locator('[data-testid="m-pugs"] .mi-status')).toContainText('track point');
-  await expect(page.locator('[data-testid="unlock-strip"] .us-item')).toHaveCount(2);
+  await expect(page.locator('[data-testid="unlock-strip"] .us-item')).toHaveCount(1);   // round 5: one line on the menu
   await page.screenshot({ path: `screenshots/${dir}/r3-menu-new.png`, fullPage: true });
   // two Autopilot games: Risk opens with a reveal
   await openFromMenu(page, 'm-ranked');

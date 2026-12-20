@@ -1,7 +1,7 @@
 // World rankings, the stats hub (maps, styles, pistols, heatmaps, a radar over time), season awards, the
 // records book and the replay archive. Reached from Compete.
 import type { App, Screen } from '../app';
-import { esc, icon, mono, toast, off } from '../dom';
+import { capList, esc, icon, mono, toast, off } from '../dom';
 import { rankings, playerRankings, statsHub, histOf, pinRound, unpin, HEAT_GRID } from '../../engine/history';
 import { tierLabel } from '../../engine/game';
 import { getMap, MAP_IDS } from '../../engine/maps/maps';
@@ -36,19 +36,20 @@ const rankingsView: Screen = {
     const mvA = (x: { prev: number | null; place: number }) => x.prev === null ? '<span class="mv new">new</span>' : x.prev > x.place ? `<span class="mv up">▲${x.prev - x.place}</span>` : x.prev < x.place ? `<span class="mv down">▼${x.place - x.prev}</span>` : '<span class="mv same">–</span>';
     if (rankTab === 'players') {
       const pr = playerRankings(w);
-      const show = pr.slice(0, 30); for (const x of pr) if ((x.mine || x.you) && x.place > 30) show.push(x);
+      const top = pr.slice(0, 12), mineRows = pr.filter((x) => (x.mine || x.you) && x.place > 12);
+      const show = [...top, ...mineRows, ...pr.slice(12, 30).filter((x) => !mineRows.includes(x))];
       return `${pageHead('World rankings')}${tabs}
         <div class="panel"><div class="dim" style="font-size:12px">Every player with five rated matches: recent ratings, weighed by the strength of their team. Your players are marked.</div></div>
-        <div class="panel"><div class="list" data-testid="player-rankings">${show.map((x) => `<div class="li rank-row${x.mine || x.you ? ' you' : ''}" data-act="open" data-arg="player|${x.id}"><span class="num rk">${x.place}</span>${mono(x.handle, x.color)}<div class="main"><div class="t">${esc(x.handle)}${x.you ? ' <span class="pill lime">you</span>' : ''}</div><div class="s">${esc(x.org)}</div></div><span class="num">${x.pts}</span>${mvA(x)}</div>`).join('')}</div></div>`;
+        <div class="panel"><div class="list" data-testid="player-rankings">${capList(show.map((x) => `<div class="li rank-row${x.mine || x.you ? ' you' : ''}" data-act="open" data-arg="player|${x.id}"><span class="num rk">${x.place}</span>${mono(x.handle, x.color)}<div class="main"><div class="t">${esc(x.handle)}${x.you ? ' <span class="pill lime">you</span>' : ''}</div><div class="s">${esc(x.org)}</div></div><span class="num">${x.pts}</span>${mvA(x)}</div>`), 12, 'players', 'rankings-all')}</div></div>`;
     }
     const r = rankings(w);
     const mine = r.find((x) => x.you);
-    const show = r.slice(0, 30);
-    if (mine && mine.place > 30) show.push(mine);
+    const show = r.slice(0, 30).filter((x) => x !== mine || x.place <= 12);
+    if (mine && mine.place > 12) show.splice(12, 0, mine);
     const arrow = (x: typeof r[number]) => x.prev === null ? '<span class="mv new">new</span>' : x.prev > x.place ? `<span class="mv up">▲${x.prev - x.place}</span>` : x.prev < x.place ? `<span class="mv down">▼${x.place - x.prev}</span>` : '<span class="mv same">–</span>';
     return `${pageHead('World rankings')}${tabs}
       <div class="panel"><div class="dim" style="font-size:12px">Every team, by a rating that moves with each result: more for big stages and for upsets. Arrows: places since last week.</div></div>
-      <div class="panel"><div class="list" data-testid="rankings">${show.map((x) => `<div class="li rank-row${x.you ? ' you' : ''}" data-act="open" data-arg="opp|${x.id}" data-flip="rk:${x.id}"><span class="num rk">${x.place}</span>${mono(x.name, x.color)}<div class="main"><div class="t">${esc(x.name)}</div><div class="s">${esc(x.tier === 'partner' ? 'Partner' : tierLabel(x.tier))}</div></div><span class="num">${x.pts}</span>${arrow(x)}</div>`).join('')}</div></div>`;
+      <div class="panel"><div class="list" data-testid="rankings">${capList(show.map((x) => `<div class="li rank-row${x.you ? ' you' : ''}" data-act="open" data-arg="opp|${x.id}" data-flip="rk:${x.id}"><span class="num rk">${x.place}</span>${mono(x.name, x.color)}<div class="main"><div class="t">${esc(x.name)}</div><div class="s">${esc(x.tier === 'partner' ? 'Partner' : tierLabel(x.tier))}</div></div><span class="num">${x.pts}</span>${arrow(x)}</div>`), 12, 'teams', 'rankings-all')}</div></div>`;
   },
 };
 

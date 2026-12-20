@@ -89,3 +89,9 @@ export function toast(msg: string) {
 
 /** Attributes for a button that cannot be used right now: disabled, with the reason shown under it. */
 export function off(cond: boolean, why: string): string { return cond ? `disabled data-why="${esc(why)}"` : ''; }
+
+/** Round 5: a list that shows its first n rows and keeps the rest one tap away, collapsed (the two-screen rule). */
+export function capList(rows: string[], n: number, what: string, testid = ''): string {
+  if (rows.length <= n) return rows.join('');
+  return `${rows.slice(0, n).join('')}<details class="more-list"${testid ? ` data-testid="${testid}"` : ''}><summary>All ${rows.length} ${what}</summary>${rows.slice(n).join('')}</details>`;
+}

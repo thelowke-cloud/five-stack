@@ -17,6 +17,8 @@ const famBar = (f: number) => `<div class="bar fam"><i style="width:${Math.round
 const tag = (p: PlayDef) => `${KIND_LABEL[p.kind]}${p.style ? ` · ${STYLE_NAME[p.style]}` : ''}`;
 const needs = (p: PlayDef) => [p.needs.util?.length ? `utility: ${p.needs.util.join(', ')}` : '', p.needs.lurker ? 'a lurker' : '', p.needs.igl ? `a shot-caller of ${p.needs.igl}+` : '', p.pistol ? 'pistol rounds only' : '', p.antiSave ? 'only when they save' : ''].filter(Boolean).join(' · ') || 'nothing special';
 
+const KIND_ORDER = ['exec', 'rush', 'split', 'default', 'mid', 'fake', 'lurk', 'pistol', 'antisave', 'standard', 'stack', 'crossfire', 'push', 'retake', 'dpistol'];
+const KIND_GROUP: Record<string, string> = { exec: 'Executes', rush: 'Rushes', split: 'Splits', default: 'Defaults', mid: 'Mid control', fake: 'Fakes', lurk: 'Lurks', pistol: 'Pistol rounds', antisave: 'Against a save', standard: 'Standard setups', stack: 'Stacks', crossfire: 'Crossfires', push: 'Pushes', retake: 'Retakes', dpistol: 'Pistol rounds' };
 const playbookView: Screen = {
   render(app) {
     const w = app.w!; const o = userOrg(w);
@@ -28,18 +30,23 @@ const playbookView: Screen = {
     const lib = libraryOf(mapSel).filter((p) => p.side === sideSel);
     const owned = lib.filter((p) => book.owned.includes(p.id) && !active.includes(p.id));
     const locked = lib.filter((p) => !book.owned.includes(p.id));
+    // round 5: the page is the active set and the next five you could add (best known first); the rest is one row
+    const next = [...owned].sort((a, b) => (book.fam[b.id] ?? 0) - (book.fam[a.id] ?? 0)).slice(0, 5);
     const p = info ? playById(info) : null;
-    const row = (x: PlayDef, act: string) => `<div class="li play-row" data-testid="play-${x.id}"><button class="main" data-act="pbInfo" data-arg="${x.id}"><div class="t">${esc(x.name)}</div><div class="s">${esc(tag(x))}</div></button>${famBar(book.fam[x.id] ?? 0)}${act}</div>`;
+    const row = (x: PlayDef, act: string, tid = 'play') => `<div class="li play-row" data-testid="${tid}-${x.id}"><button class="main" data-act="pbInfo" data-arg="${x.id}"><div class="t">${esc(x.name)}</div><div class="s">${esc(tag(x))}</div></button>${famBar(book.fam[x.id] ?? 0)}${act}</div>`;
     return `${head}
       <div class="chips" data-testid="pb-maps">${MAP_IDS.map((m) => `<button class="chip ${m === mapSel ? 'on' : ''}" data-act="pbMap" data-arg="${m}">${esc(cap(m))}</button>`).join('')}</div>
       <div class="seg mt"><button class="${sideSel === 'atk' ? 'on' : ''}" data-act="pbSide" data-arg="atk">Attack</button><button class="${sideSel === 'def' ? 'on' : ''}" data-act="pbSide" data-arg="def">Defence</button></div>
       <div class="panel" data-testid="pb-active"><h2><span>Active</span><span class="dim">${active.length} of ${capN}</span></h2>
         <div class="list">${active.map((id) => playById(id)).filter(Boolean).map((x) => row(x!, `<button class="btn small" data-act="pbDrop" data-arg="${x!.id}" ${off(active.length <= 1, 'Keep at least one play')}>Drop</button>`)).join('')}</div>
         <div class="dim mt" style="font-size:12px">The caller picks from these each round: what fits the money, what has worked this map, and the read of the opponent. Familiarity grows when you run a play and when you practise.</div></div>
-      <div class="panel" data-testid="pb-library"><h2><span>Library</span><span class="dim">${owned.length} more you know</span></h2>
-        <div class="list">${owned.map((x) => row(x, `<button class="btn small" data-act="pbAdd" data-arg="${x.id}" ${off(active.length >= capN, `${capN} plays at most: drop one first`)}>Add</button>`)).join('')}
-        ${locked.map((x) => `<div class="li play-row locked"><button class="main" data-act="pbInfo" data-arg="${x.id}"><div class="t">${icon('lock', 'ic s')} ${esc(x.name)}</div><div class="s">${esc(tag(x))}</div></button></div>`).join('')}</div>
-        ${locked.length ? '<div class="dim mt" style="font-size:12px">New plays come from your coach and analyst, from promotions, and from an opponent\u2019s tape: copy a play you saw them run in a review or a scrim. A copied play starts unfamiliar.</div>' : ''}</div>
+      <div class="panel" data-testid="pb-next"><h2><span>Next you can add</span><span class="dim">${owned.length ? `${Math.min(5, owned.length)} of ${owned.length}` : 'none'}</span></h2>
+        <div class="list">${next.map((x) => row(x, `<button class="btn small" data-act="pbAdd" data-arg="${x.id}" ${off(active.length >= capN, `${capN} plays at most: drop one first`)}>Add</button>`)).join('') || '<div class="dim" style="font-size:12px">Every play you know is active. New ones come from your coach and analyst, from promotions, and from an opponent\u2019s tape.</div>'}</div></div>
+      <details class="panel" data-testid="pb-all"><summary>All plays <span class="dim">${lib.length} on ${esc(cap(mapSel))}, by type</span></summary>
+        ${KIND_ORDER.filter((k) => lib.some((x) => x.kind === k)).map((k) => `<div class="pb-kind">${esc(KIND_GROUP[k] ?? k)}</div><div class="list">${lib.filter((x) => x.kind === k).map((x) => book.owned.includes(x.id)
+          ? row(x, active.includes(x.id) ? '<span class="pill lime">active</span>' : `<button class="btn small" data-act="pbAdd" data-arg="${x.id}" ${off(active.length >= capN, `${capN} plays at most: drop one first`)}>Add</button>`, 'pball')
+          : `<div class="li play-row locked"><button class="main" data-act="pbInfo" data-arg="${x.id}"><div class="t">${icon('lock', 'ic s')} ${esc(x.name)}</div><div class="s">${esc(tag(x))}</div></button></div>`).join('')}</div>`).join('')}
+        ${locked.length ? '<div class="dim mt" style="font-size:12px">Locked plays come from your coach and analyst, from promotions, and from an opponent\u2019s tape: copy a play you saw them run in a review or a scrim. A copied play starts unfamiliar.</div>' : ''}</details>
       ${p ? `<div class="sheet" data-act="pbClose"><div class="card opt-sheet" data-act="none" data-testid="play-detail"><div class="row between"><b>${esc(p.name)}</b><button class="back" data-act="pbClose" aria-label="Close">${icon('x', 'ic s')}</button></div>
         <div class="dim" style="font-size:12px">${esc(tag(p))} · ${esc(cap(p.map))} · ${p.side === 'atk' ? 'attack' : 'defence'} · ${p.loud >= 0.7 ? 'loud' : p.loud <= 0.3 ? 'quiet' : 'some noise'} · ${p.fast >= 0.7 ? 'fast' : p.fast <= 0.3 ? 'slow' : 'steady'}</div>
         <p class="how">${esc(p.how)}</p><p class="how"><b>Beaten by:</b> ${esc(p.weak)}</p><p class="how dim">Needs ${esc(needs(p))}.</p>

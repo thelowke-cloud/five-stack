@@ -157,8 +157,15 @@ export function developWeek(p: Player, rng: Rng, d: DevInput): Partial<Stats> {
   return out;
 }
 
+/** Round 5: fatigue in days. The first `fresh` points are match rhythm and cost nothing; above that it costs aim,
+ *  consistency, sense and reaction (match.ts). It recovers every night: a seventh of the old weekly amount, plus a
+ *  share of what sits above match fitness (`above`), so a hard tournament weekend mostly sleeps off with a rest day. */
+export const FATIGUE = { fresh: 20, above: 25, drain: 0.5 };
+export function fatigueLoad(p: { fatigue: number }): number { return Math.max(0, p.fatigue - FATIGUE.fresh); }
+export function nightRecovery(p: Player): void {
+  p.fatigue = clamp(p.fatigue - PACING.fatigueRecoverPerWeek / 7 - FATIGUE.drain * Math.max(0, p.fatigue - FATIGUE.above), 0, 100);
+}
 export function weeklyRecovery(p: Player): void {
-  p.fatigue = clamp(p.fatigue - PACING.fatigueRecoverPerWeek, 0, 100);
   p.morale += (60 - p.morale) * 0.08;
 }
 

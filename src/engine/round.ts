@@ -40,6 +40,7 @@ export interface TeamMemory {
   fakesBitten?: number;                  // defenders: fakes this map that pulled a rotation
   prep?: number;                         // preparation: how sure the review is (0-1)
   prepSpots?: Record<number, number>;    // preparation: where the reviewed tape shows them holding (does not decay)
+  seenPlays?: Record<string, number>;    // round 5, defenders: how often this map they have seen each attack play run at them
 }
 export function newMemory(): TeamMemory { return { stratScore: {}, oppSiteHits: { A: 0, B: 0 }, oppStack: { A: 0, B: 0 } }; }
 
@@ -172,7 +173,13 @@ export const VIS = { clear: (50 * Math.PI) / 180, peri: (80 * Math.PI) / 180, pe
   corners: 1, glances: 1, calls: 1, cross: 1, flank: 1, turnShotOn: 1, pack: 22, packCall: 0.15 };
 /** Plays (round 4): how much familiarity with the play in use matters. A barely known play has utility out of step
  *  (timing error up to 1 + timing), arrivals up to `late` s late (defence: `lateDef`), and no drilled angles. */
-export const PLAYK = { timing: 4, late: 3, lateDef: 4, drill: 0.8, stageLate: 2 };
+export const PLAYK = { timing: 4, late: 3, lateDef: 4, drill: 1.4, stageLate: 6, drillAll: 0 };   // round 5: drill 0.8 -> 1.4, stageLate 2 -> 6 (familiarity was worth nothing measurable)
+/** Round 5: repetition is readable. A defence that has seen this attack play k times this map pre-aims where it comes
+ *  from: half the effect at k = half, scaled by the defence caller (a better caller reads sooner). The rush call:
+ *  rushN attackers heard running at one site inside rushWin seconds, early in the round, and the defence calls it
+ *  and rotates (a walked-in hit gives no such call). */
+export const REP = { half: 2, turn: 0.5, react: 1.3, on: 1 };
+export const RUSH = { n: 3, win: 5, by: 30, call: 8, aim: 1.0, on: 1 };   // aim: the called site's holders pre-aim the main
 /** Preparation (a reviewed opponent): their hold spots pre-aimed, a rehearsed crossfire on their favourite site. */
 export const PREP = { on: 1, spot: 0.6, cross: 0.5, spotsPerSite: 3 };
 /** Sound: radius in map units by action. Walking makes none. Hearing gives an area and a direction, not a position. */
@@ -255,6 +262,9 @@ export class RoundSim {
   sounds: { id: number; p: number; x: number; y: number; r: number; s: SoundKind; t: number; fake: boolean }[] = [];
   soundSeq = 1;
   heardGroup = { A: new Map<number, number>(), B: new Map<number, number>() };   // attacker -> last time heard near the site
+  heardRun = { A: new Map<number, number>(), B: new Map<number, number>() };     // attacker -> last time heard running near the site
+  rushCalled = { A: false, B: false };
+  repRead = 0;   // round 5: how well the defence reads this attack play from having seen it this map (0..1)
   fakeBit = false;
   setupCount = { A: 0, B: 0, mid: 0 };
   atkPlay: PlayDef | null = null; defPlay: PlayDef | null = null;
@@ -558,6 +568,16 @@ export class RoundSim {
           if (this.plantedAt < 0) { const add = w / Math.max(1, this.aliveOf('def')); const site = near; if (SND.callLag > 0) this.schedule(this.t + SND.callLag * (1.4 - this.stat(L, 'comms') / 100), () => { if (this.plantedAt < 0) this.defThreat[site] += add; }); else this.defThreat[site] += add; }
           this.heardGroup[near].set(src.i, snd.t);
           if ((L as P & { stall?: 'A' | 'B' }).stall === near) L.heardPush = snd.t;
+          // the rush call: several attackers heard running at one site at once, early: "they're coming"
+          if (RUSH.on && snd.s !== 'util' && this.plantedAt < 0 && this.t <= RUSH.by && !this.rushCalled[near]) {
+            this.heardRun[near].set(src.i, snd.t);
+            const n = [...this.heardRun[near].values()].filter((t) => this.t - t <= RUSH.win).length;
+            if (n >= RUSH.n) {
+              this.rushCalled[near] = true;
+              this.defThreat[near] += RUSH.call * (0.5 + this.stat(L, 'comms') / 200);
+              if (this.log) this.emit({ t: this.t, k: 'call', side: 'def', c: 'rush', site: near });
+            }
+          }
         }
         // turning to it: a still player not already in a fight. A holder does not leave the angle for the noise:
         // they pre-aim the entry it will come through (good game sense picks the right one); others face the sound
@@ -694,7 +714,8 @@ export class RoundSim {
       const styleDrill = p.side === 'atk' ? (this.as === 'structure' ? this.qa * ST.sDrill : this.as === 'tempo' && p.task === 'exec' ? this.qa * ST.tDrill : 0) : 0;
       // a play the team knows well is drilled too: its route's angles are checked by habit
       // (an execute or a split; a rush lives on speed, not on checking angles)
-      const drill = Math.max(styleDrill, p.side === 'atk' && (this.atkPlay?.kind === 'exec' || this.atkPlay?.kind === 'split') && p.task === 'exec' ? this.famA * PLAYK.drill : 0);
+      // a drilled play: its attackers know where to look on the way in (round 5: every attack play, not only executes)
+      const drill = Math.max(styleDrill, p.side === 'atk' && this.atkPlay && (PLAYK.drillAll || this.atkPlay.kind === 'exec' || this.atkPlay.kind === 'split') && (p.task === 'exec' || p.task === 'stage') ? this.famA * PLAYK.drill : 0);
       if (clearing && this.spots.common[q.node]) { const f = Math.max(sense / 100, drill); turn *= 1 - VIS.preaim * f; reaction -= VIS.preaimReact * f; }
       if (this.spots.off[q.node]) { turn += VIS.offTurn * (1 - (clearing ? drill * ST.sDrillOff : 0)); reaction += VIS.offReact * (1 - (clearing ? drill * ST.sDrillOff : 0)); }
       if (this.spots.open[q.node] && (q.task === 'rotate' || q.task === 'fallback' || q.task === 'hunt' || q.task === 'fetch')) reaction -= VIS.openReact;
@@ -719,6 +740,15 @@ export class RoundSim {
       // reading takes time: early fights (a fast hit) come before the read is made
       const ready = clamp((this.t - ST.rKnowT[0]) / (ST.rKnowT[1] - ST.rKnowT[0]), 0, 1);
       if (k >= ST.rKnowMin && ready > 0) { const f = Math.min(1, (k - ST.rKnowMin + 1) / 3) * (p.side === 'atk' ? this.qa : this.qd) * ready; turn *= 1 - ST.rKnowTurn * f; reaction -= T.revealReact * ST.rKnow * f; this.sc.knownSpot++; }
+    }
+    // a rush that was called: the holders of that site pre-aim the main it comes through
+    if (RUSH.on && p.side === 'def' && q.side === 'atk' && q.task === 'exec' && !p.moving) {
+      const ps = this.siteOfNode(p.node) ?? this.nearSite(p.node);
+      if (ps && this.rushCalled[ps]) { turn *= 1 - 0.5 * RUSH.aim; reaction -= T.revealReact * RUSH.aim; }
+    }
+    // a play seen before this map: its entry is pre-aimed (defenders only, against the attackers running it)
+    if (REP.on && this.repRead > 0 && p.side === 'def' && q.side === 'atk' && (q.task === 'exec' || q.task === 'stage')) {
+      turn *= 1 - REP.turn * this.repRead; reaction -= T.revealReact * REP.react * this.repRead;
     }
     // holding an angle you were already watching
     if (p.watch >= 0 && !p.moving && (p.task === 'hold' || p.task === 'peek') && angDiff(p.face, dir) < 0.5) reaction -= T.holdBonus;
@@ -1070,7 +1100,12 @@ export class RoundSim {
     }
     // a play from the team's book fixes the opening; without one the caller improvises as before
     const ap = this.inp.atk.play ? playById(this.inp.atk.play.id) : undefined;
-    if (ap?.atk) { this.atkPlay = ap; this.famA = this.inp.atk.play!.fam; }
+    if (ap?.atk) {
+      this.atkPlay = ap; this.famA = this.inp.atk.play!.fam;
+      const k = this.inp.def.memory.seenPlays?.[ap.id] ?? 0;
+      // a better caller reads a repeat sooner and acts on it harder: the edge grows with the caller, so with the tier
+      this.repRead = k > 0 ? (k / (k + REP.half)) * clamp(Math.pow(this.inp.def.igl / 62, 2), 0.3, 1.6) : 0;
+    }
     const pick = this.inp.forceStrat ?? ap?.atk?.opening ?? this.rng.weighted(opts.map((o) => o.id), opts.map((o) => o.w));
     this.opening = pick;
     const type = pick.split(':')[0];
