@@ -5,7 +5,7 @@ import { esc, icon, toast, off } from '../dom';
 import { userPlayer, poolOf } from '../../engine/game';
 import { prepareRanked, finishRanked, currentPlan, warmUp, reactionResult, reviewOptions, applyReview, lobbyInfo, REACT_TEST, type RankedOpts } from '../../engine/solo';
 import { reactOf } from '../../engine/player';
-import { MOVE_NAME, MOVE_HOW, JOB_NAME, JOB_HOW, RISK_NAME, PRIORITY_NAME, MONEY_NAME, JOBS_FOR_ROLE, focusOf, focusWord, planLabel, type MatchPlan, type Job } from '../../engine/plan';
+import { MOVE_NAME, MOVE_HOW, JOB_NAME, JOB_HOW, RISK_NAME, PRIORITY_NAME, MONEY_NAME, JOBS_FOR_ROLE, focusOf, focusWord, planLabel, focusPenalty, tiltChance, FOCUS, type MatchPlan, type Job } from '../../engine/plan';
 import { AGENTS, agentsForRole } from '../../engine/agents';
 import { MAP_IDS } from '../../engine/maps/maps';
 import { isOpen, lockReason, nextUnlocks } from '../../engine/unlocks';
@@ -93,6 +93,13 @@ function lobbyLine(app: App, map: string): string {
   const rec = map ? mapRecord(app, map) : '';
   return `<div class="ps-line lobby dim" data-testid="lobby-line">Lobby ${esc(L.rank)} · ${aim}${rec ? ` · ${esc(cap(map))}: ${esc(rec.replace(/^Your last \d+: /, ''))}` : ''}</div>`;
 }
+/** Round 5: below the sharp line the cost is said in plain numbers before the game, with Sleep right there. */
+function tiredLine(f: number): string {
+  const p = focusPenalty(f);
+  const parts = [`aim ${Math.round(p.aim ?? 0)}`, `consistency ${Math.round(p.cons ?? 0)}`];
+  const t = Math.round(tiltChance(f) * 100);
+  return `<div class="tired-line" data-testid="tired-line"><span><b>Tired:</b> ${parts.join(', ')}${t ? `, ${t}% chance to start tilted` : ''}</span><button class="btn small" data-act="sleep" data-testid="tired-sleep">${icon('moon', 'ic s')}Sleep</button></div>`;
+}
 let sheetFor: string | null = null;
 
 const planView: Screen = {
@@ -112,7 +119,8 @@ const planView: Screen = {
       </div>
       <div class="opt-grid" data-testid="plan-options">${opts.map((o) => `<button class="opt" data-act="planOpen" data-arg="${o.key}" data-testid="opt-${o.key}"><span class="opt-l">${esc(o.label)}</span><span class="opt-v">${esc(o.value)}</span></button>`).join('')}
         ${next ? `<div class="opt locked" aria-disabled="true"><span class="opt-l">${icon('lock', 'ic s')} ${esc(next.item.name)}</span><span class="opt-v dim">${esc(next.reason.replace(/^Opens in /, 'in '))}</span></div>` : ''}</div>
-      <div class="go-bar" data-testid="go-bar">
+      <div class="go-bar${f < FOCUS.sharpAbove ? ' tired' : ''}" data-testid="go-bar">
+        ${f < FOCUS.sharpAbove ? tiredLine(f) : ''}
         <button class="btn big" data-act="queue" data-arg="auto" data-testid="q-auto">Autopilot<span class="bsub">Result now</span></button>
         <button class="btn big primary" data-act="queue" data-arg="play" data-testid="q-play">Play it<span class="bsub">Watch · 1.5x growth</span></button>
       </div>

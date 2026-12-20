@@ -1,7 +1,8 @@
 // Compete: your competitions, tables, brackets drawn as brackets, the whole ladder, the trophy shelf.
 import { historyLinks } from './history';
 import type { App, Screen } from '../app';
-import { esc, icon, dur, mono } from '../dom';
+import { esc, icon, mono } from '../dom';
+import { whenDay } from '../../engine/days';
 import { userOrg, tierLabel, LADDER, involvesUser } from '../../engine/game';
 import { sortTable, type Competition } from '../../engine/comps';
 import type { World } from '../../engine/world';
@@ -59,7 +60,7 @@ export function render(app: App): string {
   const shelf = w.trophies;
   return `<div class="top"><div><h1>Compete</h1><div class="sub">${o ? esc(o.partner ? 'Partner org' : tierLabel(o.tier)) : 'Solo queue'}</div></div></div>
   <div class="screen">
-    ${upcoming.length ? `<div class="panel"><h2><span>Schedule</span></h2><div class="list">${upcoming.map((m) => { const opp = w.orgs[m.a === o!.id ? m.b! : m.a!]; return `<div class="li" data-act="open" data-arg="comp|${m.compId}">${mono(opp.name, opp.color)}<div class="main"><div class="t">${esc(opp.name)}${opp.isRival ? ' <span class="pill">rival</span>' : ''}</div><div class="s">${esc(w.comps[m.compId]?.name ?? '')} · ${esc(m.label)} · bo${m.bo}</div></div><span class="num dim">${m.at <= now ? 'now' : dur(m.at - now)}</span></div>`; }).join('')}</div></div>` : ''}
+    ${upcoming.length ? `<div class="panel"><h2><span>Schedule</span></h2><div class="list">${upcoming.map((m) => { const opp = w.orgs[m.a === o!.id ? m.b! : m.a!]; return `<div class="li" data-act="open" data-arg="comp|${m.compId}">${mono(opp.name, opp.color)}<div class="main"><div class="t">${esc(opp.name)}${opp.isRival ? ' <span class="pill">rival</span>' : ''}</div><div class="s">${esc(w.comps[m.compId]?.name ?? '')} · ${esc(m.label)} · bo${m.bo}</div></div><span class="num dim">${m.at <= now ? 'today' : whenDay(w, m.at)}</span></div>`; }).join('')}</div></div>` : ''}
     ${mine.map((c) => `<div class="panel" data-act="open" data-arg="comp|${c.id}" style="cursor:pointer"><h2><span>${esc(c.name)}</span><span class="pill">${c.done ? 'done' : c.format === 'league' ? 'league' : 'bracket'}</span></h2>${c.format === 'league' && c.table ? tableHtml(w, c, `tbl:${c.id}`) : bracketHtml(w, c)}</div>`).join('')}
     ${o ? historyLinks(app) : ''}
     <div class="panel"><h2><span>The ladder</span></h2>${[...LADDER, 'challengers', 'circuit'].map((t) => { const teams = Object.values(w.orgs).filter((x) => x.tier === t); return `<div class="kv"><span>${esc(tierLabel(t))}</span><span class="dim" style="font-size:12px;text-align:right">${teams.slice(0, 8).map((x) => `<span class="${x.isUser ? 'lime' : x.isRival ? '' : ''}" style="${x.isRival ? 'color:#E6A1FF' : ''}">${esc(x.tag)}</span>`).join(' ')}</span></div>`; }).join('')}</div>

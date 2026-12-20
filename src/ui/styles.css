@@ -407,3 +407,5 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .ds-bar .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ds-btns { display: flex; gap: 6px; flex: none; }
 .ds-btns .btn.small { min-height: 34px; padding: 0 10px; }
+.go-bar.tired { grid-template-rows: auto auto; }
+.go-bar .tired-line { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--coral); }

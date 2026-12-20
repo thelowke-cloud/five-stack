@@ -1,6 +1,7 @@
 // Live match: the top-down map, one caption line, the score, your five, and three live calls.
 // Live calls re-simulate the match from the next round (the sim is deterministic per round seed).
 import { playDemo } from '../../engine/playdemo';
+import { focusPenalty, FOCUS } from '../../engine/plan';
 import { playById } from '../../engine/plays';
 import type { App, Screen } from '../app';
 import { esc, icon, mono, toast } from '../dom';
@@ -190,6 +191,16 @@ export function render(app: App, arg?: string): string {
   </div>`;
 }
 
+/** Round 5: when tiredness or tilt decided a ranked game, it is the headline "why", not a footnote. */
+function tiredWhy(d: MatchResult & { vs?: string; growth?: { focus?: number[]; tilted?: boolean } }, won: boolean): string {
+  const g = d.growth; if (d.vs !== 'ranked' || !g?.focus) return '';
+  const f = g.focus[0];
+  if (f >= FOCUS.sharpAbove && !g.tilted) return '';
+  const p = focusPenalty(f);
+  const cost = f < FOCUS.sharpAbove ? `aim ${Math.round(p.aim ?? 0)}, consistency ${Math.round(p.cons ?? 0)} all game` : '';
+  const what = `${f < FOCUS.sharpAbove ? `You played tired (focus ${f})` : 'You started tilted'}${f < FOCUS.sharpAbove && g.tilted ? ' and started tilted' : ''}`;
+  return `<div class="why ${won ? '' : 'coral'}" data-testid="why-tired"><b>${esc(what)}</b>${cost ? `: ${esc(cost)}` : ''}.${won ? ' You won anyway.' : ' Sleep resets it.'}</div>`;
+}
 /** Your best and worst play of the match, with their round records (plays run at least three rounds). */
 function bestWorstPlay(d: MatchResult): string {
   const tot: Record<string, [number, number]> = {};
@@ -518,6 +529,7 @@ const resultView: Screen = {
     const keys = d.maps.flatMap((mp, mi) => mp.keyRounds.map((ri) => ({ mi, ri, r: mp.rounds[ri] }))).filter((x) => x.r?.events).slice(0, 3);
     return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>${esc(d.compName)}</h1></div>
       <div class="panel"><div class="row between"><div><div class="${won ? 'lime' : 'coral'}" style="font:600 13px var(--num);letter-spacing:.1em">${won ? 'WIN' : 'LOSS'}</div><div class="headline">${esc(hl)}</div></div>${opp ? mono(opp.name, opp.color, true) : ''}</div>
+      ${tiredWhy(d, won)}
       ${positioningChips(d)}
       ${bestWorstPlay(d)}
       ${d.maps.map((mp) => { const why = whyLine(mp, 0); return `<div class="mt"><div class="row between" style="font-size:12px"><span class="dim">${esc(cap(mp.map))}</span><span class="num">${mp.score[0]}-${mp.score[1]}</span></div><div class="strip">${Array.from({ length: Math.max(24, mp.rounds.length) }, (_, i) => { const r = mp.rounds[i]; return `<i class="${r ? (r.winner === 0 ? 'w' : 'l') : ''}"></i>`; }).join('')}</div>${why ? `<div class="why" data-testid="why">${esc(why)}</div>` : ''}</div>`; }).join('')}</div>

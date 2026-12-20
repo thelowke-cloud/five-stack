@@ -1,7 +1,7 @@
 // The front door and the tree: title screen, new career, settings, the main menu of large buttons
 // with live status lines, the pages that replaced the dashboard, News, and the away summary.
 import type { App, Screen } from '../app';
-import { esc, icon, money, dur, ago, mono, toast } from '../dom';
+import { esc, icon, money, ago, mono, toast } from '../dom';
 import { userOrg, userPlayer, nextUserMatch, tierLabel, involvesUser } from '../../engine/game';
 import { rankName, IMMORTAL3_RR, overall } from '../../engine/player';
 import { DRILLS, canFormTeam, FORM_RR } from '../../engine/solo';
@@ -13,6 +13,8 @@ import { PACING } from '../../engine/pacing';
 import { winChance, oppOf, cap, statBars, SHORT_TIER } from '../helpers';
 import { prepPanel } from './tactics';
 import { dayStrip } from './day';
+import { gamesLeft, dayOf, morningOf, whenDay } from '../../engine/days';
+import { belongRr } from '../../engine/solo';
 import { trackPanel, idlePanel } from './climb';
 import { feedHtml, relevantFeed } from './home';
 import { promotionTrack, winsToClinch, idleOffer, unlocked } from '../../engine/ladder';
@@ -107,7 +109,7 @@ function teamItems(app: App): Item[] {
   const m = nextUserMatch(w);
   const held = Object.values(w.matches).some((x) => !x.played && involvesUser(w, x) && x.key && x.at <= now);
   let next = 'No fixture yet';
-  if (m) { const opp = w.orgs[oppOf(w, m)]; next = m.at <= now ? `Ready to watch vs ${opp?.tag ?? '?'}` : `vs ${opp?.tag ?? '?'} in ${dur(m.at - now)}`; }
+  if (m) { const opp = w.orgs[oppOf(w, m)]; next = m.at <= now ? `Ready to watch vs ${opp?.tag ?? '?'}` : `vs ${opp?.tag ?? '?'} ${whenDay(w, m.at)}`; }
   else if (idleOffer(w, now)) next = 'Nothing due: a quick cup is open';
   const st = o.roster.map((id) => w.players[id]).filter(Boolean);
   const tired = st.slice(0, 5).filter((p) => p.fatigue > 60).length;
@@ -175,6 +177,12 @@ const menuView: Screen = {
   },
 };
 
+/** Round 5: which way rank is heading, when it is far from where the stats belong. */
+function rankDirection(me: import('../../engine/types').Player): string {
+  const gap = belongRr(me) - me.rr;
+  if (Math.abs(gap) < 120) return '';
+  return `<div class="dim mt" style="font-size:12px" data-testid="rank-direction">${gap > 0 ? `You are playing above this rank: your level is about ${esc(rankName(Math.round(belongRr(me))))}, and wins here count for more.` : `This rank is above your level for now (about ${esc(rankName(Math.round(belongRr(me))))}): losses here cost more.`}</div>`;
+}
 // ---------------------------------------------------------------- solo pages
 const rankedView: Screen = {
   render(app) {
@@ -183,10 +191,10 @@ const rankedView: Screen = {
     const last = s.lastMatchId ? w.details[s.lastMatchId] : null; const lastH = s.history[s.history.length - 1];
     const review = s.reviewFor && w.details[s.reviewFor] && isOpen(w, 'review');
     return `${pageHead('Ranked')}
-      <div class="panel"><div class="row between"><div class="rank">${esc(s.placementsLeft > 0 ? 'Unranked' : rankName(me.rr))}</div><div class="dim">${s.placementsLeft > 0 ? `${s.placementsLeft} placement${s.placementsLeft > 1 ? 's' : ''} left` : `<span data-count="rr" data-v="${me.rr % 100}">${me.rr % 100}</span> RR`}</div></div><div class="bar" style="margin-top:8px"><i data-bar="rr" style="width:${me.rr >= 2400 ? 100 : me.rr % 100}%"></i></div></div>
+      <div class="panel"><div class="row between"><div class="rank">${esc(s.placementsLeft > 0 ? 'Unranked' : rankName(me.rr))}</div><div class="dim">${s.placementsLeft > 0 ? `${s.placementsLeft} placement${s.placementsLeft > 1 ? 's' : ''} left` : `<span data-count="rr" data-v="${me.rr % 100}">${me.rr % 100}</span> RR`}</div></div><div class="bar" style="margin-top:8px"><i data-bar="rr" style="width:${me.rr >= 2400 ? 100 : me.rr % 100}%"></i></div>${rankDirection(me)}</div>
       <div class="panel"><h2><span>Focus</span><span class="dim"><b class="num">${f}</b> ${esc(focusWord(f))}</span></h2>
         <div class="bar"><i class="${f < 50 ? 'coral' : ''}" style="width:${f}%"></i></div>
-        <div class="dim" style="font-size:12px;margin-top:6px">${f >= FOCUS.sharpAbove ? 'Sharp. Long sessions wear it down.' : f >= 40 ? 'Fading: a little worse aim and consistency. A break, a drill, or time away.' : 'Tired: you play worse and may start a game tilted. Time away brings it back.'}</div>
+        <div class="dim" style="font-size:12px;margin-top:6px">${f >= FOCUS.sharpAbove ? `Sharp. About ${gamesLeft(f)} more game${gamesLeft(f) === 1 ? '' : 's'} before the tired line.` : f >= 40 ? 'Fading: worse aim and consistency. Sleep brings it back; a break gives a little.' : 'Tired: you play worse and may start a game tilted. Only sleep brings it back.'}</div>
         <button class="btn primary wide mt" data-act="ranked" data-testid="ranked-setup">${icon('play', 'ic s')}Set up a game</button>
         <div class="btns mt"><button class="btn" data-act="rankedAgain" data-testid="ranked-again">Same as last time<span class="bsub">${esc(planLabel(currentPlan(w)))} · ${s.autoplay === false ? 'Play it' : 'Autopilot'}</span></button><button class="btn" data-act="takeBreak" data-testid="break">Take a break</button></div>
         ${lastH ? `<div class="row between mt"><span class="dim" style="font-size:13px">Last: <span class="${lastH.win ? 'lime' : 'coral'}">${lastH.win ? 'Win' : 'Loss'}</span> on ${esc(cap(lastH.map))}, ${lastH.k}/${lastH.d}/${lastH.a}, ${lastH.rrDelta >= 0 ? '+' : '\u2212'}${Math.abs(lastH.rrDelta)} RR</span>${last ? `<button class="btn small" data-act="open" data-arg="result|${s.lastMatchId}">${icon('film', 'ic s')}Result</button>` : ''}</div>` : ''}
@@ -246,7 +254,7 @@ const nextView: Screen = {
       const oppId = oppOf(w, m); const opp = w.orgs[oppId]; const c = w.comps[m.compId];
       const pc = winChance(w, m, o.id); const ready = m.at <= now;
       next = `<div class="panel next" data-testid="next-match"><h2><span>${esc(c?.name ?? '')} · ${esc(m.label)}</span><span class="dim">bo${m.bo}${m.map ? ` · ${esc(cap(m.map))}` : ''}${c?.lan ? ' · on stage' : ' · online'}</span></h2>
-        <div class="vs"><div class="team">${mono(o.name, '#C8F250')}<span>${esc(o.tag)}</span></div><div class="countdown">${ready ? (m.key ? 'Ready' : 'Live') : dur(m.at - now)}</div><div class="team">${esc(opp?.tag ?? '?')}${opp ? mono(opp.name, opp.color) : ''}</div></div>
+        <div class="vs"><div class="team">${mono(o.name, '#C8F250')}<span>${esc(o.tag)}</span></div><div class="countdown">${ready ? (m.key ? 'Ready' : 'Live') : cap(whenDay(w, m.at))}</div><div class="team">${esc(opp?.tag ?? '?')}${opp ? mono(opp.name, opp.color) : ''}</div></div>
         <div><div class="row between dim" style="font-size:12px;margin-bottom:4px"><span>Win chance ${Math.round(pc * 100)}%</span><span>${esc(opp?.name ?? '')}${opp?.isRival ? ' · rival' : ''}</span></div><div class="wcbar"><i style="width:${pc * 100}%"></i><i style="width:${(1 - pc) * 100}%"></i></div></div>
         ${rivalsLine(app, oppId)}
         ${ready && m.key ? `<div class="btns"><button class="btn primary" data-act="watchMatch" data-arg="${m.id}">${icon('play', 'ic s')}Watch live</button><button class="btn" data-act="instantMatch" data-arg="${m.id}">Result only</button></div>` :
@@ -265,7 +273,7 @@ const staffPage: Screen = {
     const w = app.w!;
     return `${pageHead('Staff and scouts')}
       <div class="panel"><h2><span>Staff</span><button class="btn small" data-act="open" data-arg="staffMarket">Hire</button></h2>${w.staff.map((s) => `<div class="kv"><span class="row">${mono(s.name, s.color)}<span>${esc(s.name)}<div class="dim" style="font-size:12px">${esc(s.role)}${s.formerPlayer ? ' · your old self' : ''}</div></span></span><span class="n">${s.skill}</span></div>`).join('') || '<div class="dim">No coach, analyst or psychologist.</div>'}</div>
-      <div class="panel"><h2><span>Scouts</span><button class="btn small" data-act="open" data-arg="scout">Send</button></h2>${w.scouts.map((s) => `<div class="kv"><span class="row">${mono(s.name, s.color)}<span>${esc(s.name)}<div class="dim" style="font-size:12px">skill ${s.skill}${s.trip ? ` · back in ${dur(s.trip.doneAt - app.now())}` : ' · at home'}</div></span></span><span class="n">${money(s.wage)}/wk</span></div>`).join('')}</div>`;
+      <div class="panel"><h2><span>Scouts</span><button class="btn small" data-act="open" data-arg="scout">Send</button></h2>${w.scouts.map((s) => `<div class="kv"><span class="row">${mono(s.name, s.color)}<span>${esc(s.name)}<div class="dim" style="font-size:12px">skill ${s.skill}${s.trip ? ` · back ${whenDay(w, s.trip.doneAt)}` : ' · at home'}</div></span></span><span class="n">${money(s.wage)}/wk</span></div>`).join('')}</div>`;
   },
 };
 
@@ -276,7 +284,17 @@ const newsView: Screen = {
     const seen = Number(localStorage.getItem('fs.newsSeen') ?? 0);
     const items = w.feed.slice(-80).reverse();
     localStorage.setItem('fs.newsSeen', String(w.feed[w.feed.length - 1]?.id ?? 0));
-    return `${pageHead('News')}<div class="panel feed"><div class="list">${items.map((f) => `<div class="li ${f.id > seen && f.important ? 'unread' : ''}"><span class="when">${ago(app.now() - f.at)}</span><div class="main" style="white-space:normal">${esc(f.text ?? f.key)}</div></div>`).join('') || '<div class="dim">Nothing yet.</div>'}</div></div>`;
+    // round 5: the news is "Overnight" (since yesterday morning) and "This week", in days, not real time
+    const d = dayOf(w);
+    const night = items.filter((f) => f.at >= morningOf(w, d - 1));
+    const week = items.filter((f) => f.at < morningOf(w, d - 1) && f.week === w.week);
+    const older = items.filter((f) => f.at < morningOf(w, d - 1) && f.week !== w.week).slice(0, 30);
+    const when = (f: typeof items[number]) => { const k = d - dayOf(w, f.at); return k <= 0 ? 'today' : k === 1 ? 'yesterday' : `${k} days ago`; };
+    const list = (xs: typeof items) => xs.map((f) => `<div class="li ${f.id > seen && f.important ? 'unread' : ''}"><span class="when">${when(f)}</span><div class="main" style="white-space:normal">${esc(f.text ?? f.key)}</div></div>`).join('');
+    return `${pageHead('News')}
+      <div class="panel feed" data-testid="news-overnight"><h2><span>Overnight</span></h2><div class="list">${list(night) || '<div class="dim">Quiet night.</div>'}</div></div>
+      ${week.length ? `<div class="panel feed"><h2><span>This week</span></h2><div class="list">${list(week)}</div></div>` : ''}
+      ${older.length ? `<details class="panel feed"><summary>Earlier</summary><div class="list">${list(older)}</div></details>` : ''}`;
   },
 };
 /** Round 5: replaced by the overnight screen (day.ts). */

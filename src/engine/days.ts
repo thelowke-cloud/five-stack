@@ -71,3 +71,9 @@ export function gamesLeft(focus: number, cost = FOCUS.ranked): number { return M
 
 export type { Rng };
 void Rng;
+
+/** Day wording for a future moment: "today", "tomorrow", "in 3 days". */
+export function whenDay(w: World, at: number): string {
+  const n = dayOf(w, at) - dayOf(w);
+  return n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`;
+}

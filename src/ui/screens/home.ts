@@ -38,7 +38,7 @@ export const actions: Screen['actions'] = {
     const s = app.w!.solo;
     await queueRanked(app, { plan: { ...currentPlan(app.w!) }, played: s.autoplay === false, agent: s.agentPick });
   },
-  takeBreak: (app) => { const n = takeBreak(app.w!, app.now()); toast(n >= 4 ? `A break. Focus +${n}.` : `Another break. Only +${n} this time: time away is what really helps.`); app.render(); },
+  takeBreak: (app) => { const n = takeBreak(app.w!, app.now()); toast(n >= 4 ? `A break. Focus +${n}.` : `Another break. Only +${n} this time: only sleep really brings focus back.`); app.render(); },
   weekFocus: (app, k) => { app.w!.solo.weekFocus = k as StatKey; toast(`${STAT_LABEL[k as StatKey]} is this week\u2019s focus.`); app.render(); },
   instantMatch: async (app, id) => {
     const w = app.w!; const m = w.matches[id];

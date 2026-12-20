@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { shots, clearOverlays, freshStart, toMenu, openFromMenu, away, tap } from './helpers';
 
-test('new save: title, solo stage, form a team, first team match, 8 hours away', async ({ page }, info) => {
+test('new save: title, solo stage, form a team, first team match, a week of real time changes nothing, sleep', async ({ page }, info) => {
   const dir = shots(info.project.name);
   const errors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -127,32 +127,30 @@ test('new save: title, solo stage, form a team, first team match, 8 hours away',
   const comp = page.locator('[data-arg^="comp|"]');
   if (await comp.count()) { await comp.first().click(); await page.waitForTimeout(250); await page.screenshot({ path: `screenshots/${dir}/18-competition.png`, fullPage: true }); }
 
-  // close the app, then open it again eight hours later: title screen, Continue, catch-up, the summary
+  // round 5: close the app, move the system clock a week on, open it again: nothing has changed; then Sleep moves a day
   await toMenu(page);
-  const weekBefore = await page.evaluate(() => (window as any).__fs.app.w.week);
-  // the feed keeps its last 400 items, so compare the newest item's id, not the length
-  const feedBefore = await page.evaluate(() => (window as any).__fs.app.w.feedSeq as number);
+  const before = await page.evaluate(() => { const w = (window as any).__fs.app.w; return { week: w.week, day: w.day, now: w.now, feed: w.feedSeq }; });
   await page.evaluate(() => (window as any).__fs.app.flushSave());
   await page.waitForTimeout(300);
   await page.goto('about:blank');
-  await page.addInitScript((ms) => {
-    if (location.origin === 'null' || sessionStorage.getItem('fs.shifted')) return;
-    localStorage.setItem('fs.clockOffset', String(Number(localStorage.getItem('fs.clockOffset') ?? 0) + ms));
-    sessionStorage.setItem('fs.shifted', '1');
-  }, 8 * 3600_000);
+  await page.clock.install({ time: Date.now() + 7 * 24 * 3600_000 });
   await page.goto('/');
   await expect(page.locator('[data-testid="title"]')).toBeVisible();
   await page.click('[data-testid="t-continue"]');
-  await expect(page.locator('[data-testid="away"]')).toBeVisible({ timeout: 60_000 });
-  const weekAfter = await page.evaluate(() => (window as any).__fs.app.w.week);
-  const feedAfter = await page.evaluate(() => (window as any).__fs.app.w.feedSeq as number);
-  expect(weekAfter).toBeGreaterThan(weekBefore);
-  expect(feedAfter).toBeGreaterThan(feedBefore);
-  await page.screenshot({ path: `screenshots/${dir}/20-after-8h.png`, fullPage: true });
-  const moments = page.locator('.moment'); if (await moments.count()) await page.screenshot({ path: `screenshots/${dir}/21-moment.png` });
-  const card = page.locator('.sheet .drama'); if (await card.count()) await page.screenshot({ path: `screenshots/${dir}/22-drama-card.png` });
+  await expect(page.locator('[data-testid="menu"]')).toBeVisible();
+  const after = await page.evaluate(() => { const w = (window as any).__fs.app.w; return { week: w.week, day: w.day, now: w.now, feed: w.feedSeq }; });
+  expect(after).toEqual(before);
+  await page.screenshot({ path: `screenshots/${dir}/20-menu-day.png`, fullPage: true });
   await clearOverlays(page);
-  await page.click('[data-act="menu"]');
+  await page.evaluate(() => { const a = (window as any).__fs.app; a.confirm = null; a.render(); });
+  await page.click('[data-testid="sleep"]');
+  if (await page.locator('[data-act="confirmYes"]').count()) await page.click('[data-act="confirmYes"]');
+  await expect(page.locator('[data-testid="overnight"]')).toBeVisible();
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `screenshots/${dir}/21-overnight.png`, fullPage: true });
+  const slept = await page.evaluate(() => (window as any).__fs.app.w.day);
+  expect(slept).toBeGreaterThan(before.day ?? 0);
+  await page.click('[data-testid="overnight-done"]');
   await expect(page.locator('[data-testid="menu"]')).toBeVisible();
   expect(errors).toEqual([]);
 });
