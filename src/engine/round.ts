@@ -693,7 +693,8 @@ export class RoundSim {
       // Tempo hits the same few entries over and over: its rush and execute through them are drilled too
       const styleDrill = p.side === 'atk' ? (this.as === 'structure' ? this.qa * ST.sDrill : this.as === 'tempo' && p.task === 'exec' ? this.qa * ST.tDrill : 0) : 0;
       // a play the team knows well is drilled too: its route's angles are checked by habit
-      const drill = Math.max(styleDrill, p.side === 'atk' && this.atkPlay && p.task === 'exec' ? this.famA * PLAYK.drill : 0);
+      // (an execute or a split; a rush lives on speed, not on checking angles)
+      const drill = Math.max(styleDrill, p.side === 'atk' && (this.atkPlay?.kind === 'exec' || this.atkPlay?.kind === 'split') && p.task === 'exec' ? this.famA * PLAYK.drill : 0);
       if (clearing && this.spots.common[q.node]) { const f = Math.max(sense / 100, drill); turn *= 1 - VIS.preaim * f; reaction -= VIS.preaimReact * f; }
       if (this.spots.off[q.node]) { turn += VIS.offTurn * (1 - (clearing ? drill * ST.sDrillOff : 0)); reaction += VIS.offReact * (1 - (clearing ? drill * ST.sDrillOff : 0)); }
       if (this.spots.open[q.node] && (q.task === 'rotate' || q.task === 'fallback' || q.task === 'hunt' || q.task === 'fetch')) reaction -= VIS.openReact;

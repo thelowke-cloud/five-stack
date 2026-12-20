@@ -711,7 +711,7 @@ export function skinSetBonus(w: World): number {
 export function teamFeatures(w: World, orgId: string, map?: string): number[] {
   const o = w.orgs[orgId];
   const st = o ? o.roster.slice(0, 5).map((id) => w.players[id]).filter(Boolean) : [];
-  if (!st.length) return [30, 30, 30, 30, 30, 30, 30, 0, 0];
+  if (!st.length) return [30, 30, 30, 30, 30, 30, 30, 0, 0, 0, 0];
   // the same agent-proficiency cost the full sim applies (off-role agents hurt utility, aim and sense)
   const comp = pickComp(st, w.patch, o!.isUser ? (w as World & { agentPicks?: Record<string, string> }).agentPicks ?? {} : {});
   const prof = new Map(st.map((p, i) => [p.id, profOn(p, comp[i])]));
@@ -733,6 +733,10 @@ export function teamFeatures(w: World, orgId: string, map?: string): number[] {
   f.push(mv.length >= 2 ? (mv[0] + mv[1]) / 2 - mv.reduce((a, b) => a + b, 0) / mv.length : 0);
   // reaction, in stat-point units (2 ms faster is about one point); tiredness slows it as in the full sim
   f.push(st.reduce((s, p) => s + (250 - reactOf(p, w.week) - p.fatigue * 0.35) / 2, 0) / st.length);
+  // the playbook on this map (or the pool's average) and experience there, in points (round 4)
+  const maps = map ? [map] : poolOf(w);
+  const ms = maps.map((m) => mapStrength(w, o!, m));
+  f.push(ms.reduce((a, x) => a + x.depth, 0) / ms.length * 100, ms.reduce((a, x) => a + x.exp, 0) / ms.length * 100);
   return f;
 }
 
@@ -759,7 +763,7 @@ function mapWinP(p: number): number {
 
 export function quickWeights(level: number): number[] {
   const bands = (QUICKFIT as { bands: { level: number; w: Record<string, number> }[] }).bands;
-  const keys = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl', 'star', 'react'];
+  const keys = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl', 'star', 'react', 'book', 'exp'];
   const calib = (QUICKFIT as { calib?: number }).calib ?? 1;
   const vec = (b: { w: Record<string, number> }) => keys.map((k) => (b.w[k] ?? 0) * calib);
   if (level <= bands[0].level) return vec(bands[0]);

@@ -1,6 +1,8 @@
 // Save to IndexedDB with a version number and a migration path. Export and import a save file.
 import { reactOf } from '../engine/player';
 import { SAVE_VERSION, type World, emptyLedger } from '../engine/world';
+import { START_POOL } from '../engine/maps/maps';
+import { starterBook } from '../engine/plays';
 
 const DB = 'five-stack';
 const STORE = 'saves';
@@ -72,6 +74,15 @@ export function migrate(raw: Record<string, unknown>): World {
     // v5 (perception round): every player gets a reaction time, derived from current aim and age
     for (const p of Object.values(w.players)) reactOf(p, w.week);
     v = 5;
+  }
+  if (v < 6) {
+    // v6 (round 4): the map pool (the five maps the save already knew), your playbook (starter plays; bots derive
+    // theirs), and no stored plan for a match that may no longer exist
+    w.pool ??= [...START_POOL];
+    const me = w.userOrgId ? w.orgs[w.userOrgId] : null;
+    if (me && !me.book) me.book = starterBook(undefined, w.pool);
+    w.vetoPlan = undefined; w.lineupFor = undefined;
+    v = 6;
   }
   w.version = SAVE_VERSION;
   return w;

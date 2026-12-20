@@ -148,7 +148,7 @@ export function activeOn(book: Book | undefined, map: string, side: 'atk' | 'def
 
 /** The caller's choice for this round, from the active set: what fits the economy, what has worked this map, what
  *  the team plays well, what the read of the opponent suggests, and (preparation) a set answer. */
-export interface PickCtx { pistol: boolean; oppSaving: boolean; mem: TeamMemory; igl: number; blend?: StyleBlend; favSite?: 'A' | 'B'; answer?: string; last?: string }
+export interface PickCtx { pistol: boolean; oppSaving: boolean; mem: TeamMemory; igl: number; blend?: StyleBlend; favSite?: 'A' | 'B'; lightSite?: 'A' | 'B'; answer?: string; last?: string }
 export function pickPlay(list: PlayPick[], ctx: PickCtx, rng: Rng): PlayPick | null {
   if (!list.length) return null;
   const w = list.map((x) => {
@@ -163,6 +163,8 @@ export function pickPlay(list: PlayPick[], ctx: PickCtx, rng: Rng): PlayPick | n
     // the read: they favour a site, so stack or crossfire it
     if (ctx.favSite && p.def && (p.def.cross === ctx.favSite || (p.kind === 'stack' && p.id.endsWith(ctx.favSite)))) k *= 2.2;
     if (ctx.answer === x.id) k *= 3;
+    // the attack's read: they have been stacking one site, so hit the other
+    if (ctx.lightSite && p.side === 'atk' && !p.pistol && !p.antiSave) k *= siteOf(p) === ctx.lightSite ? 2 : 0.6;
     return k;
   });
   if (w.every((x) => x <= 0)) {

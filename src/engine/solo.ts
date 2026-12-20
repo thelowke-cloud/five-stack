@@ -223,7 +223,7 @@ function quickRankedResult(w: World, mine: Player[], foes: Player[], rng: Rng, p
   // focus and the plan: the shifts measured in the full sim (plan.ts PLAN_EDGE), on the logit and on your rating
   const f = (ps: Player[]) => ['aim', 'sense', 'util', 'clutch', 'cons', 'comms'].map((k) => ps.reduce((s, p) => s + (p.stats as unknown as Record<string, number>)[k], 0) / ps.length);
   const quick = (ps: Player[]) => ps.reduce((s, p) => s + (250 - reactOf(p, w.week)) / 2, 0) / ps.length;
-  const fa = [...f(mine), Math.max(...mine.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0, quick(mine)], fb = [...f(foes), Math.max(...foes.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0, quick(foes)];
+  const fa = [...f(mine), Math.max(...mine.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0, quick(mine), 0, 0], fb = [...f(foes), Math.max(...foes.map((p) => (p.stats.comms + p.stats.sense) / 2)), 0, quick(foes), 0, 0];
   const wt = quickWeights((fa[0] + fb[0]) / 2);
   const lobbyD = (foes.reduce((s, p) => s + p.rr, 0) / foes.length - mine[0].rr) / 150;
   let z = rng.gauss(0, MAP_NOISE) + planEdge(mine[0], pl.plan, lobbyD) + focusEdge(pl.focus);

@@ -2,6 +2,7 @@
 // on team stat differences. Output: src/engine/quickfit.json
 import { Rng, clamp } from '../src/engine/rng';
 import { genPlayer, marketValue, reactOf } from '../src/engine/player';
+import { libraryOf, playById, type Book } from '../src/engine/plays';
 import { playMap, DEFAULT_ORDERS, type MatchSide } from '../src/engine/match';
 import { makePatch } from '../src/engine/agents';
 import { MAP_IDS } from '../src/engine/maps/maps';
@@ -11,7 +12,7 @@ import { STAT_KEYS } from '../src/engine/types';
 import type { Player } from '../src/engine/types';
 import { matchupEdge, norm, newProfile, sampleRec, estimate, STYLE_IDS, type StyleBlend } from '../src/engine/style';
 
-const FEATS = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl', 'star', 'react'] as const;
+const FEATS = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms', 'igl', 'star', 'react', 'book', 'exp'] as const;
 const patch = makePatch(1, 1);
 const N = +(process.argv[2] ?? 260);
 const archs = ['fragger', 'support', 'caller', 'anchor', 'flex'] as const;
@@ -47,6 +48,21 @@ function study(me: ReturnType<typeof side>, opp: ReturnType<typeof side>, k: num
   me.read = { siteA, pistolA: e.pistolA.mid, pistolConf: e.pistolA.lo > 0.5 || e.pistolA.hi < 0.5 ? clamp(1 - (e.pistolA.hi - e.pistolA.lo), 0, 1) : 0, fav, conf };
   return conf * (0.5 + me.analyst * 0.5);
 }
+/** A random playbook: k plays a side on every map at one familiarity; depth as mapStrength counts it (points). */
+function randBook(rng: Rng): { book: Book; depth: number } {
+  const k = rng.int(2, 7), fam = rng.range(0.15, 0.95);
+  const b: Book = { owned: [], active: {}, fam: {} };
+  for (const m of MAP_IDS) {
+    b.active[m] = { atk: [], def: [] };
+    for (const s of ['atk', 'def'] as const) {
+      const lib = libraryOf(m).filter((p) => p.side === s);
+      const chosen = [...lib.filter((p) => p.pistol).slice(0, 1), ...rng.shuffle(lib.filter((p) => !p.pistol)).slice(0, k)];
+      b.active[m][s] = chosen.map((p) => p.id); for (const p of chosen) { b.owned.push(p.id); b.fam[p.id] = fam; }
+    }
+  }
+  return { book: b, depth: Math.min(1, k / 4) * fam * 100 };
+}
+void playById;
 function feats(ps: Player[], iglId: string): number[] {
   const m = (k: string) => ps.reduce((s, p) => s + (p.stats as Record<string, number>)[k], 0) / ps.length;
   const igl = ps.find((p) => p.id === iglId)!;
@@ -80,11 +96,14 @@ for (const lvl of bands) {
   for (let i = 0; i < N; i++) {
     const A = team(rng, lvl, taken), B = team(rng, lvl, taken);
     const sa = side(A, 'A', rng), sb = side(B, 'B', rng);
+    // playbooks and map experience (round 4)
+    const ba = randBook(rng), bb = randBook(rng); sa.book = ba.book; sb.book = bb.book;
+    const ea = rng.next(), eb = rng.next(); sa.mapExp = Object.fromEntries(MAP_IDS.map((m) => [m, ea])); sb.mapExp = Object.fromEntries(MAP_IDS.map((m) => [m, eb]));
     const prepA = study(sa, sb, rng.chance(0.5) ? rng.int(1, 10) : 0, rng), prepB = study(sb, sa, rng.chance(0.5) ? rng.int(1, 10) : 0, rng);
     const edge = matchupEdge(sa.style!.blend, sa.qBy, sb.style!.blend, sb.qBy);
     const map = MAP_IDS[i % MAP_IDS.length];
     const r = playMap(map, sa, sb, { bo: 1, stage: 0, lan: false, patch, seed: `fit${lvl}:${i}`, log: false, week: 0 }, rng.fork(i), (i % 2) as 0 | 1);
-    const fa = feats(A, sa.iglId!), fb = feats(B, sb.iglId!);
+    const fa = [...feats(A, sa.iglId!), ba.depth, ea * 100], fb = [...feats(B, sb.iglId!), bb.depth, eb * 100];
     const diff = [...fa.map((v, j) => gapFeature(v - fb[j])), edge * 10, (prepA - prepB) * 10]; // scaled so plain gradient descent converges
     for (const rd of r.rounds) { X.push(diff); y.push(rd.winner === 0 ? 1 : 0); }
   }

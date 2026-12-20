@@ -163,6 +163,19 @@ function addDelta(s: Stats, d: StatDelta, mult = 1): void { for (const k of STAT
 
 /** Map veto. Teams value maps by practice minus what they know of the opponent. */
 /** The veto order for a series: bo1 bans down to one map, bo3 bans two and picks two, bo5 picks four. Team 0 starts. */
+/** The defence caller's read of this map so far: if their hits lean clearly to one site, stack or cross it. A good
+ *  caller reads it sooner. A team with few plays gets read; one with many does not. */
+export function liveRead(mem: TeamMemory, igl: number): 'A' | 'B' | undefined {
+  const d = mem.oppSiteHits.A - mem.oppSiteHits.B;
+  const need = 2.6 - igl / 50;
+  return d >= need ? 'A' : d <= -need ? 'B' : undefined;
+}
+/** The attack caller's read: the site they have been leaving light (from how many defenders it has met there). */
+export function lightRead(mem: TeamMemory, igl: number): 'A' | 'B' | undefined {
+  const d = mem.oppStack.A - mem.oppStack.B;
+  const need = 1.4 - igl / 120;
+  return d >= need ? 'B' : d <= -need ? 'A' : undefined;
+}
 /** Online texture (round 4): never more than a nuisance. */
 export const ONLINE = { pause: 0.012, lagMs: 14, lagByTier: { open: 0.07, intermediate: 0.05, advanced: 0.03 } as Record<string, number> };
 export function vetoSeq(bo: 1 | 3 | 5): ('ban' | 'pick')[] { return bo === 1 ? ['ban', 'ban', 'ban', 'ban'] : bo === 3 ? ['ban', 'ban', 'pick', 'pick'] : ['pick', 'pick', 'pick', 'pick']; }
@@ -541,7 +554,8 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
       }
       // the caller picks this round's play from the team's active set (no book: improvised as before)
       const pp = pickPlay(activeOn(me.book, map, sideOf(ti)), { pistol, oppSaving: buys[1 - ti] === 'eco', mem: mem[ti], igl: tin.igl, blend: tin.style?.blend ?? me.style?.blend,
-        favSite: sideOf(ti) === 'def' && me.read && me.read.conf >= 0.5 ? me.read.fav[map] : undefined, answer: sideOf(ti) === 'def' ? me.answer?.[map] : undefined, last: (mem[ti] as TeamMemory & { lastPlay?: string }).lastPlay }, rng);
+        favSite: sideOf(ti) === 'def' ? (me.read && me.read.conf >= 0.5 ? me.read.fav[map] : undefined) ?? liveRead(mem[ti], tin.igl) : undefined, answer: sideOf(ti) === 'def' ? me.answer?.[map] : undefined,
+        lightSite: sideOf(ti) === 'atk' ? lightRead(mem[ti], tin.igl) : undefined, last: (mem[ti] as TeamMemory & { lastPlay?: string }).lastPlay }, rng);
       if (pp) {
         tin.play = pp;
         const d = playById(pp.id)!;
