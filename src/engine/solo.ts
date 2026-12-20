@@ -6,7 +6,7 @@ import { PACING } from './pacing';
 import { overall, rankName, rankTier, IMMORTAL3_RR, levelForRR, wageAsk, reactOf } from './player';
 import { gapFeature, playMatch, DEFAULT_ORDERS, type MatchSide, type MatchResult, type MatchCtx } from './match';
 import { MAP_IDS } from './maps/maps';
-import { feed, moment, nid, rngOf, saveRng, pickIgl, weekStart, quickWeights, MAP_NOISE } from './game';
+import { feed, moment, nid, rngOf, saveRng, pickIgl, weekStart, quickWeights, MAP_NOISE, poolOf } from './game';
 import { traitNum } from './traits';
 import { addTrack, TRACK_POINTS } from './unlocks';
 import { defaultPlan, focusOf, spendFocus, tiltChance, planGrowth, focusEdge, planRatingEdge, applyGains, planLines, newTally, planEdge, FOCUS, type MatchPlan, type Gain, type PlanTally } from './plan';
@@ -133,7 +133,7 @@ export function prepareRanked(w: World, now: number, opts: RankedOpts = {}): Ran
   const warm = Math.min(2, (w.solo.warmup ?? 0) + (w.solo.endedOnWin ? 1 : 0));
   const tilted = rng.chance(tiltChance(focus));
   A.plan = { playerId: me.id, plan, focus, warmup: warm, tiltStart: tilted };
-  const map = opts.map && MAP_IDS.includes(opts.map) ? opts.map : rng.pick(MAP_IDS);
+  const map = opts.map && poolOf(w).includes(opts.map) ? opts.map : rng.pick(poolOf(w));
   const id = nid(w, 'rk');
   const ctx: MatchCtx = { bo: 1, stage: 0, lan: false, fixedMap: map, patch: w.patch, seed: `${w.seed}:${id}`, log: true, week: w.week, ...(opts.agent ? { forcedAgents: { [me.id]: opts.agent } } : {}) };
   return { A, B, ctx, quick: () => quickRankedResult(w, [me, ...mates], foes, rng, A.plan!), finish: (res) => finishRanked(w, now, res, { rng, me, mates, map, id, plan, played, focus, tilted, warm }) };

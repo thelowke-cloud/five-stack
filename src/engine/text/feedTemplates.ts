@@ -282,6 +282,34 @@ export const FEED: Record<string, string[]> = {
     '{org} have changed how they play. Old reviews are out of date.',
     '{org} look different lately. Someone rewrote the playbook.',
   ],
+  poolNext: [
+    'Next season the map pool changes: {oldmap} leaves, {newmap} comes in.',
+    'Announced: {newmap} replaces {oldmap} in the pool next season.',
+  ],
+  poolNow: [
+    '{newmap} is in the pool, {oldmap} is out. Every book on {newmap} starts thin.',
+    'New season, new pool: {newmap} in, {oldmap} out.',
+  ],
+  loadAsk: [
+    '{player} asks for a break. The load is showing.',
+    '{player} is running on empty and says so.',
+  ],
+  loadBurnout: [
+    '{player} is burnt out and steps away for {n} weeks.',
+    'Burnout: {player} is out for {n} weeks.',
+  ],
+  loadWristWarn: [
+    '{player} is icing a wrist after practice. Worth watching.',
+    '{player} mentions a sore wrist. Rest would help.',
+  ],
+  loadWrist: [
+    '{player} hurts a wrist and is out for {n} weeks.',
+    'Wrist injury: {player} misses {n} weeks.',
+  ],
+  loadBack: [
+    '{player} is back in the server.',
+    '{player} is fit again.',
+  ],
   playLearned: [
     '{who} brings a new play: {play}. Unfamiliar for now.',
     'New in the book from {who}: {play}.',

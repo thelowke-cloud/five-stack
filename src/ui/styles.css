@@ -385,3 +385,15 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .play-row .main { flex: 1; min-width: 0; background: none; border: 0; padding: 4px 0; text-align: left; color: inherit; cursor: pointer; }
 .play-row.locked .main { color: var(--dim); }
 .bar.fam { width: 64px; flex: none; }
+.bm.mine { border-color: var(--lime); }
+.bm .opp-link { display: flex; justify-content: space-between; width: 100%; padding: 4px 8px; gap: 6px; background: none; border: 0; border-top: 1px solid var(--line); color: var(--text); font: inherit; cursor: pointer; }
+.bm .opp-link:first-child { border-top: 0; }
+/* stage matches (round 4): a frame, the event, a crowd that reacts to big rounds */
+.live.onstage { box-shadow: inset 0 0 0 2px rgba(242,193,78,0.35); border-radius: 14px; }
+.stagebar { display: flex; justify-content: space-between; font: 600 12px var(--num); color: var(--gold); padding: 4px 8px; letter-spacing: .04em; }
+.crowd { display: flex; gap: 3px; height: 10px; padding: 0 8px; align-items: flex-end; }
+.crowd i { flex: 1; height: 4px; border-radius: 2px; background: rgba(242,193,78,0.35); }
+.crowd.cheer i { animation: cheer 1.4s ease-out; }
+.crowd.cheer i:nth-child(3n) { animation-delay: .08s; } .crowd.cheer i:nth-child(3n+1) { animation-delay: .16s; }
+@keyframes cheer { 0% { height: 4px; } 25% { height: 10px; background: var(--gold); } 100% { height: 4px; } }
+@media (prefers-reduced-motion: reduce) { .crowd.cheer i { animation: none; background: var(--gold); } }

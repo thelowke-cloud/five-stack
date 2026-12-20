@@ -47,6 +47,8 @@ export interface MatchSide {
   move?: import('./plan').Movement;  // team-wide movement call (balance checks)
   book?: Book;                // the team's playbook: active plays per map and side, familiarity per play (plays.ts)
   answer?: Record<string, string>;   // preparation: per map, the defence play set as the answer to what they run
+  mapExp?: Record<string, number>;   // 0..1 how much the team has played each map lately (knows its usual spots)
+  mapSubs?: Record<string, { inId: string; outId: string }>;  // the sixth player: a map specialist in for one map
   adapt?: boolean;            // changes style between maps toward what beats the opponent
   /** What this side's preparation says about the opponent (from reviewed records, never the truth). */
   read?: { siteA: Record<string, number>; pistolA: number; pistolConf: number; fav: Record<string, 'A' | 'B'>; conf: number };
@@ -62,6 +64,9 @@ export interface MatchCtx {
   stage: number;     // 0..1 pressure
   lan: boolean;
   fixedMap?: string; // ladder rotating map
+  pool?: string[];   // the season's map pool (round 4); all maps when not given
+  vetoPlan?: MatchResult['veto'];   // a veto already made (your interactive veto)
+  online?: { pause: number; lag: string[] };   // online texture: chance of a technical pause per round; players with a bad connection
   patch: Patch;
   seed: string;
   log: boolean;      // keep round event logs
@@ -85,6 +90,7 @@ export interface RoundSummary {
   clutch: { id: string; vs: number; won: boolean } | null;
   timeout: 0 | 1 | null;
   plays?: [string | null, string | null];   // the play each team ran this round (by team index)
+  pause?: 'tech';       // a technical pause before this round (online)
   events?: RoundEvent[];
   names?: string[];     // 10 names in sim index order
   ids?: string[];
@@ -156,21 +162,25 @@ export function ageAt(p: Player, week: number, weeksPerYear: number): number { r
 function addDelta(s: Stats, d: StatDelta, mult = 1): void { for (const k of STAT_KEYS) if (d[k]) s[k] += d[k]! * mult; }
 
 /** Map veto. Teams value maps by practice minus what they know of the opponent. */
-export function veto(a: MatchSide, b: MatchSide, bo: 1 | 3 | 5, rng: Rng): MatchResult['veto'] {
-  const pool = [...MAP_IDS];
+/** The veto order for a series: bo1 bans down to one map, bo3 bans two and picks two, bo5 picks four. Team 0 starts. */
+/** Online texture (round 4): never more than a nuisance. */
+export const ONLINE = { pause: 0.012, lagMs: 14, lagByTier: { open: 0.07, intermediate: 0.05, advanced: 0.03 } as Record<string, number> };
+export function vetoSeq(bo: 1 | 3 | 5): ('ban' | 'pick')[] { return bo === 1 ? ['ban', 'ban', 'ban', 'ban'] : bo === 3 ? ['ban', 'ban', 'pick', 'pick'] : ['pick', 'pick', 'pick', 'pick']; }
+/** One team's ban or pick: its standing orders if it has them, else its strongest map against theirs (a pick) or
+ *  their strongest against its own (a ban), as far as its preparation lets it judge the opponent. */
+export function vetoChoice(t: MatchSide, o: MatchSide, act: 'ban' | 'pick', pool: string[], rng: Rng): string {
+  const prefs = act === 'ban' ? t.orders.mapBans : t.orders.mapPicks;
+  if (!t.orders.vetoAuto && prefs) { const c = prefs.find((m) => pool.includes(m)); if (c) return c; }
+  const val = (m: string) => (t.mapSkill[m] ?? 0.3) - (o.mapSkill[m] ?? 0.3) * (0.4 + 0.6 * t.prep) + rng.range(-0.04, 0.04);
+  const sorted = [...pool].sort((x, y) => val(y) - val(x));
+  return act === 'ban' ? sorted[sorted.length - 1] : sorted[0];
+}
+export function veto(a: MatchSide, b: MatchSide, bo: 1 | 3 | 5, rng: Rng, mapPool: string[] = MAP_IDS): MatchResult['veto'] {
+  const pool = [...mapPool];
   const out: MatchResult['veto'] = [];
-  const val = (t: MatchSide, o: MatchSide, m: string) => (t.mapSkill[m] ?? 0.3) - (o.mapSkill[m] ?? 0.3) * (0.4 + 0.6 * t.prep) + rng.range(-0.04, 0.04);
-  const seq: ('ban' | 'pick')[] = bo === 1 ? ['ban', 'ban', 'ban', 'ban'] : bo === 3 ? ['ban', 'ban', 'pick', 'pick'] : ['pick', 'pick', 'pick', 'pick'];
-  seq.forEach((act, i) => {
+  vetoSeq(bo).forEach((act, i) => {
     const ti = (i % 2) as 0 | 1;
-    const t = ti === 0 ? a : b, o = ti === 0 ? b : a;
-    let choice: string | undefined;
-    const prefs = act === 'ban' ? t.orders.mapBans : t.orders.mapPicks;
-    if (!t.orders.vetoAuto && prefs) choice = prefs.find((m) => pool.includes(m));
-    if (!choice) {
-      const sorted = [...pool].sort((x, y) => val(t, o, y) - val(t, o, x));
-      choice = act === 'ban' ? sorted[sorted.length - 1] : sorted[0];
-    }
+    const choice = vetoChoice(ti === 0 ? a : b, ti === 0 ? b : a, act, pool, rng);
     pool.splice(pool.indexOf(choice), 1);
     out.push({ team: ti, action: act, map: choice });
   });
@@ -245,12 +255,10 @@ function effStats(p: Player, side: MatchSide, ctx: MatchCtx, live: Live, map: st
   // fatigue
   s.aim -= p.fatigue * 0.12; s.cons -= p.fatigue * 0.15; s.sense -= p.fatigue * 0.08; s.comms -= p.fatigue * 0.06; s.util -= p.fatigue * 0.06;
   // stage pressure: composure from clutch and big-match experience
-  const exp = Math.min(1, p.matches / 120);
-  const composure = clamp(1 - p.stats.clutch / 110 - exp * 0.25, 0, 1);
+  // on stage what counts is stage experience: a first time out there is a real test; online, matches played
+  const exp = ctx.lan ? Math.min(1, (p.stageMaps ?? 0) / 20) : Math.min(1, p.matches / 120);
+  const composure = clamp(1 - p.stats.clutch / 110 - exp * (ctx.lan ? 0.35 : 0.25), 0, 1);
   s.aim -= ctx.stage * 9 * composure; s.sense -= ctx.stage * 5 * composure; s.cons -= ctx.stage * 6 * composure;
-  // map practice
-  const ms = side.mapSkill[map] ?? 0.3;
-  s.util += (ms - 0.5) * 16; s.sense += (ms - 0.5) * 10;
   // agent proficiency
   const pr = profOn(p, situ.agent);
   s.util -= (1 - pr) * 26; s.aim -= (1 - pr) * 6; s.sense -= (1 - pr) * 6;
@@ -372,6 +380,9 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     const k = me.read ? me.read.conf * (0.5 + me.analyst * 0.5) * 6 : 0;
     mem[ti].oppSiteHits = { A: siteA * k, B: (1 - siteA) * k };
     mem[ti].oppStack = { A: 0, B: 0 };
+    // experience on the map: the team knows where people usually stand and checks there first (corner checks)
+    const exp = me.mapExp?.[map] ?? 0;
+    if (exp > 0) { const tac0 = mapTactics(getMap(map)); const sp = (mem[ti].spots ??= {}); for (const s of ['A', 'B'] as const) for (const h of tac0.holds[s].slice(0, 3)) sp[h.node] = Math.max(sp[h.node] ?? 0, exp * 2); }
     // the tape also shows where they hold: their usual spots on each site, as sure as the review
     if (me.read && me.read.conf > 0) {
       const tac = mapTactics(getMap(map)), opp = sides[1 - ti];
@@ -409,6 +420,12 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     const pistol = rnd === 1 || rnd === 13;
     if (pistol || (ot && (rnd - 25) % 2 === 0)) {
       for (const t of starters) for (const p of t) { const L = live.get(p.id)!; L.credits = ot ? 5000 : 800; L.loadout = 0; L.armor = 0; L.kept = false; }
+    }
+    // online: now and then a technical pause; it stops whatever momentum either team had
+    let techPause = false;
+    if (ctx.online && !ctx.lan && rnd > 1 && rng.chance(ctx.online.pause)) {
+      techPause = true;
+      for (const t of starters) for (const p of t) { const L = live.get(p.id)!; L.tilt *= 0.5; L.conf *= 0.5; }
     }
     // live calls
     const calls = hook?.({ map: mapIndex, round: rnd, score: [...score] as [number, number] });
@@ -499,7 +516,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
         const isPlan = !!pl && ti === planSide && p.id === pl.playerId;
         if (isPlan) for (const [k, d] of Object.entries(focusPenalty(pl!.focus))) (eff as Record<string, number>)[k] = clamp((eff as Record<string, number>)[k] + (d ?? 0), 1, 100);
         // reaction today: tired, tilted or unfocused players are slower; confidence and a warm-up help a little
-        const reactMs = serverReact(p, ti) + p.fatigue * 0.35 + L.tilt * 0.25 - L.conf * 2 + (isPlan ? Math.max(0, 70 - pl!.focus) * 0.5 : 0);
+        const reactMs = serverReact(p, ti) + p.fatigue * 0.35 + L.tilt * 0.25 - L.conf * 2 + (isPlan ? Math.max(0, 70 - pl!.focus) * 0.5 : 0) + (ctx.online?.lag.includes(p.id) ? ONLINE.lagMs : 0);
         const kit = AGENT_BY_ID[agent].kit;
         const util: Partial<Record<AbilityKind, number>> = {};
         const kinds = Object.keys(kit) as AbilityKind[];
@@ -656,7 +673,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
     rounds.push({
       n: rnd, winner: winTeam, atkTeam, reason: res.reason, opening: res.opening,
       kills: res.kills.map((k) => ({ t: k.t, killer: allIds[k.killer], victim: allIds[k.victim], trade: k.trade, first: k.first })),
-      planted: res.planted, buy: buys, clutch, timeout: timeoutBy, plays: (atkTeam === 0 ? [res.plays[0], res.plays[1]] : [res.plays[1], res.plays[0]]) as [string | null, string | null], score: [...score] as [number, number], calls: res.calls,
+      planted: res.planted, buy: buys, clutch, timeout: timeoutBy, ...(techPause ? { pause: 'tech' as const } : {}), plays: (atkTeam === 0 ? [res.plays[0], res.plays[1]] : [res.plays[1], res.plays[0]]) as [string | null, string | null], score: [...score] as [number, number], calls: res.calls,
       st: (atkTeam === 0 ? [res.styles[0], res.styles[1]] : [res.styles[1], res.styles[0]]) as [StyleId | null, StyleId | null], site: res.site, fc: Math.round(res.firstContactT * 10) / 10,
       ...(res.clutchP >= 0 ? { clutchT: Math.round(res.clutchT * 10) / 10, clutchMode: res.clutchMode ?? undefined } : {}),
       ...(ctx.log ? { events: res.events, names, ids: allIds, seed } : {}),
@@ -691,7 +708,7 @@ export function playMap(map: string, A: MatchSide, B: MatchSide, ctx: MatchCtx, 
 
 export function playMatch(A: MatchSide, B: MatchSide, ctx: MatchCtx, hook?: LiveHook): MatchResult {
   const rng = new Rng(`match:${ctx.seed}`);
-  const v: MatchResult['veto'] = ctx.fixedMap ? [{ team: null, action: 'decider', map: ctx.fixedMap }] : veto(A, B, ctx.bo, rng);
+  const v: MatchResult['veto'] = ctx.fixedMap ? [{ team: null, action: 'decider', map: ctx.fixedMap }] : ctx.vetoPlan ?? veto(A, B, ctx.bo, rng, ctx.pool);
   let order: { map: string; by: 0 | 1 | null }[];
   if (ctx.fixedMap) order = [{ map: ctx.fixedMap, by: null }];
   else if (ctx.bo === 1) order = [{ map: v[v.length - 1].map, by: null }];
@@ -702,7 +719,9 @@ export function playMatch(A: MatchSide, B: MatchSide, ctx: MatchCtx, hook?: Live
   let curA = A, curB = B;
   for (let i = 0; i < order.length && mapScore[0] < need && mapScore[1] < need; i++) {
     const firstAtk: 0 | 1 = order[i].by === null ? (rng.chance(0.5) ? 0 : 1) : ((1 - order[i].by!) as 0 | 1);
-    const r = playMap(order[i].map, curA, curB, ctx, rng.fork(i), firstAtk, hook, i, order[i].by);
+    // a map specialist comes in for this map only; swapping between maps costs nothing
+    const sub = (s: MatchSide): MatchSide => { const x = s.mapSubs?.[order[i].map]; const inP = x && s.bench.find((p) => p.id === x.inId); return x && inP && s.players.some((p) => p.id === x.outId) ? { ...s, players: s.players.map((p) => (p.id === x.outId ? inP : p)), bench: s.bench.map((p) => (p.id === x.inId ? s.players.find((q) => q.id === x.outId)! : p)), iglId: s.iglId === x.outId ? inP.id : s.iglId } : s; };
+    const r = playMap(order[i].map, sub(curA), sub(curB), ctx, rng.fork(i), firstAtk, hook, i, order[i].by);
     maps.push(r);
     mapScore[r.winner]++;
     // teams that adapt move toward the style that beats what the opponent just played

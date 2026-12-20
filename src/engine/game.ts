@@ -5,8 +5,10 @@ import { PACING, TIER_LEVEL, type TierKey } from './pacing';
 import { starChemistry, genPlayer, overall, developWeek, weeklyRecovery, ageOf, wageAsk, IMMORTAL3_RR, rankTier, rankName, absenceChance, marketValue, reactOf } from './player';
 import { makeOrgName, makePersonName, REGIONS } from './names';
 import { makePatch, AGENT_BY_ID } from './agents';
-import { MAP_IDS } from './maps/maps';
-import { gapFeature, playMatch, DEFAULT_ORDERS, pickComp, profOn, type MatchSide, type MatchResult, type LiveHook, type MatchCtx } from './match';
+import { MAP_IDS, START_POOL } from './maps/maps';
+import { injured, weeklyLoad, growthStopped } from './load';
+import type { Book } from './plays';
+import { gapFeature, playMatch, DEFAULT_ORDERS, pickComp, profOn, ONLINE, type MatchSide, type MatchResult, type LiveHook, type MatchCtx } from './match';
 import { newTable, sortTable, roundRobin, nextElimRound, elimFinished, elimPlacements, type Competition, type MatchRec, type CompKind } from './comps';
 import { emptyLedger, SAVE_VERSION, type World, type FeedItem, type Moment } from './world';
 import type { Org, Player, OrgStyle } from './types';
@@ -20,7 +22,7 @@ import QUICKFIT from './quickfit.json';
 import { retirementCheck, dropSkin } from './career';
 import { maybeTryoutOffer } from './solo';
 import { scoutingTick } from './scouting';
-import { playOf, sideStyle, readOf, recordMatch, weeklyPlaybook, patchDrift, prepLevel, bookOf, gainPlay } from './playbook';
+import { playOf, sideStyle, readOf, recordMatch, weeklyPlaybook, patchDrift, prepLevel, bookOf, gainPlay, mapStrength } from './playbook';
 import { matchupEdge, styleQ, teamFit } from './style';
 import { payForResult, lessonFromLoss, checkMilestones, peakTier, timeline, rivalsIn, UNLOCKS } from './ladder';
 import { trialsWeek } from './trials';
@@ -31,7 +33,7 @@ export const LADDER: TierKey[] = ['open', 'intermediate', 'advanced', 'elite', '
 /** Divisions from this index up promote both finalists. Round 3: every division (a flatter skill curve made
  *  one place a split too slow a climb; BALANCE.md). */
 export const TOP_TWO_FROM = 0;
-export const STAGE_OF: Record<CompKind, number> = { ladder: 0, ranked: 0, online: 0.05, mixed: 0.2, challengers: 0.25, qualifier: 0.35, invitational: 0.4, cup: 0.5, kickoff: 0.55, masters: 0.75, champions: 0.95 };
+export const STAGE_OF: Record<CompKind, number> = { ladder: 0, ranked: 0, online: 0.05, mixed: 0.2, challengers: 0.25, qualifier: 0.35, invitational: 0.4, cup: 0.5, kickoff: 0.55, masters: 0.75, champions: 0.95, lcq: 0.45 };
 
 export function rngOf(w: World): Rng { return new Rng(w.rngState); }
 export function saveRng(w: World, r: Rng) { w.rngState = r.state(); }
@@ -159,7 +161,8 @@ export function createWorld(seed: string, now: number, handle: string): World {
   saveRng(w, rng);
   // first season
   setupSeason(w, 1);
-  w.ladderMap = MAP_IDS[0];
+  w.ladderMap = START_POOL[0];
+  w.pool = [...START_POOL];
   for (const o of Object.values(w.orgs)) playOf(w, o);
   return w;
 }
@@ -175,6 +178,7 @@ export const CIRCUIT_SCHEDULE: { kind: CompKind; name: string; week: number; tea
   { kind: 'qualifier', name: 'Open Qualifier 3', week: 27, teams: 12, lives: 2, stopAt: 4, bo: 3, finalBo: 3, lan: false },
   { kind: 'cup', name: 'Cup 2', week: 29, teams: 12, lives: 2, stopAt: 1, bo: 3, finalBo: 5, lan: true },
   { kind: 'masters', name: 'Masters 2', week: 34, teams: 8, lives: 2, stopAt: 1, bo: 3, finalBo: 5, lan: true },
+  { kind: 'lcq', name: 'Last Chance Qualifier', week: 37, teams: 8, lives: 2, stopAt: 2, bo: 3, finalBo: 3, lan: false },
   { kind: 'champions', name: 'Champions', week: 40, teams: 8, lives: 2, stopAt: 1, bo: 3, finalBo: 5, lan: true },
 ];
 // fixed payouts for open (non-partner) teams on qualifying
@@ -193,11 +197,43 @@ export function setupSeason(w: World, season: number) {
   saveRng(w, rng);
 }
 
+/** The maps in play this season. */
+export function poolOf(w: World): string[] { return w.pool ?? START_POOL; }
+/** The pool rotates at the season break: announced in week 48, applied at the start of the next season. One map
+ *  leaves (not the newest), one comes in (one that has never been in the pool first, else the one out longest). */
+export function rotatePool(w: World, ws: number, rng: Rng) {
+  const pool = poolOf(w);
+  if (ws === 48 && !w.poolNext) {
+    const since = w.mapSince ?? {};
+    const outs = pool.filter((m) => (since[m] ?? -1) < w.week - 40);
+    const out = rng.pick(outs.length ? outs : pool);
+    const ins = MAP_IDS.filter((m) => !pool.includes(m));
+    const fresh = ins.filter((m) => since[m] === undefined);
+    const inn = fresh.length ? fresh[0] : ins.sort((a, b) => (since[a] ?? 0) - (since[b] ?? 0))[0];
+    if (!inn) return;
+    w.poolNext = { out, in: inn };
+    feed(w, 'poolNext', { oldmap: cap1(out), newmap: cap1(inn) }, { important: true });
+  }
+  if (ws === 0 && w.poolNext && w.week > 0) {
+    const { out, in: inn } = w.poolNext;
+    w.pool = pool.filter((m) => m !== out).concat(inn);
+    (w.mapSince ??= {})[inn] = w.week;
+    w.poolNext = undefined;
+    feed(w, 'poolNow', { oldmap: cap1(out), newmap: cap1(inn) }, { important: true });
+  }
+}
+const cap1 = (s: string) => s[0].toUpperCase() + s.slice(1);
+/** Champions: the top six by circuit points go straight in; the Last Chance Qualifier sends two more. */
+export const CHAMPIONS_DIRECT = 6;
+function byPoints(w: World): string[] { return Object.values(w.orgs).filter((o) => o.circuitPoints > 0 || o.partner).sort((a, b) => b.circuitPoints - a.circuitPoints).map((o) => o.id); }
+
 /** Called once at the start of every game week. Creates competitions that begin this week. */
 function calendarWeek(w: World, rng: Rng) {
   const ws = weekInSeason(w.week);
   const base = weekStart(w, w.week);
-  w.ladderMap = MAP_IDS[w.week % MAP_IDS.length];
+  const pool = poolOf(w);
+  w.ladderMap = pool[w.week % pool.length];
+  rotatePool(w, ws, rng);
   // ladder splits roll continuously
   if (w.week % PACING.ladderSplitWeeks === 0) startLadderSplit(w, rng);
   // challengers splits
@@ -262,7 +298,7 @@ function startLadderSplit(w: World, rng: Rng) {
     c.prizes = [700 + 500 * d * d, 300 + 200 * d * d, 120 + 80 * d * d, 120 + 80 * d * d];
     // the lower divisions play part of the round robin: fewer matches between you and the next division
     const days = roundRobin(rng.shuffle([...teams]), 1).slice(0, d < PACING.ladderLowDivs ? PACING.ladderLowDays : undefined);
-    days.forEach((day, i) => day.forEach(([a, b]) => addMatch(w, c, a, b, w.week + Math.floor(i / PACING.ladderMatchdaysPerWeek), `Matchday ${i + 1}`, 1, { map: MAP_IDS[(w.week + i) % MAP_IDS.length], offsetH: 0.5 + (i % PACING.ladderMatchdaysPerWeek) * 0.9 })));
+    days.forEach((day, i) => day.forEach(([a, b]) => addMatch(w, c, a, b, w.week + Math.floor(i / PACING.ladderMatchdaysPerWeek), `Matchday ${i + 1}`, 1, { map: poolOf(w)[(w.week + i) % poolOf(w).length], offsetH: 0.5 + (i % PACING.ladderMatchdaysPerWeek) * 0.9 })));
     w.comps[c.id] = c;
   }
 }
@@ -338,15 +374,22 @@ function startCircuitEvent(w: World, rng: Rng, ev: (typeof CIRCUIT_SCHEDULE)[num
     const top3 = prev ? prev.placements.slice(0, 3) : [];
     const others = Object.values(w.orgs).filter((o) => (o.partner || o.circuitPoints > 0) && !top3.includes(o.id)).sort((a, b) => b.circuitPoints - a.circuitPoints).map((o) => o.id);
     teams = [...top3, ...others].slice(0, ev.teams);
+  } else if (ev.kind === 'lcq') {
+    // the last chance: the best teams by circuit points that are not already in, for the last two places
+    teams = byPoints(w).slice(CHAMPIONS_DIRECT, CHAMPIONS_DIRECT + ev.teams);
   } else if (ev.kind === 'champions') {
-    teams = Object.values(w.orgs).filter((o) => o.circuitPoints > 0 || o.partner).sort((a, b) => b.circuitPoints - a.circuitPoints).slice(0, ev.teams).map((o) => o.id);
+    const lcq = Object.values(w.comps).filter((c) => c.kind === 'lcq' && c.season === w.season && c.done).sort((a, b) => b.startWeek - a.startWeek)[0];
+    const direct = byPoints(w).slice(0, CHAMPIONS_DIRECT);
+    teams = [...direct, ...(lcq?.qualifiedOut ?? []).filter((t) => !direct.includes(t))];
+    for (const t of byPoints(w)) { if (teams.length >= ev.teams) break; if (!teams.includes(t)) teams.push(t); }
+    teams = teams.slice(0, ev.teams);
   }
   if (teams.length < 4) return;
   const c = compBase(w, ev.kind, ev.name, 'circuit', teams, ev.bo);
   c.lives = ev.lives; c.stopAt = ev.stopAt; c.finalBo = ev.finalBo; c.lan = ev.lan; c.weekStep = 0.5;
-  const pool = ev.kind === 'champions' ? 600000 : ev.kind === 'masters' ? 250000 : ev.kind === 'qualifier' ? 0 : 90000;
+  const pool = ev.kind === 'champions' ? 600000 : ev.kind === 'masters' ? 250000 : ev.kind === 'qualifier' ? 0 : ev.kind === 'lcq' ? 30000 : 90000;
   c.prizes = pool ? [0.35, 0.2, 0.12, 0.1, 0.06, 0.06, 0.04, 0.04, 0.01, 0.01, 0.005, 0.005].slice(0, teams.length).map((f) => Math.round(f * pool)) : [];
-  c.points = ev.kind === 'champions' ? [] : ev.kind === 'masters' ? [8, 6, 4, 3, 2, 2, 1, 1] : ev.kind === 'qualifier' ? [] : [5, 4, 3, 2, 1, 1, 1, 1, 0, 0, 0, 0];
+  c.points = ev.kind === 'champions' || ev.kind === 'lcq' ? [] : ev.kind === 'masters' ? [8, 6, 4, 3, 2, 2, 1, 1] : ev.kind === 'qualifier' ? [] : [5, 4, 3, 2, 1, 1, 1, 1, 0, 0, 0, 0];
   // fixed payouts for open teams on qualifying
   const pay = OPEN_PAYOUT[ev.kind];
   if (pay) for (const t of teams) { const o = w.orgs[t]; if (!o.partner) { o.money += pay; if (o.isUser) { w.ledger.prize += pay; w.ledgerSeason.prize += pay; w.stats.incomeBySource.prize += pay; } feed(w, 'qualified', { org: o.name, event: ev.name, pay }, { important: !!o.isUser }); } }
@@ -479,8 +522,8 @@ function payPrizes(w: World, c: Competition) {
 function finishElim(w: World, c: Competition) {
   c.done = true;
   c.placements = elimPlacements(c);
-  if (c.kind === 'qualifier') {
-    c.qualifiedOut = c.placements.slice(0, 4);
+  if (c.kind === 'qualifier' || c.kind === 'lcq') {
+    c.qualifiedOut = c.placements.slice(0, c.kind === 'lcq' ? 2 : 4);
     for (const t of c.qualifiedOut) feed(w, 'qualifierWon', { org: w.orgs[t].name, event: c.name }, { important: !!w.orgs[t].isUser });
     return;
   }
@@ -605,12 +648,15 @@ export function orgSide(w: World, org: Org, oppId: string | null, matchId?: stri
   const all = org.roster.map((id) => w.players[id]).filter((p) => p && !p.retired);
   // illness and burnout: tired players can miss a match; the bench covers
   const ar = new Rng(`abs:${matchId ?? w.week}:${org.id}`);
-  const out = all.slice(0, 5).filter((p) => !p.isUser && ar.chance(absenceChance(p)));
+  const out = all.slice(0, 5).filter((p) => !p.isUser && (injured(p, w.week) || ar.chance(absenceChance(p))));
+  // your lineup for this match: starters you chose to rest sit out
+  const lu = org.isUser && matchId && w.lineupFor?.matchId === matchId ? w.lineupFor : null;
+  if (lu) for (const id of lu.rest) { const p = all.find((x) => x.id === id); if (p && !out.includes(p) && !p.isUser) out.push(p); }
   let ps = all.filter((p) => !out.includes(p));
   if (ps.length < 5) ps = all; // nobody to cover: they play through it
   else if (org.isUser && matchId && out.length) for (const p of out) feed(w, 'absent', { player: p.handle }, { important: true });
   // rotate tired starters when a fresh bench player is close enough
-  const rotate = org.isUser ? w.orders.rotateTired !== false : true;
+  const rotate = org.isUser ? w.orders.rotateTired !== false && !lu : true;
   const st0 = ps.slice(0, 5), bn0 = ps.slice(5);
   if (rotate) for (let i = 0; i < st0.length; i++) {
     if (st0[i].isUser) continue;
@@ -631,13 +677,25 @@ export function orgSide(w: World, org: Org, oppId: string | null, matchId?: stri
   for (const m of MAP_IDS) tendency[m] = { siteA: book.prof.siteA[m] ?? 0.5, stackA: 0.5 };
   const botOrders = { ...DEFAULT_ORDERS, pace: clamp(Math.round(book.prof.pace * 1.4) / 2, -1, 1), ecoDiscipline: book.prof.save };
   const skinBonus = org.isUser ? Math.min(0.05, w.skins.filter((s) => s.equipped).reduce((s, k) => s + k.bonus, 0) + skinSetBonus(w)) : 0;
-  const mapSkill = { ...org.mapPrefs };
+  // map strength is derived from the playbook and experience (round 4); the sim uses its own pieces of it
+  const mapSkill: Record<string, number> = {}, mapExp: Record<string, number> = {};
+  for (const mp of MAP_IDS) { const s = mapStrength(w, org, mp); mapSkill[mp] = s.total; mapExp[mp] = s.exp; }
   return {
     orgId: org.id, name: org.name, tag: org.tag, players: starters, bench, iglId: org.igl, mapSkill, tendency, prep, orders: org.isUser ? w.orders : botOrders, skinBonus, chemistry: chem, analyst, coach,
     forcedAgents: org.isUser ? (w as World & { agentPicks?: Record<string, string> }).agentPicks ?? {} : undefined,
     style, lurker: book.prof.lurker, adapt: !org.isUser && book.adapt, read, fav: book.prof.fav,
-    book: bookOf(w, org), ...(org.isUser && matchId && w.prep?.key === matchId && w.prep.answer ? { answer: w.prep.answer } : {}),
+    book: newcomerBook(w, org, starters), mapExp, ...(lu && Object.keys(lu.subs).length ? { mapSubs: lu.subs } : {}), ...(org.isUser && matchId && w.prep?.key === matchId && w.prep.answer ? { answer: w.prep.answer } : {}),
   };
+}
+
+/** A stand-in or a fresh signing knows none of the team's plays: each one in the five takes 12% off every
+ *  play's familiarity for the match. */
+function newcomerBook(w: World, org: Org, starters: Player[]): Book {
+  const b = bookOf(w, org);
+  const n = starters.filter((p) => p.joinedWeek !== undefined && w.week - p.joinedWeek < 2).length;
+  if (!n) return b;
+  const k = Math.max(0.4, 1 - 0.12 * n);
+  return { ...b, fam: Object.fromEntries(Object.entries(b.fam).map(([id, f]) => [id, f * k])) };
 }
 
 export function skinSetBonus(w: World): number {
@@ -662,7 +720,6 @@ export function teamFeatures(w: World, orgId: string, map?: string): number[] {
     let v = p.stats[k] + p.form * 0.6 + (p.morale - 50) / 10 * (k === 'aim' ? 0.6 : k === 'cons' ? 0.8 : 0.3);
     v -= (1 - pr) * (({ util: 26, aim: 6, sense: 6 } as Record<string, number>)[k] ?? 0);
     v -= p.fatigue * ({ aim: 0.12, cons: 0.15, sense: 0.08, comms: 0.06, util: 0.06, clutch: 0 } as Record<string, number>)[k];
-    if (map && (k === 'util' || k === 'sense')) v += ((o!.mapPrefs[map] ?? 0.3) - 0.5) * (k === 'util' ? 16 : 10);
     return v;
   };
   const keys = ['aim', 'sense', 'util', 'clutch', 'cons', 'comms'] as const;
@@ -754,7 +811,7 @@ export function quickMatch(w: World, m: MatchRec, rng: Rng): { winner: 0 | 1; ma
   const won: [number, number] = [0, 0];
   const maps: [number, number][] = [];
   const names: string[] = [];
-  const pool = m.map ? [m.map] : rng.shuffle([...MAP_IDS]);
+  const pool = m.map ? [m.map] : rng.shuffle([...poolOf(w)]);
   let k = 0;
   while (won[0] < need && won[1] < need) {
     const map = pool[k++ % pool.length];
@@ -806,7 +863,8 @@ export function userMatchArgs(w: World, m: MatchRec): { sa: MatchSide; sb: Match
   // your own plan carries on in the team stage while you are in the five (focus is a solo-queue thing: team matches use fatigue)
   const meP = w.players[w.userPlayerId];
   if (w.solo.plan && meP && !meP.retired && isOpen(w, 'teamPlan') && sa.players.some((p) => p.id === meP.id)) sa.plan = { playerId: meP.id, plan: w.solo.plan, focus: 100, warmup: 0, tiltStart: false };
-  return { sa, sb, ctx: { bo: m.bo, stage, lan: !!c?.lan, fixedMap: m.map, patch: w.patch, seed: `${w.seed}:${m.id}`, log: true, week: w.week } };
+  const vetoPlan = w.vetoPlan?.matchId === m.id ? w.vetoPlan.veto : undefined;
+  return { sa, sb, ctx: { bo: m.bo, stage, lan: !!c?.lan, fixedMap: m.map, patch: w.patch, seed: `${w.seed}:${m.id}`, log: true, week: w.week, pool: poolOf(w), ...(vetoPlan ? { vetoPlan } : {}), ...onlineOf(w, m, !!c?.lan, [sa, sb]) } };
 }
 
 export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchResult | null {
@@ -816,6 +874,13 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
   const A = w.orgs[m.a], B = w.orgs[m.b];
   ensureFive(w, A); ensureFive(w, B);
   const user = involvesUser(w, m);
+  // the first time your team plays on stage is a moment of its own (and a real composure test in the sim)
+  if (user && c?.lan && !w.flags.firstStage) {
+    w.flags.firstStage = w.week;
+    const me = m.a === w.userOrgId ? A : B;
+    const fresh = me.roster.slice(0, 5).map((id) => w.players[id]).filter((p) => p && !(p.stageMaps ?? 0)).map((p) => p!.handle);
+    moment(w, 'stage', 'First time on stage', `${me.name} walk out at ${c.name}.${fresh.length ? ` A first stage for ${fresh.join(', ')}.` : ''}`);
+  }
   let detail: MatchResult | null = null;
   let winner: 0 | 1;
   let maps: [number, number][];
@@ -835,7 +900,7 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
   } else if (opts.full) {
     const sa = orgSide(w, A, B.id, m.id), sb = orgSide(w, B, A.id, m.id);
     const stage = clamp((c?.stage ?? 0) + (m.label === 'Grand final' ? 0.15 : m.key ? 0.05 : 0), 0, 1);
-    const d = playMatch(sa, sb, { bo: m.bo, stage, lan: !!c?.lan, fixedMap: m.map, patch: w.patch, seed: `${w.seed}:${m.id}`, log: false, week: w.week });
+    const d = playMatch(sa, sb, { bo: m.bo, stage, lan: !!c?.lan, fixedMap: m.map, patch: w.patch, seed: `${w.seed}:${m.id}`, log: false, week: w.week, pool: poolOf(w), ...onlineOf(w, m, !!c?.lan, [sa, sb]) });
     winner = d.winner;
     maps = d.maps.map((x) => x.score);
     fullMaps = d.maps;
@@ -858,11 +923,13 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
     const flip = m.b === w.userOrgId;
     recordMatch(w, m.id, flip ? m.b : m.a, flip ? m.a : m.b, detail.winner, detail.maps.map((mp) => ({ map: mp.map, score: mp.score, full: mp })), rng);
   } else if (fullMaps) recordMatch(w, m.id, m.a, m.b, winner, fullMaps.map((mp) => ({ map: mp.map, score: mp.score, full: mp })), rng);
-  else recordMatch(w, m.id, m.a, m.b, winner, maps.map((sc, i) => ({ map: quickMapNames[i] ?? m.map ?? MAP_IDS[i % MAP_IDS.length], score: sc })), rng);
+  else recordMatch(w, m.id, m.a, m.b, winner, maps.map((sc, i) => ({ map: quickMapNames[i] ?? m.map ?? poolOf(w)[i % poolOf(w).length], score: sc })), rng);
   saveRng(w, rng);
   m.played = true;
   m.winner = winner === 0 ? m.a : m.b;
   if (user) addTrack(w, TRACK_POINTS.teamMatch + (m.winner === w.userOrgId ? TRACK_POINTS.teamWin : 0));
+  // stage experience: every map on stage counts (composure on stage grows with it)
+  if (c?.lan) for (const o of [A, B]) for (const id of o.roster.slice(0, 5)) { const p = w.players[id]; if (p) p.stageMaps = (p.stageMaps ?? 0) + maps.length; }
   onMatchPlayed(w, m);
   if (user && detail) onUserDetail(w, m.b === w.userOrgId ? detail : detail, m.a === w.userOrgId ? m.b! : m.a!);
   m.mapScores = maps;
@@ -914,6 +981,16 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
       const why = m.label === 'Grand final' ? 'Final' : firstEver ? 'First match' : (m.key && m.winner === w.userOrgId && /Semi/.test(m.label)) ? 'Semi-final won' : '';
       if (why) autoArchive(w, m.detail, why);
     }
+    // the sixth player: a specialist who wins the map they came in for gains a lot; one who loses it, a little less
+    const lu = w.lineupFor?.matchId === m.id ? w.lineupFor : null;
+    if (lu && detail) for (const mp of detail.maps) {
+      const sb = lu.subs[mp.map]; const sp = sb ? w.players[sb.inId] : null;
+      if (!sp) continue;
+      const wonMap = mp.winner === 0;
+      sp.morale = clamp(sp.morale + (wonMap ? 14 : 3), 0, 100); sp.benchWeeks = 0;
+    }
+    if (lu) w.lineupFor = undefined;
+    if (w.vetoPlan?.matchId === m.id) w.vetoPlan = undefined;
     peakTier(w);
     if (won && rng.chance(0.18 + (c?.stage ?? 0) * 0.3)) dropSkin(w, 'win');
     const opp = won ? lo : wo;
@@ -924,6 +1001,16 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
   progressComps(w, rngOf(w));
   if (user) checkMilestones(w);
   return detail;
+}
+
+/** Online matches: technical pauses now and then, and in the lowest divisions a cheap setup can give one player a
+ *  bad connection for the match (14 ms slower). Stage matches have neither. */
+function onlineOf(w: World, m: MatchRec, lan: boolean, sides: MatchSide[]): { online?: MatchCtx['online'] } {
+  if (lan) return {};
+  const r = new Rng(`online:${w.seed}:${m.id}`);
+  const lag: string[] = [];
+  for (const s of sides) { const o = w.orgs[s.orgId]; const k = o ? ONLINE.lagByTier[o.tier] ?? 0 : 0; if (k && r.chance(k)) lag.push(r.pick(s.players).id); }
+  return { online: { pause: ONLINE.pause, lag } };
 }
 
 /** A team short of five plays with a stand-in from the free-agent pool. */
@@ -1019,7 +1106,15 @@ function weekly(w: World, rng: Rng) {
     const coach = isUserTeam ? (w.staff.find((s) => s.role === 'coach')?.skill ?? 0) / 100 : 0;
     const mentor = !!org && org.roster.slice(0, 5).some((id) => id !== p.id && w.players[id]?.traits.includes('mentor')) && ageOf(p, w.week) < 22;
     const focus = p.isUser ? w.trainingFocus : isUserTeam ? w.trainingFocus : null;
+    // load: burnout and wrist strain from this week's fatigue (a psychologist slows burnout on your team)
+    const psych = isUserTeam ? (w.staff.find((s) => s.role === 'psych')?.skill ?? 0) / 100 : org ? clamp(org.rep / 150, 0, 0.5) : 0;
+    for (const ev of weeklyLoad(p, w, rng, { psych })) if (isUserTeam) {
+      const key = { ask: 'loadAsk', burnout: 'loadBurnout', wristWarn: 'loadWristWarn', wrist: 'loadWrist', back: 'loadBack' }[ev.kind];
+      feed(w, key, { player: p.handle, n: ev.weeks ?? 0 }, { important: ev.kind !== 'back' });
+    }
+    const before = growthStopped(p) ? { ...p.stats } : null;
     developWeek(p, rng, { week: w.week, focus, facility, mentor, playedMaps: org ? 2 : 0, coach });
+    if (before) for (const k of Object.keys(before) as (keyof typeof before)[]) p.stats[k] = Math.min(p.stats[k], before[k]);   // burnt out: no growth
     weeklyRecovery(p);
     // bench players lose morale
     if (org && org.roster.indexOf(p.id) >= 5) { p.benchWeeks++; p.morale = clamp(p.morale - 1.2, 0, 100); } else p.benchWeeks = 0;

@@ -2,7 +2,7 @@
 // book, players get a little sharper and a little more tired. A team can hide its playbook.
 import { Rng, clamp } from './rng';
 import type { World } from './world';
-import { orgSide, ensureFive, nid, feed } from './game';
+import { orgSide, ensureFive, nid, feed, poolOf } from './game';
 import { playMatch, type MatchResult } from './match';
 import { playOf, recordMatch, recKey, startersOf } from './playbook';
 import { STAT_KEYS } from './types';
@@ -43,7 +43,7 @@ export function playScrim(w: World, oppId: string, hide: boolean, now: number): 
   if (hide && sa.style) sa.style = { blend: norm({ tempo: 1, structure: 1, reads: 1 }), q: sa.style.q * 0.8, qBy: { tempo: 0.4, structure: 0.4, reads: 0.4 } };
   const id = nid(w, 's');
   const rng = new Rng(`scrimplay:${w.seed}:${id}`);
-  const map = rng.pick(MAP_IDS);
+  const map = rng.pick(poolOf(w));
   const res = playMatch(sa, sb, { bo: 1, stage: 0, lan: false, fixedMap: map, patch: w.patch, seed: `${w.seed}:${id}`, log: true, week: w.week, practice: true });
   // records for both: they see what you showed them, you see what they showed you
   const ps = playOf(w, me);

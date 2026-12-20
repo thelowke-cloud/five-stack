@@ -3,7 +3,7 @@
 // the same player can sign them while the trial runs.
 import { Rng, clamp } from './rng';
 import type { World, Prospect } from './world';
-import { orgSide, ensureFive, nid, feed, tierIndex } from './game';
+import { orgSide, ensureFive, nid, feed, tierIndex, poolOf } from './game';
 import { playMatch } from './match';
 import { MAP_IDS } from './maps/maps';
 import { STAT_KEYS, type Player } from './types';
@@ -61,7 +61,7 @@ export function trialSession(w: World, playerId: string, now: number): { detailI
   const out = sa.players.filter((x) => !x.isUser).sort((a, b) => overall(a.stats) - overall(b.stats))[0];
   if (out) sa.players = sa.players.map((x) => (x === out ? p : x));
   const id = nid(w, 't');
-  const res = playMatch(sa, sb, { bo: 1, stage: 0, lan: false, fixedMap: rng.pick(MAP_IDS), patch: w.patch, seed: `${w.seed}:${id}`, log: true, week: w.week, practice: true });
+  const res = playMatch(sa, sb, { bo: 1, stage: 0, lan: false, fixedMap: rng.pick(poolOf(w)), patch: w.patch, seed: `${w.seed}:${id}`, log: true, week: w.week, practice: true });
   const line = res.lines.find((l) => l.id === p.id);
   const rating = line ? +line.rating.toFixed(2) : 1;
   const before = new Set(pr.shownTraits);

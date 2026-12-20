@@ -37,6 +37,7 @@ import { STAT_LABEL } from '../../engine/types';
 import type { MatchGrowth } from '../../engine/world';
 
 interface LiveState {
+  stageInfo?: { event: string; label: string };   // a stage match: crowd strip, stage frame, the event and round
   mode: 'live' | 'replay' | 'round';
   matchId?: string;
   detailId?: string;
@@ -108,7 +109,8 @@ function start(app: App, arg: string) {
     const oppId = m.a === w.userOrgId ? m.b! : m.a!;
     const me = w.orgs[w.userOrgId!], opp = w.orgs[oppId];
     const args = userMatchArgs(w, m);
-    L = { mode: 'live', matchId: id, res, mapIdx: 0, roundIdx: 0, player: null, speed: 1, calls: new Map(), caps: [], facts, pace: w.orders.pace, timeoutsLeft: 2, oppTag: opp.tag, myTag: me.tag, myName: me.name, oppName: opp.name, ending: 0, plan: isOpen(w, 'teamPlan') ? args.sa.plan?.plan : undefined, clutchUsed: [0, 0, 0, 0, 0], clutchDone: new Set() };
+    const comp = w.comps[m.compId];
+    L = { stageInfo: comp?.lan ? { event: comp.name, label: m.label } : undefined, mode: 'live', matchId: id, res, mapIdx: 0, roundIdx: 0, player: null, speed: 1, calls: new Map(), caps: [], facts, pace: w.orders.pace, timeoutsLeft: 2, oppTag: opp.tag, myTag: me.tag, myName: me.name, oppName: opp.name, ending: 0, plan: isOpen(w, 'teamPlan') ? args.sa.plan?.plan : undefined, clutchUsed: [0, 0, 0, 0, 0], clutchDone: new Set() };
   } else {
     const d = w.details[id];
     const vs = w.orgs[d.vs];
@@ -171,7 +173,8 @@ export function render(app: App, arg?: string): string {
   const mapScore = L!.res.maps.slice(0, L!.mapIdx).reduce((a, m) => { a[m.winner]++; return a; }, [0, 0]);
   const strip = Array.from({ length: 24 }, (_, i) => { const x = mp.rounds[i]; return `<i class="${x && i < L!.roundIdx ? (x.winner === 0 ? 'w' : 'l') : ''}${i === L!.roundIdx ? ' cur' : ''}"></i>`; }).join('');
   const live = L!.mode === 'live';
-  return `<div class="live">
+  const si = L!.stageInfo;
+  return `<div class="live${si ? ' onstage' : ''}">${si ? `<div class="stagebar" data-testid="stage-bar"><span>${esc(si.event)}</span><span class="dim">${esc(si.label)} · on stage</span></div><div class="crowd" id="crowd" aria-hidden="true">${'<i></i>'.repeat(28)}</div>` : ''}
     <div class="ohead"><button class="back" data-act="leaveLive">${icon('back')}</button><h1>${esc(L!.myTag)} vs ${esc(L!.oppTag)}</h1><span class="pill">${esc(cap(mp.map))}${L!.res.maps.length > 1 || live ? ` · map ${L!.mapIdx + 1}` : ''}</span><button class="btn small" data-act="linstant">${L!.mode === 'round' ? 'End' : 'Instant'}</button></div>
     <div class="scoreboard"><div class="tm">${esc(L!.myTag)}<div class="buy" id="buy0">${r ? BUY_LABEL[r.buy[0]] : ''}</div></div><div class="big"><span class="lime" id="s0">${sb[0]}</span> : <span class="coral" id="s1">${sb[1]}</span></div><div class="tm r">${esc(L!.oppTag)}<div class="buy" id="buy1">${r ? BUY_LABEL[r.buy[1]] : ''}</div></div></div>
     ${mapScore[0] + mapScore[1] > 0 ? `<div class="center dim" style="font-size:12px">Maps ${mapScore[0]}-${mapScore[1]}</div>` : ''}
@@ -305,7 +308,14 @@ function setupRound(app: App) {
     const kda = kdaUpTo(t);
     five.innerHTML = myFive(app).map((x) => { const v = kda.get(x.id) ?? [0, 0, 0]; const fw = formWordLive(v[0], v[1]); return `<div class="p"><span>${esc(x.name)}</span><span class="kda">${v[0]} / ${v[1]} / ${v[2]}</span><span class="fw ${fw}">${fw}</span></div>`; }).join('');
   };
+  // online: a technical pause before the round says so
+  if (r.pause === 'tech') L!.caps = [{ t: 0, line: 'Technical pause. Both teams wait it out.' }, ...L!.caps];
   p.onEnd = () => {
+    // on stage the crowd reacts to big rounds: a clutch, an eco win, four or more kills by one team, a map point
+    const crowd = app.root.querySelector('#crowd');
+    if (crowd && (r.clutch?.won || (r.buy[r.winner] === 'eco' && r.buy[1 - r.winner] !== 'eco') || r.kills.filter((k) => (r.ids ?? []).indexOf(k.killer) < 5 === (r.atkTeam === r.winner)).length >= 4 || Math.max(...r.score) === 12)) {
+      crowd.classList.remove('cheer'); void (crowd as HTMLElement).offsetWidth; crowd.classList.add('cheer');
+    }
     const s0 = app.root.querySelector('#s0'), s1 = app.root.querySelector('#s1');
     if (s0 && s1) { s0.textContent = String(r.score[0]); s1.textContent = String(r.score[1]); }
     L!.ending = window.setTimeout(() => nextRound(app), L!.speed === 2 ? 450 : 900);

@@ -2,7 +2,7 @@
 import { coloursOpen } from '../../engine/unlocks';
 import type { App, Screen } from '../app';
 import { esc, icon, money, num, mono, sparkline, toast } from '../dom';
-import { userOrg, tierLabel } from '../../engine/game';
+import { userOrg, tierLabel, poolOf } from '../../engine/game';
 import { staffMarket, hireStaff, buildFacility, skinTotal, SKIN_CAP } from '../../engine/career';
 import { FACILITY_BUILD } from '../../engine/economy';
 import { exportSave } from '../store';
@@ -35,7 +35,7 @@ export function render(app: App): string {
       <div class="kv"><span>Eco discipline</span><span class="seg" style="width:180px">${[0.3, 0.6, 0.9].map((p) => `<button class="${Math.abs(orders.ecoDiscipline - p) < 0.05 ? 'on' : ''}" data-act="eco" data-arg="${p}">${p < 0.5 ? 'Loose' : p < 0.8 ? 'Normal' : 'Strict'}</button>`).join('')}</span></div>
       <div class="kv"><span>Third-party cups</span><button class="btn small" data-act="cups">${w.flags.skipCups === 1 ? 'Skip' : 'Enter'}</button></div>
       <div class="kv"><span>Map veto</span><button class="btn small" data-act="vetoAuto">${orders.vetoAuto ? 'Auto' : 'Mine'}</button></div>
-      ${orders.vetoAuto ? '' : MAP_IDS.map((m) => { const pick = orders.mapPicks?.[0] === m, ban = orders.mapBans?.[0] === m; return `<div class="kv"><span>${esc(m[0].toUpperCase() + m.slice(1))}</span><span class="seg" style="width:180px"><button class="${pick ? 'on' : ''}" data-act="mapPref" data-arg="pick|${m}">Pick</button><button class="${!pick && !ban ? 'on' : ''}" data-act="mapPref" data-arg="none|${m}">–</button><button class="${ban ? 'on' : ''}" data-act="mapPref" data-arg="ban|${m}">Ban</button></span></div>`; }).join('')}
+      ${orders.vetoAuto ? '' : poolOf(w).map((m) => { const pick = orders.mapPicks?.[0] === m, ban = orders.mapBans?.[0] === m; return `<div class="kv"><span>${esc(m[0].toUpperCase() + m.slice(1))}</span><span class="seg" style="width:180px"><button class="${pick ? 'on' : ''}" data-act="mapPref" data-arg="pick|${m}">Pick</button><button class="${!pick && !ban ? 'on' : ''}" data-act="mapPref" data-arg="none|${m}">–</button><button class="${ban ? 'on' : ''}" data-act="mapPref" data-arg="ban|${m}">Ban</button></span></div>`; }).join('')}
       <div class="kv"><span>Training focus</span><select class="text" style="width:160px;min-height:36px" data-change="focus"><option value="">Balanced</option>${STAT_KEYS.map((k) => `<option value="${k}" ${w.trainingFocus === k ? 'selected' : ''}>${STAT_LABEL[k]}</option>`).join('')}</select></div>
     </div>
     <div class="panel"><h2><span>Save</span></h2><div class="btns"><button class="btn" data-act="export">${icon('save', 'ic s')}Export</button><label class="btn" for="imp">Import<input id="imp" type="file" accept="application/json" style="display:none" data-change="importSave"></label></div><button class="btn ghost wide mt" data-act="resetGame">Start over</button></div>

@@ -40,6 +40,10 @@ export interface Player {
   formHistory: number[];  // last ratings (for sparkline)
   morale: number;         // 0..100
   fatigue: number;        // 0..100
+  burnout?: number;       // 0..100: weeks of high load (load.ts)
+  wrist?: number;         // 0..100: wrist strain from the highest loads (load.ts)
+  injuredUntil?: number;  // week the player is back (burnout or a wrist injury)
+  stageMaps?: number;     // maps played on stage (composure: a first time on stage is a real test)
   contract: Contract | null;
   rr: number;             // ranked rating (solo queue)
   peakRr: number;

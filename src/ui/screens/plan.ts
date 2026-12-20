@@ -2,7 +2,7 @@
 // plan on one screen, then Autopilot or Play it. Also the reaction drill and the post-game review.
 import type { App, Screen } from '../app';
 import { esc, icon, toast, off } from '../dom';
-import { userPlayer } from '../../engine/game';
+import { userPlayer, poolOf } from '../../engine/game';
 import { prepareRanked, finishRanked, currentPlan, warmUp, reactionResult, reviewOptions, applyReview, lobbyInfo, REACT_TEST, type RankedOpts } from '../../engine/solo';
 import { reactOf } from '../../engine/player';
 import { MOVE_NAME, MOVE_HOW, JOB_NAME, JOB_HOW, RISK_NAME, PRIORITY_NAME, MONEY_NAME, JOBS_FOR_ROLE, focusOf, focusWord, planLabel, type MatchPlan, type Job } from '../../engine/plan';
@@ -71,7 +71,7 @@ function options(app: App, d: Draft): Opt[] {
     { key: 'money', label: 'Money', value: MONEY_NAME[p.money], cur: p.money, lock: 'money', choices: (['follow', 'force', 'save'] as const).map((r) => ({ v: r, name: MONEY_NAME[r] })) },
     { key: 'sites', label: 'Sites', value: !p.siteAtk && !p.siteDef ? 'Team call' : [p.siteAtk ? `Hit ${p.siteAtk}` : '', p.siteDef ? `Hold ${p.siteDef}` : ''].filter(Boolean).join(' · '), cur: `siteAtk:${p.siteAtk ?? ''},siteDef:${p.siteDef ?? ''}`, lock: 'where',
       choices: [{ v: 'siteAtk:', name: 'Attack: the team calls it' }, { v: 'siteAtk:A', name: 'Attack: prefer A' }, { v: 'siteAtk:B', name: 'Attack: prefer B' }, { v: 'siteDef:', name: 'Defence: the team calls it' }, { v: 'siteDef:A', name: 'Defence: hold A' }, { v: 'siteDef:B', name: 'Defence: hold B' }] },
-    { key: 'map', label: 'Map', value: d.map ? cap(d.map) : 'Any', cur: d.map, lock: 'mapPick', choices: [{ v: '', name: 'Any' }, ...MAP_IDS.map((m) => ({ v: m, name: cap(m), sub: mapRecord(app, m) }))] },
+    { key: 'map', label: 'Map', value: d.map ? cap(d.map) : 'Any', cur: d.map, lock: 'mapPick', choices: [{ v: '', name: 'Any' }, ...poolOf(app.w!).map((m) => ({ v: m, name: cap(m), sub: mapRecord(app, m) }))] },
     { key: 'agent', label: 'Agent', value: d.agent ? AGENTS.find((x) => x.id === d.agent)?.name ?? d.agent : 'Best for me', cur: d.agent, lock: 'agentPick', choices: [{ v: '', name: 'Best for me' }, ...myAgents.map((a) => ({ v: a, name: AGENTS.find((x) => x.id === a)?.name ?? a }))] },
     { key: 'duo', label: 'Queue', value: d.duo ? w.players[d.duo]?.handle ?? 'Alone' : 'Alone', cur: d.duo, lock: 'duo', choices: [{ v: '', name: 'Alone' }, ...contacts.slice(0, 5).map((c) => ({ v: c.id, name: c.handle }))] },
     { key: 'lobby', label: 'In the lobby', value: ({ quiet: 'Carry quietly', call: 'Call shots', flame: 'Flame' } as const)[s.lobby ?? 'quiet'], cur: s.lobby ?? 'quiet', lock: 'lobby', choices: [{ v: 'quiet', name: 'Carry quietly' }, { v: 'call', name: 'Call shots', sub: 'Talkers and teams notice you' }, { v: 'flame', name: 'Flame', sub: 'Only fraggers add you' }] },

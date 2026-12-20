@@ -108,12 +108,13 @@ export interface Book { owned: string[]; active: Record<string, { atk: string[];
 export const BOOK = { startCap: 4, maxCap: 7, startFam: 0.45, copyFam: 0.15, perRound: 0.012, practice: 0.04, fadePerWeek: 0.01, floor: 0.1 };
 
 /** The starter book: the starter plays of every map, all active. */
-export function starterBook(fam = BOOK.startFam): Book {
+export function starterBook(fam = BOOK.startFam, pool?: string[]): Book {
   const owned: string[] = [], active: Book['active'] = {}, f: Record<string, number> = {};
   for (const m of MAP_IDS) {
+    const famM = pool && !pool.includes(m) ? BOOK.copyFam : fam;   // maps outside the pool: known only on paper
     const lib = libraryOf(m).filter((p) => p.starter);
     active[m] = { atk: lib.filter((p) => p.side === 'atk').map((p) => p.id), def: lib.filter((p) => p.side === 'def').map((p) => p.id) };
-    for (const p of lib) { owned.push(p.id); f[p.id] = fam; }
+    for (const p of lib) { owned.push(p.id); f[p.id] = famM; }
   }
   return { owned, active, fam: f };
 }

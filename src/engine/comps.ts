@@ -1,7 +1,7 @@
 // Competition formats: round-robin leagues and N-life elimination brackets.
 import type { Rng } from './rng';
 
-export type CompKind = 'ladder' | 'challengers' | 'qualifier' | 'kickoff' | 'cup' | 'masters' | 'champions' | 'online' | 'mixed' | 'invitational' | 'ranked';
+export type CompKind = 'ladder' | 'challengers' | 'qualifier' | 'kickoff' | 'cup' | 'masters' | 'champions' | 'online' | 'mixed' | 'invitational' | 'ranked' | 'lcq';
 
 export interface MatchRec {
   id: string;

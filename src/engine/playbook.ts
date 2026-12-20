@@ -6,7 +6,7 @@ import type { Org, Player } from './types';
 import type { MatchSide, MapResult } from './match';
 import type { StyleIn } from './round';
 import { PACING, TIER_KEYS } from './pacing';
-import { starterBook, botBook, weeklyFade, practiseBook, useFam, encodePl, samplePl, freshPlay, learnPlay, BOOK, type Book } from './plays';
+import { starterBook, botBook, weeklyFade, practiseBook, useFam, encodePl, samplePl, freshPlay, learnPlay, playById, BOOK, type Book } from './plays';
 import { feed } from './game';
 import { isOpen } from './unlocks';
 import {
@@ -48,13 +48,19 @@ export function bookCap(w: World, org: Org): number {
 /** A team's playbook. Yours is stored and grows; a bot's is derived from its style, familiarity and tier, and changes
  *  only when its version moves (slowly, or when it changes its style), so it costs nothing in the save. */
 export function bookOf(w: World, org: Org): Book {
-  if (org.isUser) return (org.book ??= starterBook());
+  if (org.isUser) return (org.book ??= starterBook(BOOK.startFam, w.pool));
   const ps = playOf(w, org);
   const cap = bookCap(w, org);
-  const key = `${org.bookV ?? 0}:${cap}:${STYLE_IDS.map((k) => Math.round(ps.blend[k] * 10) + '/' + Math.round(ps.fam[k] * 10)).join(',')}`;
+  const key = `${org.bookV ?? 0}:${cap}:${Math.floor(w.week / 4)}:${STYLE_IDS.map((k) => Math.round(ps.blend[k] * 10) + '/' + Math.round(ps.fam[k] * 10)).join(',')}`;
   const hit = botBooks.get(org.id);
   if (hit && hit.key === key) return hit.book;
   const book = botBook(ps.blend, ps.fam, cap, new Rng(`book:${w.seed}:${org.id}:${org.bookV ?? 0}`));
+  // a map new to the pool: every team's plays there start thin and grow over the season (top tiers learn faster)
+  for (const [m, since] of Object.entries(w.mapSince ?? {})) {
+    const age = clamp((w.week - since) / (adaptiveTier(org.tier) ? 24 : 40), 0, 1);
+    if (age >= 1) continue;
+    for (const side of ['atk', 'def'] as const) for (const id of book.active[m]?.[side] ?? []) book.fam[id] = book.fam[id] * (0.3 + 0.7 * age);
+  }
   botBooks.set(org.id, { key, book });
   return book;
 }
@@ -66,6 +72,21 @@ export function gainPlay(w: World, org: Org, who: string, rng: Rng): string | nu
   if (!p || !learnPlay(book, p.id, 0.3)) return null;
   feed(w, 'playLearned', { who, play: `${p.name} (${p.map[0].toUpperCase() + p.map.slice(1)})` }, { important: true });
   return p.id;
+}
+
+/** A team's strength on a map (round 4: no separate number any more). Depth: how many plays it runs there and how
+ *  well it knows them (both sides). Experience: how much it has played the map lately. In the sim, depth acts through
+ *  the plays themselves and experience through knowing the map's usual spots (match.ts). */
+export function mapStrength(w: World, org: Org, map: string): { depth: number; exp: number; total: number } {
+  const b = bookOf(w, org);
+  const side = (s: 'atk' | 'def') => {
+    const ids = (b.active[map]?.[s] ?? []).filter((id) => !playById(id)?.pistol);
+    if (!ids.length) return 0;
+    return Math.min(1, ids.length / 4) * ids.reduce((a, id) => a + (b.fam[id] ?? 0), 0) / ids.length;
+  };
+  const depth = (side('atk') + side('def')) / 2;
+  const exp = Math.min(1, playOf(w, org).recs.filter((r) => r.m === map && !r.sc).length / 6);
+  return { depth, exp, total: clamp(0.65 * depth + 0.35 * exp, 0, 1) };
 }
 
 // ------------------------------------------------------------------------------- reviews

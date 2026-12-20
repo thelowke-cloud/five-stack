@@ -123,7 +123,56 @@ export const QUARRY: MapDef = {
   boxes: [[10, 12, 2, 2], [16, 16, 3, 2], [52, 12, 2, 2], [45, 16, 3, 2], [31, 14, 2, 2], [14, 35, 3, 3], [30, 35, 4, 2], [46, 34, 3, 3], [22, 39, 2, 2], [35, 39, 9, 2], [31, 25, 2, 2], [10, 25, 5, 2], [49, 25, 5, 2]],
 };
 
-export const MAP_DEFS: MapDef[] = [SALTWORKS, KILN, LONGREACH, BELLHOUSE, QUARRY];
+// Round 4: two more maps for the rotating pool.
+export const FERRYGATE: MapDef = {
+  id: 'ferrygate', name: 'Ferrygate', w: 52, h: 57, shape: 'long-rotate',
+  rooms: [
+    { name: 'Defender Spawn', x: 18, y: 2, w: 16, h: 6, kind: 'spawnD' },
+    { name: 'A Site', x: 3, y: 9, w: 14, h: 12, kind: 'siteA' },
+    { name: 'A CT', x: 14, y: 5, w: 6, h: 6 },
+    { name: 'B Site', x: 35, y: 9, w: 14, h: 12, kind: 'siteB' },
+    { name: 'B CT', x: 32, y: 5, w: 6, h: 6 },
+    { name: 'Mid Top', x: 18, y: 7, w: 5, h: 8 },
+    { name: 'Plaza', x: 18, y: 14, w: 16, h: 9 },
+    { name: 'A Short', x: 16, y: 16, w: 3, h: 3 },
+    { name: 'B Window', x: 33, y: 18, w: 3, h: 3 },
+    { name: 'Mid', x: 27, y: 22, w: 5, h: 14 },
+    { name: 'Attacker Spawn', x: 16, y: 49, w: 20, h: 7, kind: 'spawnA' },
+    { name: 'Mid Bottom', x: 26, y: 35, w: 7, h: 15 },
+    { name: 'A Main', x: 5, y: 20, w: 6, h: 25 },
+    { name: 'A Tunnel', x: 5, y: 43, w: 13, h: 7 },
+    { name: 'Ferry', x: 41, y: 20, w: 6, h: 23 },
+    { name: 'Ferry Dock', x: 34, y: 41, w: 13, h: 9 },
+  ],
+  boxes: [[6, 12, 2, 2], [44, 16, 2, 2], [24, 17, 2, 2], [7, 29, 2, 2], [43, 28, 2, 2], [28, 27, 2, 2]],
+};
+
+export const CINDERYARD: MapDef = {
+  id: 'cinderyard', name: 'Cinderyard', w: 56, h: 56, shape: 'open',
+  rooms: [
+    { name: 'Defender Spawn', x: 20, y: 2, w: 16, h: 6, kind: 'spawnD' },
+    { name: 'A Site', x: 4, y: 9, w: 15, h: 12, kind: 'siteA' },
+    { name: 'A CT', x: 16, y: 5, w: 6, h: 6 },
+    { name: 'B Site', x: 38, y: 8, w: 14, h: 13, kind: 'siteB' },
+    { name: 'B CT', x: 34, y: 4, w: 6, h: 6 },
+    { name: 'Mid Top', x: 26, y: 7, w: 4, h: 8 },
+    { name: 'Yard', x: 20, y: 14, w: 16, h: 12 },
+    { name: 'A Link', x: 18, y: 18, w: 3, h: 3 },
+    { name: 'B Link', x: 35, y: 20, w: 4, h: 3 },
+    { name: 'Mid Hall', x: 26, y: 25, w: 5, h: 14 },
+    { name: 'Attacker Spawn', x: 18, y: 46, w: 20, h: 8, kind: 'spawnA' },
+    { name: 'Mid Gate', x: 25, y: 38, w: 7, h: 9 },
+    { name: 'A Main', x: 7, y: 20, w: 6, h: 22 },
+    { name: 'A Tunnel', x: 7, y: 40, w: 13, h: 7 },
+    { name: 'B Main', x: 43, y: 20, w: 6, h: 22 },
+    { name: 'B Tunnel', x: 36, y: 40, w: 13, h: 7 },
+  ],
+  boxes: [[8, 13, 2, 2], [14, 16, 2, 2], [41, 12, 2, 2], [47, 16, 2, 2], [27, 19, 2, 2], [23, 22, 2, 2], [32, 22, 2, 2], [9, 30, 2, 2], [45, 30, 2, 2]],
+};
+
+export const MAP_DEFS: MapDef[] = [SALTWORKS, KILN, LONGREACH, BELLHOUSE, QUARRY, FERRYGATE, CINDERYARD];
+/** The pool a new world starts with (round 4: one map rotates out and one in at each season break). */
+export const START_POOL = ['saltworks', 'kiln', 'longreach', 'bellhouse', 'quarry'];
 
 const cache = new Map<string, CompiledMap>();
 export function getMap(id: string): CompiledMap {

@@ -20,10 +20,18 @@ function tableHtml(w: World, c: Competition, prevKey: string): string {
   }).join('')}</table>`;
 }
 
+/** Your path through a bracket in one line: each of your matches, its lane, and how it went. */
+function pathLine(w: World, c: Competition): string {
+  const lanes = ['Upper', 'Middle', 'Lower'];
+  const ms = (c.rounds ?? []).flat().map((id) => w.matches[id]).filter((m) => m && (w.orgs[m.a ?? '']?.isUser || w.orgs[m.b ?? '']?.isUser));
+  if (!ms.length) return '';
+  const step = (m: typeof ms[number]) => `${(c.lives ?? 1) > 1 && m.pool !== undefined ? lanes[m.pool] ?? '' : ''} ${m.label === 'Grand final' ? 'Final' : `R${(m.round ?? 0) + 1}`} ${m.played ? (w.orgs[m.winner ?? '']?.isUser ? 'W' : 'L') : 'next'}`.trim();
+  return `<div class="dim" style="font-size:12px;margin-bottom:6px" data-testid="bracket-path">Your path: ${ms.map((m) => esc(step(m))).join(' → ')}</div>`;
+}
 function bracketHtml(w: World, c: Competition): string {
   if (!c.rounds?.length) return '<div class="dim">Draw pending.</div>';
   const lanes = ['Upper', 'Middle', 'Lower'];
-  return `<div class="bracket">${c.rounds.map((ids, r) => {
+  return `${pathLine(w, c)}<div class="bracket">${c.rounds.map((ids, r) => {
     // old brackets can point at matches the save budget has pruned (only results the user played are kept)
     const ms = ids.map((id) => w.matches[id]).filter(Boolean);
     if (!ms.length) return '';
@@ -33,9 +41,13 @@ function bracketHtml(w: World, c: Competition): string {
         const o = id ? w.orgs[id] : null;
         const sc = m.score ? m.score[k] : '';
         const cls = m.played ? (m.winner === id ? 'w' : 'l') : '';
-        return `<div class="${cls} ${o?.isUser ? 'me' : ''}"><span>${esc(o?.tag ?? 'TBD')}</span><span class="num">${sc}</span></div>`;
+        // your next opponent: one tap to their page
+        const next = !m.played && id && !o?.isUser && (w.orgs[m.a ?? '']?.isUser || w.orgs[m.b ?? '']?.isUser);
+        return next ? `<button class="${cls} opp-link" data-act="open" data-arg="opp|${id}" data-testid="bracket-next-opp"><span>${esc(o?.tag ?? 'TBD')}</span><span class="num">${icon('chevron', 'ic s')}</span></button>`
+          : `<div class="${cls} ${o?.isUser ? 'me' : ''}"><span>${esc(o?.tag ?? 'TBD')}</span><span class="num">${sc}</span></div>`;
       };
-      return `<div><div class="bm">${side(m.a, 0)}${side(m.b, 1)}</div>${(c.lives ?? 1) > 1 && m.pool !== undefined ? `<div class="lane-label">${lanes[m.pool] ?? ''}</div>` : ''}</div>`;
+      const mine = w.orgs[m.a ?? '']?.isUser || w.orgs[m.b ?? '']?.isUser;
+      return `<div><div class="bm${mine ? ' mine' : ''}">${side(m.a, 0)}${side(m.b, 1)}</div>${(c.lives ?? 1) > 1 && m.pool !== undefined ? `<div class="lane-label">${lanes[m.pool] ?? ''}</div>` : ''}</div>`;
     }).join('')}${lastRound && c.placements[0] ? `<div class="lane-label gold">${esc(w.orgs[c.placements[0]]?.name ?? '')} win</div>` : ''}</div>`;
   }).join('')}</div>`;
 }
