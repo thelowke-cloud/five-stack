@@ -596,3 +596,27 @@ Decisions made without being able to ask. Newest at the bottom of each section.
 ### Part 6: bootcamps and travel (cut)
 - Cut, as the prompt allows when time is short. The bootcamp facility and the division unlock named "bootcamp" are
   unchanged. Travel and arriving early are not built.
+
+### Part 7: balance
+- **The loop, third pass: seven maps.** With Ferrygate and Cinderyard in `MAP_IDS`, the slow loop test rotates
+  through seven maps. It failed: Structure > Tempo 56.9%, Reads > Structure 59.5%.
+  - Part 1a also added a random draw that happened even without a play. That reshuffles every round's dice, and
+    it moved the fixed-seed 1,000-map row from 61.4 to 58.6, which is noise (under two standard errors). The draw
+    is now guarded, and book-less rounds use the same dice as before.
+  - The real finding is that the edges were never far above 60. Measured over seven maps at 1,500 maps:
+    57.5 / 59.7 / 59.6.
+  - Retuned only the stated mechanisms:
+    - Structure's stall answers a heard push faster, from further out (`sStallReact` 0.5 → 0.2 s, `sStallFar`
+      18 → 24): "anchors burn the path when a push is heard";
+    - Tempo's drilled entries `tDrill` 1.3 → 1.5;
+    - Reads' known-spot pre-aim `rKnow` 0.9 → 0.95.
+  - Result over seven maps, 1,500 maps a row: 63.3 / 61.2 / 61.4.
+  - Rejected: a harder, longer burn (it moves Structure > Tempo the wrong way once Tempo's drill is up).
+- **Reads' recon goes out early** (6–12 s with a well-known book, against 12–30 s for everyone else). Reads plays for
+  information. Tempo's defenders now peek forward more, so they had overtaken Reads on the viewer metric "utility
+  before first contact on defence" (1.49 against 1.48). Loop after: 63.3 / 62.1 / 63.3.
+- **Reads' known-spot pre-aim** `rKnow` 0.95 → 1.05. The slow test's seed put Reads > Structure at 59.4% while
+  1,500 other maps gave 63.3%: the true edge was near 61, too close to the floor. Final over seven maps: 63.3 / 62.2 /
+  63.5.
+- **The slow blend test runs 1,000 maps a row instead of 400.** At 400 one standard error is 2.5 points. The fixed
+  seed gave 57.3% for an even blend against Reads, while 1,500 maps give 49.5%. The band (45–55) is unchanged.

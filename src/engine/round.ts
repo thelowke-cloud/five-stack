@@ -186,11 +186,11 @@ export const ST = {
   sExec: 1.5, sDrill: 1, sDrillOff: 0, sHabit: 3, sSync: 0.7, sRepeat: 1.0, sExecT: [16, 28] as [number, number], sNoRead: 0.7,
   rDefault: 1.5, rFake: 3, rRead: 1.5, rSwitch: 1.2, rLurk: 0.6, rExecT: [24, 38] as [number, number], rUtilRead: 3, rFine: 0.5,
   // defence
-  tPeek: 0.45, tDrill: 1.3, riskOrder: 3, tPeekHold: [28, 42] as [number, number], tVary: 1.6,
-  sStallDist: 7, sStallFar: 18, sLead: 4, sChain: 0, sStallReact: 0.5, sCall: 0, sClear: 1, sDur: 13, sRotSlow: 2, sBurn: 90, sBurnWait: 2.0,
+  tPeek: 0.45, tDrill: 1.5, riskOrder: 3, tPeekHold: [28, 42] as [number, number], tVary: 1.6,
+  sStallDist: 7, sStallFar: 24, sLead: 4, sChain: 0, sStallReact: 0.2, sCall: 0, sClear: 1, sDur: 13, sRotSlow: 2, sBurn: 90, sBurnWait: 2.0,
   rStack: 2, rRotFast: -1.5, rMid: 1.0, rGroupDist: 32, rGroupMin: 2, rExecN: 3, rReset: 6, rExecCall: 0, rExecAlways: 0,
   // reads: pre-aiming spots the enemy has been met on before (needs repeats and round time)
-  rKnowExec: 1, rKnow: 0.9, rKnowTurn: 0.4, rKnowMin: 2.5, rKnowT: [12, 26] as [number, number],
+  rKnowExec: 1, rKnow: 1.05, rKnowTurn: 0.4, rKnowMin: 2.5, rKnowT: [12, 26] as [number, number],
 };
 const TAU = Math.PI * 2;
 
@@ -1216,7 +1216,7 @@ export class RoundSim {
       const lane = this.lanes.length > 1 && p.group <= 1 ? this.lanes[p.group % this.lanes.length] : this.lanes[0];
       // a play the team barely knows: utility goes out of step and people arrive late
       const unk = 1 - this.famA;
-      const timingErr = Math.abs(this.rng.normal()) * (100 - this.stat(p, 'comms')) / 40 * sync * syncErr * (1 + PLAYK.timing * unk) + this.rng.range(0, PLAYK.late * unk);
+      const timingErr = Math.abs(this.rng.normal()) * (100 - this.stat(p, 'comms')) / 40 * sync * syncErr * (1 + PLAYK.timing * unk) + (unk > 0 ? this.rng.range(0, PLAYK.late * unk) : 0);
       if (p.inp.util.smoke && holds.length) {
         for (let s = 0; s < Math.min(p.inp.util.smoke ?? 0, 2); s++) {
           const h = holds[s % holds.length];
@@ -1415,7 +1415,8 @@ export class RoundSim {
       }
       // initiators send recon into a lane mid-round
       if ((p.util.recon ?? 0) > 0) {
-        this.schedule(this.rng.range(12, 30), () => {
+        // Reads plays for information: its recon goes out early
+        this.schedule(ds === 'reads' ? this.rng.range(6, 6 + 12 * (1 - 0.5 * qd)) : this.rng.range(12, 30), () => {
           if (!p.alive || this.plantedAt >= 0) return;
           const site = slot === 'mid' ? (this.rng.chance(0.5) ? 'A' : 'B') : slot;
           const ln = this.rng.pick(this.tac.lanes[site]);

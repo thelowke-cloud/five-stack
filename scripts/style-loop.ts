@@ -87,7 +87,8 @@ function* pairGen(a: StyleBlend, b: StyleBlend, n: number, seed: string, opts: P
     const base = roster(rng, lvl);
     const A = side(clone(base, 'a', opts.delta ?? 0, opts.stat), 'A', a, opts.q ?? Q, rng), B = side(clone(base, 'b'), 'B', b, opts.qb ?? opts.q ?? Q, rng);
     if (opts.prepGames) { A.analyst = opts.analyst ?? 0.8; prepare(A, B, opts.prepGames, rng); }
-    const map = MAP_IDS[i % MAP_IDS.length];
+    const maps = process.env.MAPS ? process.env.MAPS.split(',') : MAP_IDS;
+    const map = maps[i % maps.length];
     const r = playMap(map, A, B, { bo: 1, stage: 0, lan: false, patch, seed: `${seed}:${i}`, log: false, week: 0 }, rng.fork(i), (i % 2) as 0 | 1);
     if (r.winner === 0) win++;
     for (const rd0 of r.rounds) {

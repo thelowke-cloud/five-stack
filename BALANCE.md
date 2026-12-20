@@ -6,6 +6,62 @@ Two kinds of evidence:
 
 Scripts: `scripts/ablate.ts`, `scripts/fit-quick.ts`, `scripts/roster-types.ts`, `scripts/trait-impact.ts`, `scripts/balance.ts` (`npm run balance -- 2000 35`), `scripts/balance-report.ts`.
 
+## Round 4: match depth and the playbook
+
+Scripts: `scripts/r4-checks.ts` (`plays`, `depth`, `pool`, `rest`, `copy`; full sim), `scripts/map-side.ts` (seven maps),
+`scripts/fit-quick.ts` (now with playbook depth and map experience), `scripts/fast-vs-full.ts`.
+
+### Kept green
+- **Style loop**: measured over all seven maps now (the slow test rotates through `MAP_IDS`). With the two new
+  maps the edges fell just under 60 (57.5 / 59.7 / 59.6). Three stated mechanisms were retuned, and Reads' recon goes out
+  earlier (DECISIONS.md): Structure > Tempo 63.3%, Tempo > Reads 62.2%, Reads > Structure 63.5% (1,500 maps a row).
+  Even blend against each pure style: 50.1%, 49.1%, 49.5%.
+- **Skill bands, mirrors, blends, preparation cap**: these rows run without playbooks; the slow suite passes them on
+  this round's code (see REPORT.md).
+- **Map sides on all seven maps** (1,500 rounds a map, level 60): Saltworks 43.5%, Kiln 47.4%, Longreach 53.7%,
+  Bellhouse 52.1%, Quarry 53.0%, Ferrygate 51.3%, Cinderyard 47.2%. At level 45 Saltworks, Quarry and Bellhouse
+  stay under 42%, as in the perception round.
+- **Viewer invariants** at 2,000 rounds a map now include Ferrygate and Cinderyard.
+- **Save budget**: playbooks plus per-play records 175 KB in the 12-day test world (sub-budget raised to 200 KB);
+  the whole save is under its budget (history test).
+
+### New checks
+
+| Check | Result | Status |
+|---|---|---|
+| No play wins more than 60% or under 35% of its rounds across the field at equal skill | 160 plays with 60+ rounds (1,400 maps, random books of 4–7 plays): attack plays 34.0–70.9%, defence plays 39.8–61.0%. Above 60%: rushes down the long mains on Ferrygate (70.9%), Cinderyard (66.2%) and Longreach (60.5–62.4%), Cinderyard's A Main execute (63.0%), and three defence setups at 60.3–61.0%. Below 35%: Saltworks' B with a lurk (34.0%). Pistol and anti-save plays (37.6–95.6%) are reported apart: their rounds are set by the economy | **Not met** for 9 plays |
+| Six familiar plays on a map beat two by a clear margin, growing with tier | Same team, same familiarity (80%), 400 maps a tier: 52.5% at level 40, 49.8% at 55, 48.8% at 70 | **Not met**: depth is worth nothing measurable |
+| bo3 and bo5: strong on four maps beats excellent on one | 49.3% of bo3 series, 49.0% of bo5 (300 each) | **Not met** |
+| A rested lineup against the same lineup tired | Fatigue 10 against 70: 90.3% of maps at level 45, 91.3% at 60 | Rest matters a great deal |
+| What a lower-bracket run costs | Two extra bo3s before the final: +24 fatigue after recovery. The lower-bracket team wins 21.0% of bo3 finals at equal skill | Real, and harsh (see below) |
+| A copied play at low familiarity is worse than a practised weaker one | Kiln: B Door rush copied at 15% wins 57.5% of its attack rounds; the weakest attack play, A Window execute, practised at 90%, wins 38.7% | **Not met**: the spread between plays (23 points) is larger than what familiarity is worth (5–7 points) |
+
+**Why depth does not pay yet.** A deeper book should win through being harder to read, and through finding the play
+that works against this opponent. This round added the reads both ways:
+- a defence caller stacks the site a one-sided attack keeps hitting;
+- an attack caller hits the site the defence keeps leaving light;
+- plays that have worked this map are repeated.
+
+These are real in the sim (unit tests), but at equal familiarity they do not move the map result beyond noise. Two
+random plays already cover both sites often enough. The plays differ from each other by more than variety is worth.
+The fast model agrees: refitted with playbook depth and map experience as features, both weights come out near zero
+(−0.0003 to +0.0014 per point).
+
+**Why some plays are too strong.** Rushes down a long main reach a site held by two before a rotation lands; that is
+the long-rotation maps working as designed. Their stated weakness (a stack or a crossfire) is real, and the defence's
+new read punishes a rush that is repeated. But in a field where most defences are not stacked, the rush still wins
+60–71%. The clean fix is a sound-triggered rush call ("they're coming B"). It would also blunt Tempo's rushes in the
+style loop, which was only just restored, so it is left for the next round, with the loop re-measured.
+
+**Lower-bracket runs.** The cost is the existing fatigue model (7 per map, 11 a week of recovery). Each fatigue point
+costs aim, consistency, game sense and reaction, so 24 points come to about three stat points across the board,
+and a best-of-three magnifies that. The bench is the counter, and rotation and the sixth player make it
+usable. Whether it should be this harsh is a design decision left open (ROADMAP.md).
+
+### The fast model against the full sim (level 56)
+Unchanged within noise after the refit: loop 61.2% (full sim 61.4 / 60.9 / 64.7%); +4 / +8 / +15 Tempo into
+Structure 49.5 / 64.6 / 89.9% (full 50.7 / 63.1 / 88.7%).
+
 ## Perception round: reaction time, cones, positioning, sound
 
 Scripts: `scripts/skill-curve.ts` (now with `VISX=`, `SNDX=`, `PREPX=` overrides), `scripts/perception-checks.ts`

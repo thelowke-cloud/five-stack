@@ -2,8 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { pairAsync as pair, PURE, BLEND } from '../../scripts/style-loop';
 
 describe('style loop (full sim): blends, skill, preparation, viewer metrics', () => {
+  // 1,000 maps (round 4): at 400 one standard error is 2.5 points, too wide for a 45-55 band
   for (const s of ['tempo', 'structure', 'reads'] as const) it(`an even blend is 45-55% against pure ${s}`, async () => {
-    const r = await pair(BLEND, PURE[s], 400, 'test-blend:' + s);
+    const r = await pair(BLEND, PURE[s], 1000, 'test-blend:' + s);
     expect(r.win).toBeGreaterThanOrEqual(0.45);
     expect(r.win).toBeLessThanOrEqual(0.55);
   }, 300000);

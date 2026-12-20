@@ -69,21 +69,38 @@ Left open, carried into the next prompt:
 - **Low-tier maps**: Saltworks and Quarry attack under 42% at level 45.
 - **Lurking against fast rotators**: there is no measured edge and no lobby tell yet.
 
-## Round 4 — match depth and the playbook
-Needs the style loop from round 2.
-- **Playbook from a pre-made library.** No free-form editor. Each map has an authored library of plays per side: executes, defaults, fakes, pistol plays, retake and stack setups. Every play is something the sim fully understands, with requirements (roles, utility), a style it belongs to and plays that counter it.
-  - You pick a small active set per map and side (for example six).
-  - Each play has its own familiarity that grows with practice and use.
-  - New plays unlock through the coach, the analyst, promotions, and by seeing an opponent run one in a VOD review or scrim.
-  - VOD review shows which plays an opponent favours; the opponent page lists them.
-  - The viewer shows the chosen play's name at the start of the round.
-- **Map pool and veto.** Bans, picks and a decider. Each team has a strength per map; the pool rotates each season.
-- **Online versus stage.** Lower tiers online, big events on stage with a crowd.
-- **Upper and lower brackets**, and a last-chance qualifier.
-- **Overtime, timeouts, technical pauses.**
-- **Burnout and wrist problems.** Fatigue from matches, scrims and cups; resting a player is a real choice.
-- **Sixth player and stand-ins.**
-- **Bootcamps and travel.**
+## Round 4 — match depth and the playbook — done (see REPORT.md; Part 6 cut)
+Delivered in order:
+- **Part 0**: the perception round closed first (style loop fixed, everything green).
+- **Part 1, the playbook**:
+  - authored plays per map and side on the sim's own openings and setups;
+  - active sets of four to seven, per-play familiarity, plays from the coach, the analyst, promotions and copying;
+  - bot books, plays on tape, answers;
+  - the Playbook page and a play's run in the viewer.
+- **Part 2**: derived map strength, two new maps, a rotating pool of five, the interactive veto.
+- **Part 3**: online pauses and bad connections, stage composure and a first-time moment, the stage look.
+- **Part 4**: the Last Chance Qualifier, the bracket path.
+- **Part 5**: the lineup screen, burnout, wrist strain and injuries, map specialists, stand-ins without the plays.
+- **Part 7**: checks, tests, refit, Playwright.
+
+Left open, carried into the next prompt:
+- **Plays are not balanced against each other**: rushes down long mains win up to 71% of their rounds; one lurk
+  play wins 34%. Proposed: a rush call from sound (re-measure the style loop with it), and per-map cover where a
+  main is too generous.
+- **Playbook depth and pool depth do not pay**: six plays against two, and four good maps against one great one, are
+  both even. Variety needs to be worth more than one strong play. Options: opponents who learn a book over a
+  series, and attack reads that punish the same setup twice.
+- **Familiarity is worth less than the gap between plays**: a copied strong play still beats a practised weak one.
+- **Lower-bracket runs are harsh** (21% in the final at equal skill). Fatigue recovery within an event, or a lighter
+  per-map cost, is a design choice to make.
+- **Cut**: bootcamps and travel (Part 6).
+- **Not built**: region-shaped bot books; per-player first-stage screens.
+- Still open from the perception round:
+  - the skill bands at their edges;
+  - out-of-cone kills rising with tier;
+  - fast low-sense fives never winning at the bottom;
+  - walking executes never paying;
+  - three maps under 42% attack at level 45.
 
 ## Round 5 — careers and the business
 - **Getting signed.** An unsigned five-stack gets an offer from an org: salary and less control, or independent and poor.

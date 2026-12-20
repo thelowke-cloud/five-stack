@@ -1,5 +1,119 @@
 # Five Stack — report
 
+## Round 4: match depth and the playbook
+
+**Starting state** (Part 0). The prompt arrived while the perception round was finishing, so that round was closed
+first. Its slow suite was red: Tempo > Reads was 54%. That was fixed by drilling Tempo's entries and
+strengthening Structure's stall (DECISIONS.md). Then the whole round was green: `npm test`, `npm run test:slow`
+(24/24), Playwright at both sizes, the build, and both CI workflows (Tests and the APK) on commit 627ded2.
+
+Perception targets at the start of round 4:
+- **Met**:
+  - style loop 61.4 / 60.9 / 64.7%;
+  - mirrors and blends;
+  - preparation at 4 points;
+  - +4 into the counter for all three matchups;
+  - utility at least half of aim in the middle tiers;
+  - maps 42–58% at level 60;
+  - round length 10.0 s;
+  - ladder 6.3 and 8.8 days in the full sim for the two best policies;
+  - sensible and expert solo choices faster than random by 29% and 44%;
+  - invariants at 2,000 rounds a map.
+- **Not met**:
+  - Reads into Tempo 0.4 over at +8, Tempo into Structure 1.7 short at +15, and the matchups 9 points apart at
+    +8 (target within 4);
+  - out-of-cone kills rise with tier;
+  - a fast low-sense five never wins at the bottom;
+  - walking executes never beat running;
+  - three maps under 42% attack at level 45.
+
+Parts 1 to 5 and 7 were done in order. Part 6 (bootcamps and travel) was cut, as the prompt allows.
+
+Tests at the end of the round:
+- `npm test` passes (156 tests).
+- `npm run test:slow` passes (28 full-sim tests): the style loop, mirrors, blends, skill bands, the preparation cap,
+  map sides on all seven maps, and viewer invariants at 2,000 rounds a map.
+- Playwright passes at 390×844 (13 tests) and 360×640 (12; the video test runs once). The promotion flow test is
+  flaky under load and passes when run alone.
+- `npm run build` succeeds.
+
+The two new maps moved the style loop just under 60. Three stated mechanisms and Reads' early recon were retuned,
+and the loop is now 63.3 / 62.2 / 63.5 over seven maps (DECISIONS.md, Part 7).
+
+**Playbook page** · **A play run in the viewer** · **Interactive veto** · **Stage match** · **Lineup with fatigue** · **Bracket: a lower-bracket run**
+
+<img src="screenshots/phone-390/r4-playbook.png" width="190"> <img src="screenshots/phone-390/r4-play-on-map.png" width="190"> <img src="screenshots/phone-390/r4-veto.png" width="190"> <img src="screenshots/phone-390/r4-stage.png" width="190"> <img src="screenshots/phone-390/r4-lineup.png" width="190"> <img src="screenshots/phone-390/r4-bracket.png" width="190">
+
+### What works and was verified
+- **The playbook** (Part 1).
+  - Each map has 14–22 authored attack plays and 11 defence plays, built from its own lanes, rooms and sight
+    lines. Each play is a fixed version of an opening or a defensive setup the round sim already plays.
+  - Every play says what it needs, its style, how loud and fast it is, and what beats it.
+  - You keep an active set per map and side: four at first, up to seven through the unlock track.
+  - The caller picks each round from the active set: pistol plays on pistol rounds, anti-save plays when they
+    save, then by familiarity, style, what has worked this map, the read of the opponent, and a prepared answer.
+  - **Familiarity** grows with use and practice and fades when a play is unused. It shows in the sim and the
+    viewer: a play the team barely knows has utility out of step, people arriving late, and no drilled angles.
+    That costs 4–7 points of attack and 8 s to the plant.
+  - **New plays** come from the coach, the analyst, promotions, and copying a play you saw on an opponent's tape
+    (it starts at 15%).
+  - **Bot teams** run books from the same library, shaped by their style and tier, and change them slowly.
+  - Reviews show which plays a team runs, as ranges. The opponent page lists them, with Copy, and Answer:
+    a defence play set against what they run, using a prep slot.
+  - The Playbook page lists the active plays and the library. A play's detail says what it does and what beats it,
+    and Watch it runs one round of the play in the viewer's own renderer.
+  - The viewer shows each round's plays, small. The result screen names your best and worst play with their round
+    records.
+- **Map pool and veto** (Part 2).
+  - Map strength is derived from the playbook (depth and familiarity) and recent experience; the old flat bonus is
+    gone. In the sim, experience means knowing the map's usual spots and checking them first.
+  - Two new maps, Ferrygate and Cinderyard, pass the validator, the invariants and map-side balance.
+  - The pool of five rotates at each season break, announced in week 48. A new map starts thin for everyone.
+  - The interactive veto takes one tap per ban or pick, shows what you know of both teams per map, and has a
+    standing-orders button.
+- **Online and stage** (Part 3).
+  - Online matches have occasional technical pauses (they stop momentum for both teams) and, in the lowest
+    divisions, now and then a bad connection for one player.
+  - On stage, composure comes from stage experience, so a first stage is a real test. It is also a moment of its
+    own.
+  - The viewer has a stage frame, the event and round, and a crowd strip that reacts to big rounds.
+- **Brackets** (Part 4).
+  - A Last Chance Qualifier sends two more teams to Champions, which takes the top six by points directly.
+  - The bracket shows your path and lanes, and your next opponent's page is one tap away.
+- **Rest, load and the sixth player** (Part 5).
+  - The lineup screen shows each starter's fatigue and what playing tired costs. You can rest a starter, and give
+    a bench player one map of the series as a specialist.
+  - Burnout builds over weeks of high load: form slips, growth stops, the player asks for a break, and ignoring it
+    means weeks out. A psychologist slows it.
+  - Wrist strain warns first, then injures.
+  - Stand-ins and fresh signings know none of the plays.
+  - A specialist who wins their map gains morale.
+- **Fast model**: refitted with playbook depth and map experience. Save version 6 migrates old saves (pool, starter
+  book).
+
+### Not met, or only partly
+- **Play balance**: 9 of 160 plays fall outside 35–60% of their rounds across the field. Rushes down the long mains
+  of Ferrygate, Cinderyard and Longreach win up to 71%; one lurk play wins 34%.
+- **Depth does not pay**: six familiar plays against two is 49–53% at every tier.
+- **A deep pool does not beat one great map** in bo3 or bo5 (49%).
+- **A copied strong play beats a practised weak one** (57.5% against 38.7%).
+
+  These three come from the same root: plays differ from each other by more than familiarity and variety are worth.
+  The reads that should make variety pay are built and tested, but they are small next to a strong play. BALANCE.md
+  has the details and the proposed fix: a rush call from sound, with the style loop re-measured.
+- **Lower-bracket runs are harsh**: +24 fatigue going into the final; the lower-bracket team wins 21% at equal skill.
+- **Cut**: Part 6, bootcamps and travel.
+- **Not built from Part 1**: the region shaping of bot books (there are no regional styles yet).
+- **Not built from Part 3**: a separate per-player first-stage screen (the team moment names the players instead).
+
+### Changed rules worth knowing
+- Your team plays from its playbook. With no active plays on a map, the caller improvises as before.
+- Map practice no longer gives flat utility and game sense; strength on a map comes from the book and experience.
+- Five of seven maps are in play; the pool changes each season.
+- Champions takes six teams by points and two from the Last Chance Qualifier.
+- Injured players miss matches; burnout and wrist injuries can take a player out for weeks.
+- Save version 6.
+
 ## Perception round
 
 Part 0 (leftovers from round 3), then reaction time, vision cones, positioning, sound, the viewer, and balance, in
@@ -71,7 +185,7 @@ green on every push of this round.
   - The regular-season winner goes up as well as both finalists.
   - Full-sim careers on the final settings: Open to Challengers in 6.3 days (aim) and 8.8 (stars). The fast
     model still says 15–21.
-- **Balance kept green**:
+- **Balance kept green** (perception round figures; this round's are in its own section):
   - the style loop is 61.4 / 60.9 / 64.7% and the slow suite passes;
   - mirrors and blends are in their bands;
   - utility is worth 79% of aim at level 55 and 86% at 65;
