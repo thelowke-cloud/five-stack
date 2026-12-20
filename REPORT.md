@@ -42,7 +42,7 @@ The ranked page asked for thirteen things. Now it asks for one: a play style. Th
   the sim.
 - Playwright at both sizes: every spec passes. That includes the new page (two cards, a one-tap start, four cards
   and Details, a saved Custom card, 360×640 without scrolling), the team-match cards, and the menu truncation check.
-- CI: both workflows run on the push (see below).
+- CI: Tests (fast and slow) and the APK workflow are green on commit 7723708.
 
 ## Round 5: in-game days, updates that keep the save, systems that decide matches
 
