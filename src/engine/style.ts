@@ -5,6 +5,7 @@ import { Rng, clamp } from './rng';
 import { STYLE_IDS, type StyleBlend, type StyleId, type StyleIn } from './round';
 import type { Player, Org } from './types';
 import { MAP_IDS } from './maps/maps';
+import { leanBlend } from './regions';
 
 export { STYLE_IDS };
 export type { StyleBlend, StyleId };
@@ -126,7 +127,7 @@ export function newProfile(blend: StyleBlend, rng: Rng, roster: Player[], week: 
 }
 
 export function initPlay(org: Org, roster: Player[], rng: Rng, week: number): PlayState {
-  const blend = tierBlend(org.tier, rng);
+  const blend = org.isUser ? tierBlend(org.tier, rng) : leanBlend(tierBlend(org.tier, rng), org.region, org.tier);   // round 6
   const fam = { tempo: 0.3 + 0.5 * blend.tempo, structure: 0.3 + 0.5 * blend.structure, reads: 0.3 + 0.5 * blend.reads };
   return { blend, fam, prof: newProfile(blend, rng, roster, week), recs: [], lossesTo: { tempo: 0, structure: 0, reads: 0 }, adapt: adaptiveTier(org.tier) };
 }

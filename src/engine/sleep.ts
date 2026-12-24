@@ -7,6 +7,7 @@ import { sortTable } from './comps';
 import type { World, FeedItem } from './world';
 import type { MatchRec } from './comps';
 import { PACING } from './pacing';
+import { goalLeft } from './business';
 
 export interface Overnight {
   nights: number;
@@ -30,7 +31,13 @@ export function matchLabel(w: World, m: MatchRec): string {
   const opp = w.orgs[m.a === me ? m.b! : m.a!];
   return `${c?.name ?? 'Match'} · ${m.label} vs ${opp?.name ?? '?'}`;
 }
-export function today(w: World): AgendaItem[] { return agenda(w, (m) => involvesUser(w, m), (m) => matchLabel(w, m)); }
+export function today(w: World): AgendaItem[] {
+  const out = agenda(w, (m) => involvesUser(w, m), (m) => matchLabel(w, m));
+  // round 6: the backer's date, once it is close
+  const g = w.biz?.backer?.goal;
+  if (g && g.byWeek - w.week <= 4) out.splice(out.filter((a) => a.kind === 'match').length, 0, { kind: 'deadline', text: `${g.label}: ${goalLeft(w, g)}` });
+  return out.slice(0, 5);
+}
 
 interface Snap { seq: number; ladderPos: number; table?: { comp: string; pos: number }; money: number; cards: number; prospects: number; offers: number; moments: number }
 function snap(w: World): Snap {

@@ -46,17 +46,17 @@ export function monogram(s: string): string {
   return s.slice(0, 2).toUpperCase();
 }
 
-export interface Region { id: string; name: string; lang: string; talent: number; depth: number }
+export interface Region { id: string; name: string; lang: string; talent: number; depth: number; lean: 'tempo' | 'structure' | 'reads' }
 export const REGIONS: Region[] = [
-  { id: 'nordics', name: 'Nordics', lang: 'sv', talent: 1.05, depth: 0.9 },
-  { id: 'isles', name: 'UK & Ireland', lang: 'en', talent: 0.95, depth: 1.2 },
-  { id: 'iberia', name: 'Iberia', lang: 'es', talent: 1.0, depth: 1.1 },
-  { id: 'gallia', name: 'France', lang: 'fr', talent: 1.03, depth: 1.0 },
-  { id: 'central', name: 'Central Europe', lang: 'de', talent: 1.0, depth: 1.3 },
-  { id: 'poland', name: 'Poland', lang: 'pl', talent: 1.04, depth: 0.9 },
-  { id: 'balkans', name: 'Balkans', lang: 'sr', talent: 1.06, depth: 0.7 },
-  { id: 'turkey', name: 'Turkey', lang: 'tr', talent: 1.07, depth: 0.8 },
-  { id: 'baltics', name: 'Baltics', lang: 'lt', talent: 1.02, depth: 0.5 },
-  { id: 'benelux', name: 'Benelux', lang: 'nl', talent: 0.98, depth: 0.8 },
+  { id: 'nordics', name: 'Nordics', lang: 'sv', talent: 1.05, depth: 0.9, lean: 'structure' },
+  { id: 'isles', name: 'UK & Ireland', lang: 'en', talent: 0.95, depth: 1.2, lean: 'reads' },
+  { id: 'iberia', name: 'Iberia', lang: 'es', talent: 1.0, depth: 1.1, lean: 'tempo' },
+  { id: 'gallia', name: 'France', lang: 'fr', talent: 1.03, depth: 1.0, lean: 'reads' },
+  { id: 'central', name: 'Central Europe', lang: 'de', talent: 1.0, depth: 1.3, lean: 'structure' },
+  { id: 'poland', name: 'Poland', lang: 'pl', talent: 1.04, depth: 0.9, lean: 'tempo' },
+  { id: 'balkans', name: 'Balkans', lang: 'sr', talent: 1.06, depth: 0.7, lean: 'tempo' },
+  { id: 'turkey', name: 'Turkey', lang: 'tr', talent: 1.07, depth: 0.8, lean: 'tempo' },
+  { id: 'baltics', name: 'Baltics', lang: 'lt', talent: 1.02, depth: 0.5, lean: 'reads' },
+  { id: 'benelux', name: 'Benelux', lang: 'nl', talent: 0.98, depth: 0.8, lean: 'structure' },
 ];
 export const REGION_BY_ID: Record<string, Region> = Object.fromEntries(REGIONS.map((r) => [r.id, r]));

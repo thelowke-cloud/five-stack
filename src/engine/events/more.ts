@@ -1,6 +1,7 @@
 // More drama events. Every trigger reads real world state and returns null when it does not apply.
 // One sentence per card, two or three short buttons, chips are exactly what happens (see drama.ts).
 // Chips go to data.player when set, to the starting five when data.scope === 'team' or the chip kind starts with 'team'.
+import { windowOpen, rosterLock } from '../business';
 import type { DramaDef } from './helpers';
 import { chip, me, starters, bench, roster, userOrg, userMatches, userWon, lostStreak, winStreak, avgForm, opp } from './helpers';
 import { CHARACTERS, type Character } from './characters';
@@ -740,7 +741,7 @@ const PEOPLE: DramaDef[] = [
   {
     key: 'rivalPoach', stages: ['captain', 'owner'], cooldown: 16,
     trigger: (w) => {
-      const rival = w.orgs[w.rivalOrgId]; if (!rival || rival.roster.length >= 8) return null;
+      const rival = w.orgs[w.rivalOrgId]; if (!rival || rival.roster.length >= 8 || !windowOpen(w.week) || rosterLock(w)) return null;
       const p = mates(w).find((x) => x.contract && avgForm(x) > 1.1);
       if (!p?.contract) return null;
       return { data: { player: p.id, fee: fee100(p.contract.buyout * 0.8, 1000) }, p, org: rival };
@@ -870,7 +871,7 @@ const PEOPLE: DramaDef[] = [
   {
     key: 'agentBenchSale', stages: ['captain', 'owner'], cooldown: 12,
     trigger: (w) => {
-      const o = userOrg(w); if (!o) return null;
+      const o = userOrg(w); if (!o || !windowOpen(w.week) || rosterLock(w)) return null;
       const p = bench(w).find((x) => !x.isUser && x.benchWeeks >= 4 && x.contract);
       if (!p?.contract) return null;
       const buyer = Object.values(w.orgs).find((x) => !x.isUser && !x.isRival && x.tier === o.tier && x.roster.length < 7);

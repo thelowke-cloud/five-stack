@@ -4,8 +4,8 @@ import { clamp } from './rng';
 import type { World, Sponsor } from './world';
 import { feed, nid, PARTNER_STIPEND_PER_WEEK, tierIndex, moment } from './game';
 import { pushCard } from './drama';
-import { traitNum } from './traits';
 import { unlocked } from './ladder';
+import { streamFans, bizOf, CONTENT } from './business';
 export const SPONSOR_SCALE = 0.4;
 
 export const FACILITY_COST = { bootcamp: [0, 300, 700, 1400], gaming: [0, 200, 500, 1100], analysis: [0, 250, 600, 1200] };
@@ -48,12 +48,12 @@ export function econWeek(w: World, rng: Rng) {
   const add = (k: keyof typeof L, v: number) => { L[k] += v; S[k] += v; w.stats.incomeBySource[k] += v; };
   // wages, staff and upkeep are paid daily (econDay, round 5)
   // merch scales with fans; streamers bring more
-  const streamers = o.roster.slice(0, 5).reduce((s, id) => s * traitNum(w.players[id]?.traits ?? [], 'fans'), 1);
+  const streamers = streamFans(w);   // round 6: by how much each one streams
   const merch = Math.round(o.fans * 0.022 * Math.min(2, streamers));
   o.money += merch; add('merch', merch);
   if (o.partner) { o.money += PARTNER_STIPEND_PER_WEEK; add('stipend', PARTNER_STIPEND_PER_WEEK); }
   // fans grow slowly on their own, faster with reputation and drama
-  o.fans = Math.round(o.fans * (1 + 0.003 + o.rep / 30000) * Math.min(1.02, streamers ** 0.1));
+  o.fans = Math.round(o.fans * (1 + 0.003 + o.rep / 30000 + CONTENT.fans[bizOf(w).content]) * Math.min(1.02, streamers ** 0.1));
   // sponsors
   for (const sp of w.sponsors) {
     if (sp.failed || w.week > sp.endWeek) continue;

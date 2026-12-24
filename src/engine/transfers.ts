@@ -7,6 +7,8 @@ import { TIER_LEVEL, PACING, type TierKey } from './pacing';
 import { traitNum } from './traits';
 import { feed, nid, pickIgl, tierIndex } from './game';
 import { pushCard } from './drama';
+import { windowOpen, rosterLock, WINDOW_SHARE, CIRCUIT_AGE, DEAL, type Clause } from './business';
+import { regionOf } from './regions';
 
 export function freeAgents(w: World): Player[] {
   return Object.values(w.players).filter((p) => !p.contract && !p.retired && !p.isUser && !(w.stage === 'solo' && w.solo.contacts.includes(p.id)));
@@ -16,9 +18,9 @@ export function orgLevel(o: Org): number {
   return TIER_LEVEL[(o.tier === 'amateur' ? 'open' : o.tier) as TierKey] ?? 40;
 }
 
-export function signPlayer(w: World, o: Org, p: Player, wage: number, weeks = 80) {
+export function signPlayer(w: World, o: Org, p: Player, wage: number, weeks = 80, clause: Clause = 'none') {
   if (p.contract) { const old = w.orgs[p.contract.orgId]; if (old) { old.roster = old.roster.filter((x) => x !== p.id); if (old.igl === p.id) old.igl = pickIgl(w, old); } }
-  p.contract = { orgId: o.id, wage, untilWeek: w.week + weeks, buyout: Math.round(wage * 16) };
+  p.contract = { orgId: o.id, wage, untilWeek: w.week + weeks, buyout: Math.round(wage * (clause === 'release' ? DEAL.releaseFee : 16)), ...(clause !== 'none' ? { clause } : {}) };
   p.joinedWeek = w.week;
   p.morale = clamp(p.morale + 8, 0, 100);
   o.roster.push(p.id);
@@ -38,7 +40,7 @@ export function ensureRosters(w: World, rng: Rng) {
   // youth intake: new faces every week
   for (let i = 0; i < 3; i++) {
     const lvl = rng.range(24, 62);
-    const p = genPlayer(rng, { level: lvl, age: rng.range(16, 19.5), week: w.week, taken });
+    const p = genPlayer(rng, { level: lvl, age: rng.range(16, 19.5), week: w.week, taken, lean: true });
     if (rng.chance(0.001)) { // the one-in-a-thousand
       const g = genPlayer(rng, { level: 58, age: 17, week: w.week, taken, archetype: 'generational' });
       w.players[g.id] = g;
@@ -48,7 +50,7 @@ export function ensureRosters(w: World, rng: Rng) {
   }
   // experienced players come back onto the market every week (released, returning, transferring in)
   for (let i = 0; i < 2; i++) {
-    const p = genPlayer(rng, { level: rng.range(50, 74), age: rng.range(20, 26), week: w.week, taken });
+    const p = genPlayer(rng, { level: rng.range(50, 74), age: rng.range(20, 26), week: w.week, taken, lean: true });
     p.peakRr = Math.max(p.peakRr, p.rr);
     p.peakDiv = Math.max(p.peakDiv, Math.min(5, Math.floor((overall(p.stats) - 45) / 5)));
     w.players[p.id] = p;
@@ -60,7 +62,9 @@ export function ensureRosters(w: World, rng: Rng) {
     let guard = 0;
     while (o.roster.filter((id) => w.players[id] && !w.players[id].retired).length < 5 && guard++ < 6) {
       const lvl = orgLevel(o);
-      const cands = fa.filter((p) => !p.contract && Math.abs(overall(p.stats) - lvl) < 9).sort((a, b) => overall(b.stats) - overall(a.stats));
+      // round 6: orgs look at home first (a shared language is worth a few points to them)
+      const home = regionOf(w, o), worth = (p: Player) => overall(p.stats) + (p.region === home ? 3 : 0);
+      const cands = fa.filter((p) => !p.contract && Math.abs(overall(p.stats) - lvl) < 9 && (o.tier !== 'circuit' || ageOf(p, w.week) >= CIRCUIT_AGE)).sort((a, b) => worth(b) - worth(a));
       const pick = cands[0] ?? fa.find((p) => !p.contract);
       if (!pick) break;
       signPlayer(w, o, pick, wageAsk(pick, w.week), rng.int(40, 100));
@@ -105,10 +109,12 @@ export function transferWeek(w: World, rng: Rng) {
       }
     }
   }
-  // poaching: a stronger org looks one or two tiers down for form players
+  // poaching: a stronger org looks one or two tiers down for form players. Round 6: only while a transfer window is
+  // open, and as much more often then as the year has fewer weeks for it
+  if (!windowOpen(w.week)) return;
   const orgs = Object.values(w.orgs).filter((o) => !o.isUser && o.roster.length >= 5);
   for (const buyer of orgs) {
-    if (!rng.chance(0.06)) continue;
+    if (!rng.chance(0.06 / WINDOW_SHARE)) continue;
     const bi = tierIndex(buyer.tier);
     const targets = Object.values(w.players).filter((p) => {
       if (!p.contract || p.retired || p.isUser) return false;
@@ -117,7 +123,7 @@ export function transferWeek(w: World, rng: Rng) {
       const si = tierIndex(seller.tier);
       if (si >= bi || si < bi - 2) return false;
       const form = p.formHistory.slice(-4).reduce((a, b) => a + b, 0) / Math.max(1, p.formHistory.slice(-4).length);
-      return form > 1.12 && overall(p.stats) > orgLevel(buyer) - 6;
+      return form > 1.12 && (buyer.tier !== 'circuit' || ageOf(p, w.week) >= CIRCUIT_AGE) && overall(p.stats) > orgLevel(buyer) - 6;
     });
     if (!targets.length) continue;
     const t = targets.sort((a, b) => overall(b.stats) - overall(a.stats))[0];
@@ -126,7 +132,7 @@ export function transferWeek(w: World, rng: Rng) {
     if (!weakest || overall(weakest.stats) >= overall(t.stats)) continue;
     const fee = Math.round(t.contract!.buyout * rng.range(0.9, 1.3) / 100) * 100;
     if (seller.isUser) {
-      if (w.cards.some((c) => c.key === 'poach' && c.data?.player === t.id)) continue;
+      if (rosterLock(w) || w.cards.some((c) => c.key === 'poach' && c.data?.player === t.id)) continue;
       const susceptible = traitNum(t.traits, 'poachable');
       pushCard(w, 'poach', buyer.name, buyer.color, `${buyer.name} wants ${t.handle}. Offering $${fee}.`, [
         { label: 'Sell', effects: [{ k: 'money', v: fee, label: `money +$${fee}` }, { k: 'chem', v: -3, label: 'chemistry -3' }], action: 'sell', arg: `${t.id}:${buyer.id}:${fee}` },

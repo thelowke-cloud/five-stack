@@ -4,7 +4,7 @@ import type { Competition, MatchRec } from './comps';
 import type { Patch } from './agents';
 import type { StandingOrders, MatchResult } from './match';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 
 export type CareerStage = 'solo' | 'captain' | 'owner';
 
@@ -86,7 +86,7 @@ export interface SoloState {
   next?: { mates: string[]; foes: string[]; map?: string };  // the next ranked lobby, drawn ahead so the plan page can show it
 }
 
-export interface Ledger { prize: number; wages: number; sponsor: number; merch: number; staff: number; facilities: number; transfers: number; stipend: number; skins: number }
+export interface Ledger { prize: number; wages: number; sponsor: number; merch: number; staff: number; facilities: number; transfers: number; stipend: number; skins: number; backer: number; cut: number; shares: number; content: number }
 
 export interface Moment { id: string; kind: 'rankup' | 'promotion' | 'trophy' | 'relegation' | 'stage' | 'partner' | 'retire' | 'unlock'; go?: string; title: string; sub: string; at: number; seen: boolean; prize?: number; fans?: number; rivals?: string[]; unlock?: string }
 
@@ -152,9 +152,10 @@ export interface World {
   relations?: Record<string, number>;      // org id -> relationship (-10..10), for scrim requests
   milestones?: Record<string, number>;     // milestone id -> when reached
   trials?: import('./trials').TrialState[];
+  biz?: import('./business').Biz;           // round 6: backer, prize split, streams, content, jersey drops
   timeline?: { at: number; week: number; season: number; text: string; kind: string }[];
 }
 
-export function emptyLedger(): Ledger { return { prize: 0, wages: 0, sponsor: 0, merch: 0, staff: 0, facilities: 0, transfers: 0, stipend: 0, skins: 0 }; }
+export function emptyLedger(): Ledger { return { prize: 0, wages: 0, sponsor: 0, merch: 0, staff: 0, facilities: 0, transfers: 0, stipend: 0, skins: 0, backer: 0, cut: 0, shares: 0, content: 0 }; }
 
 export type { Player, Org, Stats };

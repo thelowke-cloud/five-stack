@@ -29,6 +29,8 @@ import { matchupEdge, styleQ, teamFit } from './style';
 import { payForResult, lessonFromLoss, checkMilestones, peakTier, timeline, rivalsIn, UNLOCKS } from './ladder';
 import { trialsWeek } from './trials';
 import { addTrack, TRACK_POINTS, newTrack, isOpen } from './unlocks';
+import { bizWeek, takePrize, payWinBonuses, fieldFive, ageLimited, tooYoung, daysToCircuitAge } from './business';
+import { HOME, homeRegion, regionOf } from './regions';
 import { onMatchPlayed, onUserDetail, weeklyHistory, formerIn, FORMER_FORM, autoArchive } from './history';
 
 export const LADDER: TierKey[] = ['open', 'intermediate', 'advanced', 'elite', 'contender', 'invite'];
@@ -60,7 +62,7 @@ export function moment(w: World, kind: Moment['kind'], title: string, sub: strin
 
 // ------------------------------------------------------------------------------- creation
 
-function makeOrg(w: World, rng: Rng, tier: TierKey, style?: OrgStyle): Org {
+function makeOrg(w: World, rng: Rng, tier: TierKey, style?: OrgStyle, region?: string): Org {
   const taken = new Set(w.takenOrgNames);
   const nm = makeOrgName(rng, taken);
   w.takenOrgNames = [...taken];
@@ -72,6 +74,8 @@ function makeOrg(w: World, rng: Rng, tier: TierKey, style?: OrgStyle): Org {
     tier, partner: false, circuitPoints: 0, pointsCore: [], style: style ?? rng.weighted<OrgStyle>(['aim', 'balanced', 'deep', 'stars', 'youth'], [2, 3, 1.5, 1.2, 1]),
     wageBudget: Math.round(Math.pow(lvl / 25, 3.2) * 40), history: [], trophies: [],
     mapPrefs: Object.fromEntries(MAP_IDS.map((m) => [m, clamp(rng.range(0.15, 0.55) + (lvl - 50) / 120, 0.05, 0.95)])), staff: [], facilities: {},
+    // round 6: the ladder is mostly your home region; the circuit passes a region of its own
+    region: region ?? (rng.chance(HOME.ladder) ? homeRegion(w) : rng.weighted(REGIONS, REGIONS.map((r) => r.depth)).id),
   };
   w.orgs[id] = org;
   return org;
@@ -86,6 +90,7 @@ function rosterFor(w: World, rng: Rng, org: Org, level: number, n = 6) {
       : org.style === 'deep' ? ['fragger', 'support', 'caller', 'anchor', 'flex', 'flex', 'support']
         : ['fragger', 'support', 'caller', 'anchor', 'flex', 'fragger'];
   const count = org.style === 'deep' ? 7 : n;
+  const tier18 = org.tier === 'circuit';   // round 6: the circuit's age limit
   for (let i = 0; i < count; i++) {
     let arch = archs[i % archs.length] as Parameters<typeof genPlayer>[1]['archetype'];
     let lv = level;
@@ -93,7 +98,7 @@ function rosterFor(w: World, rng: Rng, org: Org, level: number, n = 6) {
     if (org.style === 'deep') lv -= 2;
     if (org.style === 'stars' && i < 2) lv += 4;
     const age = org.style === 'youth' ? rng.range(17, 20) : rng.range(18, 26);
-    const p = genPlayer(rng, { level: lv, age, week: w.week, taken, archetype: arch });
+    const p = genPlayer(rng, { level: lv, age: tier18 ? Math.max(18.2, age) : age, week: w.week, taken, archetype: arch, region: rng.chance(HOME.players) ? regionOf(w, org) : undefined, lean: true });
     p.peakDiv = Math.max(p.peakDiv, LADDER.indexOf(org.tier as TierKey));
     p.contract = { orgId: org.id, wage: wageAsk(p, w.week), untilWeek: w.week + rng.int(30, 110), buyout: Math.round(wageAsk(p, w.week) * 14) };
     addPlayer(w, p);
@@ -140,9 +145,11 @@ export function createWorld(seed: string, now: number, handle: string): World {
   // an amateur pool waiting to get into Open
   for (let i = 0; i < 6; i++) { const o = makeOrg(w, rng, 'open'); o.tier = 'amateur'; rosterFor(w, rng, o, TIER_LEVEL.open - 4); }
   for (let i = 0; i < PACING.challengersTeams; i++) { const o = makeOrg(w, rng, 'challengers'); rosterFor(w, rng, o, TIER_LEVEL.challengers); }
+  // the circuit draws from every region (round 6)
+  const world = rng.shuffle(REGIONS.map((r) => r.id));
   // the circuit: eight partner orgs plus a handful of open circuit-level teams
-  for (let i = 0; i < 8; i++) { const o = makeOrg(w, rng, 'circuit'); o.partner = true; o.rep = clamp(o.rep + 20, 1, 100); rosterFor(w, rng, o, TIER_LEVEL.circuit + rng.range(-2, 3)); }
-  for (let i = 0; i < 6; i++) { const o = makeOrg(w, rng, 'circuit'); o.tier = 'circuit'; rosterFor(w, rng, o, TIER_LEVEL.circuit - 4); }
+  for (let i = 0; i < 8; i++) { const o = makeOrg(w, rng, 'circuit', undefined, world[i % world.length]); o.partner = true; o.rep = clamp(o.rep + 20, 1, 100); rosterFor(w, rng, o, TIER_LEVEL.circuit + rng.range(-2, 3)); }
+  for (let i = 0; i < 6; i++) { const o = makeOrg(w, rng, 'circuit', undefined, world[(i + 8) % world.length]); o.tier = 'circuit'; rosterFor(w, rng, o, TIER_LEVEL.circuit - 4); }
   // the rival starts in the amateur pool and climbs with the user
   const rival = makeOrg(w, rng, 'open', 'balanced');
   rival.tier = 'amateur'; rival.isRival = true; rival.owner = 'Ilse Brandt';
@@ -152,7 +159,7 @@ export function createWorld(seed: string, now: number, handle: string): World {
   const fa = new Set(w.takenHandles);
   for (let i = 0; i < 160; i++) {
     const lvl = rng.range(28, 74);
-    const p = genPlayer(rng, { level: lvl, age: rng.range(16, 27), week: 0, taken: fa });
+    const p = genPlayer(rng, { level: lvl, age: rng.range(16, 27), week: 0, taken: fa, region: rng.chance(0.35) ? homeRegion(w) : undefined, lean: true });
     addPlayer(w, p);
   }
   w.takenHandles = [...fa];
@@ -395,8 +402,10 @@ function startCircuitEvent(w: World, rng: Rng, ev: (typeof CIRCUIT_SCHEDULE)[num
   c.points = ev.kind === 'champions' || ev.kind === 'lcq' ? [] : ev.kind === 'masters' ? [8, 6, 4, 3, 2, 2, 1, 1] : ev.kind === 'qualifier' ? [] : [5, 4, 3, 2, 1, 1, 1, 1, 0, 0, 0, 0];
   // fixed payouts for open teams on qualifying
   const pay = OPEN_PAYOUT[ev.kind];
-  if (pay) for (const t of teams) { const o = w.orgs[t]; if (!o.partner) { o.money += pay; if (o.isUser) { w.ledger.prize += pay; w.ledgerSeason.prize += pay; w.stats.incomeBySource.prize += pay; } feed(w, 'qualified', { org: o.name, event: ev.name, pay }, { important: !!o.isUser }); } }
+  if (pay) for (const t of teams) { const o = w.orgs[t]; if (!o.partner) { if (o.isUser) takePrize(w, pay); else o.money += pay; feed(w, 'qualified', { org: o.name, event: ev.name, pay }, { important: !!o.isUser }); } }
   applyThreeOfFive(w, teams);
+  // round 6: under-18s sit the circuit out; say so when your team is in
+  if (w.userOrgId && teams.includes(w.userOrgId)) for (const p of w.orgs[w.userOrgId].roster.map((id) => w.players[id])) if (p && tooYoung(p, w.week)) feed(w, 'tooYoung', { player: p.handle, event: ev.name, n: daysToCircuitAge(p, w.week) }, { important: true });
   // open teams that qualify keep their Challengers place: they play the league and the circuit
   w.comps[c.id] = c;
   startElim(w, c, rng);
@@ -511,7 +520,7 @@ function payPrizes(w: World, c: Competition) {
   c.placements.forEach((t, i) => {
     const o = w.orgs[t]; if (!o) return;
     const prize = c.prizes[i] ?? 0;
-    if (prize) { o.money += prize; if (o.isUser) { w.ledger.prize += prize; w.ledgerSeason.prize += prize; w.stats.incomeBySource.prize += prize; } }
+    if (prize) { if (o.isUser) takePrize(w, prize); else o.money += prize; }
     const pts = c.points[i] ?? 0;
     if (pts) { o.circuitPoints += pts; if (!o.partner) o.pointsCore = o.roster.slice(0, 5); }
     if (i === 0 && c.kind !== 'qualifier') {
@@ -649,7 +658,9 @@ export function teamChemistry(w: World, org: Org, starters: Player[]): number {
 }
 
 export function orgSide(w: World, org: Org, oppId: string | null, matchId?: string): MatchSide {
-  const all = org.roster.map((id) => w.players[id]).filter((p) => p && !p.retired);
+  let all = org.roster.map((id) => w.players[id]).filter((p) => p && !p.retired);
+  // round 6: a circuit event takes nobody under 18 (ensureFive has found stand-ins if that leaves fewer than five)
+  if (matchId && ageLimited(w.comps[w.matches[matchId]?.compId ?? ''])) { const ok = all.filter((p) => !tooYoung(p, w.week)); if (ok.length >= 5) all = ok; }
   // illness and burnout: tired players can miss a match; the bench covers
   const ar = new Rng(`abs:${matchId ?? w.week}:${org.id}`);
   const out = all.slice(0, 5).filter((p) => !p.isUser && (injured(p, w.week) || ar.chance(absenceChance(p))));
@@ -712,9 +723,9 @@ export function skinSetBonus(w: World): number {
 }
 
 /** Team features for the fast model: the same effective-stat adjustments the full sim applies. */
-export function teamFeatures(w: World, orgId: string, map?: string): number[] {
+export function teamFeatures(w: World, orgId: string, map?: string, limited = false): number[] {
   const o = w.orgs[orgId];
-  const st = o ? o.roster.slice(0, 5).map((id) => w.players[id]).filter(Boolean) : [];
+  const st = o ? (limited ? fieldFive(w, o, true) : o.roster.slice(0, 5).map((id) => w.players[id]).filter(Boolean)) : [];
   if (!st.length) return [30, 30, 30, 30, 30, 30, 30, 0, 0, 0, 0];
   // the same agent-proficiency cost the full sim applies (off-role agents hurt utility, aim and sense)
   const comp = pickComp(st, w.patch, o!.isUser ? (w as World & { agentPicks?: Record<string, string> }).agentPicks ?? {} : {});
@@ -817,13 +828,14 @@ export function quickStyleWeights(level: number): [number, number] {
 export function quickMatch(w: World, m: MatchRec, rng: Rng): { winner: 0 | 1; maps: [number, number][]; names: string[] } {
   const need = Math.ceil(m.bo / 2);
   const won: [number, number] = [0, 0];
+  const limited = ageLimited(w.comps[m.compId]);
   const maps: [number, number][] = [];
   const names: string[] = [];
   const pool = m.map ? [m.map] : rng.shuffle([...poolOf(w)]);
   let k = 0;
   while (won[0] < need && won[1] < need) {
     const map = pool[k++ % pool.length];
-    const fa = teamFeatures(w, m.a!, map), fb = teamFeatures(w, m.b!, map);
+    const fa = teamFeatures(w, m.a!, map, limited), fb = teamFeatures(w, m.b!, map, limited);
     const lvl = (fa[0] + fb[0] + fa[1] + fb[1]) / 4;
     const wt = quickWeights(lvl);
     let z = 0;
@@ -863,7 +875,7 @@ export function userMatchArgs(w: World, m: MatchRec): { sa: MatchSide; sb: Match
   const meId = w.userOrgId!;
   const oppId = m.a === meId ? m.b! : m.a!;
   const A = w.orgs[meId], B = w.orgs[oppId];
-  ensureFive(w, A); ensureFive(w, B);
+  ensureFive(w, A, ageLimited(c)); ensureFive(w, B, ageLimited(c));
   const sa = orgSide(w, A, B.id, m.id), sb = orgSide(w, B, A.id, m.id);
   const stage = clamp((c?.stage ?? 0) + (m.label === 'Grand final' ? 0.15 : m.key ? 0.05 : 0), 0, 1);
   const fm = formerIn(w, oppId);
@@ -882,7 +894,7 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
   const c = w.comps[m.compId];
   const rng = rngOf(w);
   const A = w.orgs[m.a], B = w.orgs[m.b];
-  ensureFive(w, A); ensureFive(w, B);
+  ensureFive(w, A, ageLimited(c)); ensureFive(w, B, ageLimited(c));
   const user = involvesUser(w, m);
   // the first time your team plays on stage is a moment of its own (and a real composure test in the sim)
   if (user && c?.lan && !w.flags.firstStage) {
@@ -899,7 +911,7 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
   if (user && w.flags.quickSim && !opts.result) {
     const q = quickMatch(w, m, rng);
     winner = q.winner; maps = q.maps; quickMapNames = q.names;
-    for (const o of [A, B]) for (const id of o.roster.slice(0, 5)) { const p = w.players[id]; if (!p) continue; p.fatigue = clamp(p.fatigue + PACING.fatiguePerMap * maps.length * traitNum(p.traits, 'fatigueGain'), 0, 100); p.matches++; const rating = clamp(1 + rng.gauss(0, 0.2) + ((o === A) === (winner === 0) ? 0.08 : -0.08), 0.3, 2); p.formHistory.push(+rating.toFixed(2)); if (p.formHistory.length > 12) p.formHistory.shift(); p.form = clamp(p.form * 0.8 + (rating - 1) * 8, -10, 10); }
+    for (const o of [A, B]) for (const p of fieldFive(w, o, ageLimited(c))) { p.fatigue = clamp(p.fatigue + PACING.fatiguePerMap * maps.length * traitNum(p.traits, 'fatigueGain'), 0, 100); p.matches++; const rating = clamp(1 + rng.gauss(0, 0.2) + ((o === A) === (winner === 0) ? 0.08 : -0.08), 0.3, 2); p.formHistory.push(+rating.toFixed(2)); if (p.formHistory.length > 12) p.formHistory.shift(); p.form = clamp(p.form * 0.8 + (rating - 1) * 8, -10, 10); }
   } else if (user) {
     // the user's team is always team 0 in the stored detail
     detail = opts.result ?? simulateUserMatch(w, m, opts.hook);
@@ -919,8 +931,7 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
     const q = quickMatch(w, m, rng);
     winner = q.winner; maps = q.maps; quickMapNames = q.names;
     // fatigue and form drift for bot players
-    for (const o of [A, B]) for (const id of o.roster.slice(0, 5)) {
-      const p = w.players[id]; if (!p) continue;
+    for (const o of [A, B]) for (const p of fieldFive(w, o, ageLimited(c))) {
       p.fatigue = clamp(p.fatigue + PACING.fatiguePerMap * maps.length * traitNum(p.traits, 'fatigueGain') * 0.8, 0, 100);
       p.matches++;
       const rating = clamp(1 + rng.gauss(0, 0.18) + ((o === A) === (winner === 0) ? 0.08 : -0.08), 0.3, 2);
@@ -983,6 +994,7 @@ export function playMatchRec(w: World, m: MatchRec, opts: PlayOpts = {}): MatchR
     const won = m.winner === w.userOrgId;
     // wins pay, close losses to better teams teach, milestones
     const pay = payForResult(w, m, won);
+    if (won) payWinBonuses(w);
     const lessons = won ? [] : lessonFromLoss(w, m, maps, m.a === w.userOrgId);
     if (detail && m.detail && w.details[m.detail]) Object.assign(w.details[m.detail], { pay, lessons });
     // finals and milestones go to the replay archive by themselves
@@ -1037,12 +1049,13 @@ export function devStageEvent(w: World): string | null {
 }
 
 /** A team short of five plays with a stand-in from the free-agent pool. */
-export function ensureFive(w: World, o: Org) {
+export function ensureFive(w: World, o: Org, limited = false) {
   o.roster = o.roster.filter((id) => w.players[id] && !w.players[id].retired);
   let guard = 0;
-  while (o.roster.length < 5 && guard++ < 5) {
+  const able = () => (limited ? o.roster.filter((id) => !tooYoung(w.players[id], w.week)).length : o.roster.length);
+  while (able() < 5 && guard++ < 5) {
     const lvl = TIER_LEVEL[(o.tier === 'amateur' ? 'open' : o.tier) as TierKey] ?? 40;
-    const fa = Object.values(w.players).filter((p) => !p.contract && !p.retired && !p.isUser).sort((a, b) => Math.abs(overall(a.stats) - lvl + 3) - Math.abs(overall(b.stats) - lvl + 3))[0];
+    const fa = Object.values(w.players).filter((p) => !p.contract && !p.retired && !p.isUser && !(limited && tooYoung(p, w.week))).sort((a, b) => Math.abs(overall(a.stats) - lvl + 3) - Math.abs(overall(b.stats) - lvl + 3))[0];
     if (!fa) break;
     const wage = o.isUser ? Math.round(wageAsk(fa, w.week) * 0.5) : wageAsk(fa, w.week);
     fa.contract = { orgId: o.id, wage, untilWeek: w.week + 20, buyout: wage * 6 };
@@ -1148,6 +1161,7 @@ function weekly(w: World, rng: Rng) {
   scoutingWeek(w, rng);
   trialsWeek(w, rng);
   econWeek(w, rng);
+  bizWeek(w);
   onWeekDrama(w, rng);
   weeklyPlaybook(w, rng);
   retirementCheck(w);

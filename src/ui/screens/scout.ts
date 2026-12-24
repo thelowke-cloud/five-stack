@@ -12,6 +12,7 @@ import { offerContract } from '../../engine/roster';
 import { TRAIT_BY_ID } from '../../engine/traits';
 import { PACING } from '../../engine/pacing';
 import { cap } from '../helpers';
+import { regionLine } from '../../engine/regions';
 import { whenDay } from '../../engine/days';
 
 export function render(app: App): string {
@@ -23,7 +24,7 @@ export function render(app: App): string {
     ${usable.map((s) => {
       const busy = s.trip && s.trip.doneAt > now;
       return `<div class="panel"><div class="row between"><div class="row">${mono(s.name, s.color)}<div><div>${esc(s.name)}</div><div class="dim" style="font-size:12px">Skill ${s.skill} · ${s.personality} · ${money(s.wage)}/wk</div></div></div>${busy ? `<span class="gold num">${cap(whenDay(w, s.trip!.doneAt))}</span>` : '<span class="pill">idle</span>'}</div>
-      ${busy ? `<div class="dim mt" style="font-size:12px">${icon('pin', 'ic s')} In ${esc(REGION_BY_ID[s.trip!.region].name)}</div>` : `<select class="text mt" data-change="sendScout" data-scout="${s.id}" id="reg-${s.id}"><option value="">Send to a region</option>${REGIONS.map((r) => `<option value="${s.id}|${r.id}">${esc(r.name)}</option>`).join('')}</select>`}</div>`;
+      ${busy ? `<div class="dim mt" style="font-size:12px">${icon('pin', 'ic s')} In ${esc(REGION_BY_ID[s.trip!.region].name)}</div>` : `<select class="text mt" data-change="sendScout" data-scout="${s.id}" id="reg-${s.id}"><option value="">Send to a region</option>${REGIONS.map((r) => `<option value="${s.id}|${r.id}">${esc(r.name)}: ${esc(regionLine(r.id))}</option>`).join('')}</select>`}</div>`;
     }).join('')}
     <div class="panel"><h2><span>Prospects</span><span class="dim">${open.length}</span></h2><div class="list">${open.map((pr) => { const p = w.players[pr.playerId]; if (!p) return ''; return `<div class="li" data-act="open" data-arg="report|${p.id}">${mono(p.handle, pr.rare ? '#F2C14E' : '#3A4250')}<div class="main"><div class="t">${esc(p.handle)} ${pr.rare ? '<span class="pill rare">Rare find</span>' : ''}</div><div class="s">${cap(p.role)} · ${Math.floor(ageOf(p, w.week))} · ${POT_TILES[pr.potLo]}${pr.potHi > pr.potLo ? `–${POT_TILES[pr.potHi]}` : ''} potential${pr.watchers.length ? ` · <span class="coral">${pr.watchers.length} watching</span>` : ''}</div></div>${pr.rescoutAt ? `<span class="gold num" style="font-size:12px">${cap(whenDay(w, pr.rescoutAt))}</span>` : ''}</div>`; }).join('') || '<div class="dim">No reports yet.</div>'}</div></div>
     ${w.prospects.some((p) => p.status === 'lost') ? `<div class="panel"><h2><span>Lost</span></h2><div class="list">${w.prospects.filter((p) => p.status === 'lost').slice(-5).map((pr) => `<div class="li"><div class="main"><div class="t">${esc(w.players[pr.playerId]?.handle ?? '?')}</div><div class="s">signed by ${esc(w.orgs[pr.lostTo ?? '']?.name ?? 'someone')}</div></div></div>`).join('')}</div></div>` : ''}

@@ -8,6 +8,7 @@ import { DRAMA_EVENTS } from './events/catalogue';
 import { releasePlayer, signPlayer } from './transfers';
 import { wageAsk } from './player';
 import { retire } from './career';
+import { bizAction } from './business';
 
 export function pushCard(w: World, key: string, who: string, whoColor: string, text: string, choices: CardChoice[], data: Record<string, string | number> = {}, ttlWeeks = 3): DramaCard {
   const c: DramaCard = { id: `k${w.idSeq++}`, key, at: w.now, who, whoColor, text, choices, expires: w.week + ttlWeeks, data };
@@ -58,7 +59,7 @@ function runAction(w: World, card: DramaCard, ch: CardChoice) {
   const arg = ch.arg ?? '';
   switch (ch.action) {
     case 'release': { const p = w.players[arg]; if (org && p) releasePlayer(w, org, p); break; }
-    case 'resign': { const [id, wage] = arg.split(':'); const p = w.players[id]; if (p?.contract) { p.contract.wage = +wage; p.contract.untilWeek = w.week + 80; p.contract.buyout = +wage * 16; } break; }
+    case 'resign': { const [id, wage] = arg.split(':'); const p = w.players[id]; if (p?.contract) { p.contract.wage = +wage; p.contract.untilWeek = w.week + 80; p.contract.buyout = +wage * 16; p.contract.clause = undefined; } break; }
     case 'sell': {
       const [id, buyerId] = arg.split(':'); const p = w.players[id]; const buyer = w.orgs[buyerId];
       if (org && p && buyer) { releasePlayer(w, org, p); signPlayer(w, buyer, p, wageAsk(p, w.week)); if (org.isUser) markFormer(w, p.id); }
@@ -83,7 +84,7 @@ function runAction(w: World, card: DramaCard, ch: CardChoice) {
     case 'trophy': break;
     case 'retire': retire(w, false); break;
     case 'retireCoach': retire(w, true); break;
-    default: break;
+    default: bizAction(w, ch.action, arg); break;
   }
 }
 

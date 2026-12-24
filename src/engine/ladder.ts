@@ -8,6 +8,7 @@ import { sortTable } from './comps';
 import { feed, tierIndex, tierLabel, userOrg, teamPowerQuick, LADDER, nextUserMatch, involvesUser, TOP_TWO_FROM } from './game';
 import { STAT_KEYS, type StatKey } from './types';
 import { reviewedRecs } from './playbook';
+import { takePrize } from './business';
 
 // ------------------------------------------------------------------------------- unlocks
 export interface Unlock { tier: string; key: string; name: string; what: string }
@@ -101,7 +102,7 @@ export function promotionTrack(w: World): Track | null {
 // ------------------------------------------------------------------------------- money for wins
 /** Win bonus by tier (paid by the league for every match won), plus a streak bonus from three in a row. */
 export const WIN_BONUS = [150, 220, 320, 450, 600, 800, 1300, 2500];
-export interface MatchPay { win: number; streak: number; streakLen: number }
+export interface MatchPay { win: number; streak: number; streakLen: number; cut?: number; shares?: number }
 export function payForResult(w: World, m: MatchRec, won: boolean): MatchPay | null {
   const o = userOrg(w); if (!o || !involvesUser(w, m)) return null;
   if (!won) { w.flags.winStreak = 0; return null; }
@@ -115,9 +116,8 @@ export function payForResult(w: World, m: MatchRec, won: boolean): MatchPay | nu
   const len = w.flags.winStreak;
   const streak = len >= 3 ? Math.round(win * Math.min(0.5, 0.15 * (len - 2)) / 10) * 10 : 0;
   const total = win + streak;
-  o.money += total;
-  w.ledger.prize += total; w.ledgerSeason.prize += total; w.stats.incomeBySource.prize += total;
-  return { win, streak, streakLen: len };
+  const { cut, shares } = takePrize(w, total);   // round 6: the backer's cut and the players' share come off
+  return { win, streak, streakLen: len, cut, shares };
 }
 
 // ------------------------------------------------------------------------------- losses teach

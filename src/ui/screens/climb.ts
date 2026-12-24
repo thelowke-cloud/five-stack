@@ -50,6 +50,8 @@ export const climbActions: Screen['actions'] = {
 export function payHtml(w: World, pay?: MatchPay | null, lessons?: Lesson[]): string {
   const parts: string[] = [];
   if (pay) parts.push(`<div class="kv"><span>Win bonus</span><span class="n lime countup" data-to="${pay.win}">${money(pay.win)}</span></div>${pay.streak ? `<div class="kv"><span>Streak bonus · ${pay.streakLen} in a row</span><span class="n lime">${money(pay.streak)}</span></div>` : ''}`);
+  if (pay?.cut) parts.push(`<div class="kv"><span>Your backer keeps</span><span class="n coral">${money(-pay.cut)}</span></div>`);
+  if (pay?.shares) parts.push(`<div class="kv"><span>The players' share</span><span class="n coral">${money(-pay.shares)}</span></div>`);
   if (lessons?.length) parts.push(`<div class="dim mt" style="font-size:12px">A close loss to a better team. They learnt from it:</div>${lessons.map((l) => `<div class="kv"><span>${esc(w.players[l.id]?.handle ?? '?')}</span><span class="n lime">${esc(STAT_LABEL[l.stat])} +${l.gain.toFixed(2)}</span></div>`).join('')}`);
   return parts.length ? `<div class="panel" data-testid="pay">${parts.join('')}</div>` : '';
 }

@@ -7,6 +7,7 @@ import { userOrg, poolOf } from '../../engine/game';
 import { tiredCost, injured, LOAD } from '../../engine/load';
 
 import { cap } from '../helpers';
+import { ageLimited, tooYoung } from '../../engine/business';
 
 const lineupView: Screen = {
   render(app, id) {
@@ -17,7 +18,9 @@ const lineupView: Screen = {
     const lu = w.lineupFor?.matchId === m.id ? w.lineupFor : { matchId: m.id, rest: [] as string[], subs: {} as Record<string, { inId: string; outId: string }> };
     const ps = o.roster.map((pid) => w.players[pid]).filter(Boolean);
     const st = ps.slice(0, 5), bench = ps.slice(5);
+    const limited = ageLimited(w.comps[m.compId]);
     const chips = (p: typeof ps[number]) => [
+      limited && tooYoung(p, w.week) ? '<span class="pill coral">Under 18: sits out</span>' : '',
       injured(p, w.week) ? `<span class="pill coral">Out until week ${p.injuredUntil}</span>` : '',
       (p.burnout ?? 0) >= LOAD.burnForm ? '<span class="pill coral">Burnt out</span>' : (p.burnout ?? 0) >= LOAD.burnForm - 15 ? '<span class="pill">Worn down</span>' : '',
       (p.wrist ?? 0) >= LOAD.wristWarn ? '<span class="pill coral">Sore wrist</span>' : '',

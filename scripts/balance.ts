@@ -19,6 +19,7 @@ import { overall, marketValue, rankName, ageOf } from '../src/engine/player';
 import { offerContract, askingWage, releaseFromUser, setLineup } from '../src/engine/roster';
 import { playOf, sideStyle, userEstimate, unreviewed, reviewedRecs, usePrep, prepState, startersOf } from '../src/engine/playbook';
 import { estBlend, mainStyle, pure, setBlend, BEATEN_BY, STYLE_IDS, type StyleBlend } from '../src/engine/style';
+import { bizOf, wageBill, rosterLock, dropBlocked, startDrop } from '../src/engine/business';
 import { sendScout } from '../src/engine/scouting';
 import { REGIONS } from '../src/engine/names';
 import { retire } from '../src/engine/career';
@@ -52,6 +53,7 @@ export interface CareerResult {
   activeDays: number; quietDays: number;
   dayMin: number[]; dayKind: string[];  // minutes of play each day, and the day's kind (s solo, m own match, q quiet)
   quickCups: number;
+  biz: { signed: number; met: number; missed: number; dropped: number; backedWeeks: number; weeks: number; drops: number; locked: number };   // round 6
   choice: Choice; mode: Mode;
   unlockPlayMin: number[];               // active play minutes at each unlock
   totalPlayMin: number;
@@ -75,7 +77,7 @@ function wageBudget(w: World): number {
   const o = userOrg(w)!;
   const weeks = Math.max(8, w.week - Math.floor(((w.solo.formedAt ?? w.now) - w.epoch) / (3 * HOUR)));
   const inc = w.stats.incomeBySource;
-  const income = (inc.prize + inc.sponsor + inc.merch + inc.stipend) / weeks;
+  const income = (inc.prize + inc.sponsor + inc.merch + inc.stipend + inc.backer + inc.cut + inc.shares + inc.content) / weeks;
   return Math.max(0, income * 0.7 + o.money / 60);
 }
 
@@ -173,6 +175,23 @@ function playbook(w: World, policy: Policy) {
   if (STYLE_IDS.some((k) => Math.abs(target[k] - ps.blend[k]) > 0.05)) setBlend(ps, target);
 }
 
+/** Round 6: the business side of a check-in, once a week. */
+const SHARE = process.env.BOT_SHARE ? +process.env.BOT_SHARE : null, CONTENT_LV = +(process.env.BOT_CONTENT ?? 0);
+let bizSeen = -1, lastBacker: import('../src/engine/business').Backer | null = null;
+function business(w: World, res: CareerResult) {
+  const o = userOrg(w); if (!o || bizSeen === w.week) return;
+  bizSeen = w.week;
+  const b = bizOf(w), r = res.biz;
+  r.weeks++;
+  if (SHARE !== null) b.share = SHARE;
+  b.content = CONTENT_LV as 0;
+  if (rosterLock(w)) r.locked++;
+  if (lastBacker && b.backer !== lastBacker) { r.met += lastBacker.met; r.missed += lastBacker.missed; if (lastBacker.trust <= 0) r.dropped++; }
+  lastBacker = b.backer;
+  if (b.backer) r.backedWeeks++;
+  if (!dropBlocked(w) && o.money > 2000 && startDrop(w, 'medium').ok) r.drops++;
+}
+
 export function runCareer(policy: Policy, seed: string, days: number, full: boolean, choice: Choice = 'sensible', mode: Mode = 'auto', rest: Rest = 'balanced'): CareerResult {
   // Round 5: the bot lives in game days. Each day it plays (a solo session on the day's focus, or a team-stage check-in),
   // plays every match of its own that falls today, then sleeps to the next morning. Nothing reads real time.
@@ -182,7 +201,8 @@ export function runCareer(policy: Policy, seed: string, days: number, full: bool
   if (!full) w.flags.quickSim = 1;
   const rng = new Rng(`bot:${seed}`);
   const start = w.now;
-  const res: CareerResult = { policy, seed, soloPlayMin: 0, soloRealH: 0, rankedGames: 0, reachedDay: {}, finalTier: 'solo', failed: false, stuckAt: null, money: [], income: {}, retiredDay: null, peakRank: '', wonAt: {}, playedAt: {}, maxGapH: 0, gapsOver4: 0, gaps: 0, quickCups: 0, choice, mode, unlockPlayMin: [], totalPlayMin: 0, soloGrowthPerGame: 0, soloDays: null, plat: null, rest, rrDay: [], gapDay: [], ageAt: {}, playMinAt: {}, activeDays: 0, quietDays: 0, dayMin: [], dayKind: [], optMinAt: {} };
+  bizSeen = -1; lastBacker = null;
+  const res: CareerResult = { policy, seed, soloPlayMin: 0, soloRealH: 0, rankedGames: 0, reachedDay: {}, finalTier: 'solo', failed: false, stuckAt: null, money: [], income: {}, retiredDay: null, peakRank: '', wonAt: {}, playedAt: {}, maxGapH: 0, gapsOver4: 0, gaps: 0, quickCups: 0, biz: { signed: 0, met: 0, missed: 0, dropped: 0, backedWeeks: 0, weeks: 0, drops: 0, locked: 0 }, choice, mode, unlockPlayMin: [], totalPlayMin: 0, soloGrowthPerGame: 0, soloDays: null, plat: null, rest, rrDay: [], gapDay: [], ageAt: {}, playMinAt: {}, activeDays: 0, quietDays: 0, dayMin: [], dayKind: [], optMinAt: {} };
   const day = () => dayOf(w) - dayOf(w, start);
   const me = w.players[w.userPlayerId];
   const mark = (t: string) => { if (res.reachedDay[t] === undefined) { res.reachedDay[t] = day(); res.ageAt[t] = +ageOf(me, w.week).toFixed(2); res.playMinAt[t] = +(trackOf(w).playSec / 60).toFixed(1); res.optMinAt[t] = +(optSec / 60).toFixed(1); } };
@@ -205,7 +225,15 @@ export function runCareer(policy: Policy, seed: string, days: number, full: bool
       trackOf(w).playSec += PACING.estSec.checkIn;     // a team-stage check-in: agenda, lineup, cards, news
       if (idleOffer(w, w.now) && startQuickCup(w, w.now)) res.quickCups++;
     }
+    business(w, res);
     for (const c of [...w.cards]) {
+      // round 6: BOT_BACKER=never|always|poor (default: sign when there is less than ten weeks of wages in the bank)
+      if (c.key === 'backerOffer') {
+        const how = process.env.BOT_BACKER ?? 'poor', oo = userOrg(w)!;
+        const sign = how === 'always' || (how === 'poor' && oo.money < Math.max(3000, wageBill(w) * 10));
+        if (sign) res.biz.signed++;
+        resolveCard(w, c.id, sign ? 0 : 1); continue;
+      }
       if (c.key === 'retire') { retire(w, true); w.cards = w.cards.filter((x) => x !== c); continue; }
       // a sensible default: take the option with the best morale effect and no money loss we cannot afford
       const best = c.choices.map((ch, i) => ({ i, s: ch.effects.reduce((s, e) => s + (e.k === 'money' && (userOrg(w)?.money ?? 0) + e.v < 0 ? -50 : e.k.includes('orale') || e.k === 'chem' ? e.v : e.k === 'wage' ? -e.v / 20 : 0), 0) + (ch.action === 'sell' ? -5 : 0) })).sort((a, b) => b.s - a.s)[0];
@@ -234,6 +262,8 @@ export function runCareer(policy: Policy, seed: string, days: number, full: bool
     res.money.push(o ? Math.round(o.money) : Math.round(w.solo.cash ?? 0));
     if (w.failed) { res.failed = true; break; }
   }
+  const lb = lastBacker as import('../src/engine/business').Backer | null;
+  if (lb) { res.biz.met += lb.met; res.biz.missed += lb.missed; }
   const o = userOrg(w);
   res.finalTier = o ? (o.partner ? 'partner' : o.tier) : 'solo';
   res.income = { ...w.stats.incomeBySource };

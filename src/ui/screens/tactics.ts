@@ -1,5 +1,7 @@
 // Tactics: the style triangle, the opponent page (what a review shows), prep slots and the
 // result screen's "why" line.
+import { regionOf, regionLine } from '../../engine/regions';
+import { REGION_BY_ID } from '../../engine/names';
 import type { App, Screen } from '../app';
 import { esc, icon, mono, toast, off } from '../dom';
 import { unlocked } from '../../engine/ladder';
@@ -223,7 +225,7 @@ const oppView: Screen = {
     const hide = !!(app as App & { hideBook?: boolean }).hideBook;
     const byMap = e ? Object.entries(e.siteAByMap).sort((a, b) => b[1].n - a[1].n) : [];
     return `<div class="ohead"><button class="back" data-act="back">${icon('back')}</button><h1>${esc(opp.name)}</h1></div>
-      <div class="panel" data-testid="opp-page"><div class="row between"><div class="row">${mono(opp.name, opp.color, true)}<div><div style="font-weight:600">${esc(opp.name)}</div><div class="dim" style="font-size:12px">${esc(opp.tag)} · rep ${Math.round(opp.rep)}${opp.isRival ? ' · rival' : ''}</div></div></div></div>
+      <div class="panel" data-testid="opp-page"><div class="row between"><div class="row">${mono(opp.name, opp.color, true)}<div><div style="font-weight:600">${esc(opp.name)}</div><div class="dim" style="font-size:12px">${esc(opp.tag)} · rep ${Math.round(opp.rep)}${opp.isRival ? ' · rival' : ''}</div><div class="dim" style="font-size:12px" data-testid="opp-region">${esc(REGION_BY_ID[regionOf(w, opp)]?.name ?? '')}: ${esc(regionLine(regionOf(w, opp)).split(', ').slice(0, 2).join(', '))}</div></div></div></div>
         <div class="matchline mt">${esc(line)}</div></div>
       <div class="panel"><h2><span>What the tape shows</span><span class="dim">${recs.length} map${recs.length === 1 ? '' : 's'} reviewed</span></h2>
         ${e ? `${STYLE_IDS.map((s) => rangeBar(STYLE_NAME[s], e.style[s])).join('')}

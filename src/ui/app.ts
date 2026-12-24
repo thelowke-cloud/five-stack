@@ -23,6 +23,7 @@ import * as PbS from './screens/playbook';
 import * as VetoS from './screens/veto';
 import * as LineupS from './screens/lineup';
 import * as DayS from './screens/day';
+import * as BizS from './screens/business';
 import { animateCountups } from './screens/climb';
 import { installPress, afterRender, captureRows, feedback, applySettings, initNative, isNative } from './feel';
 
@@ -70,7 +71,7 @@ export class App {
     this.views.scout = asPage('Scout', Scout);
     this.views.compete = asPage('Compete', Compete);
     this.views.org = asPage('Org', OrgS);
-    Object.assign(this.views, Squad.VIEWS, Scout.VIEWS, Compete.VIEWS, OrgS.VIEWS, Live.VIEWS, Home.VIEWS, Tactics.VIEWS, Menu.VIEWS, PlanS.VIEWS, HistS.VIEWS, PbS.VIEWS, VetoS.VIEWS, LineupS.VIEWS, DayS.VIEWS);
+    Object.assign(this.views, Squad.VIEWS, Scout.VIEWS, Compete.VIEWS, OrgS.VIEWS, Live.VIEWS, Home.VIEWS, Tactics.VIEWS, Menu.VIEWS, PlanS.VIEWS, HistS.VIEWS, PbS.VIEWS, VetoS.VIEWS, LineupS.VIEWS, DayS.VIEWS, BizS.VIEWS);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !this.titleMode) this.onOpen(); else this.flushSave(); });
     applySettings();
   }

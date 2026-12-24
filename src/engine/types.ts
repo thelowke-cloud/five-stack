@@ -19,6 +19,7 @@ export interface Contract {
   wage: number;        // per week (game week)
   untilWeek: number;   // absolute game week index
   buyout: number;
+  clause?: 'release' | 'winBonus' | 'starter';   // round 6: business.ts
 }
 
 export interface Player {
@@ -65,6 +66,7 @@ export interface Org {
   tag: string;           // 2-4 letter tag
   color: string;
   isUser?: boolean;
+  region?: string;       // round 6: home region (scouting region id): most of its players come from there
   isRival?: boolean;     // the rival org that climbs with the user
   owner: string;         // owner character name
   roster: string[];      // player ids (starters first 5, rest bench)

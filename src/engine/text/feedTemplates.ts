@@ -315,4 +315,55 @@ export const FEED: Record<string, string[]> = {
     'New in the book from {who}: {play}.',
     '{who} draws up {play}. Nobody has run it yet.',
   ],
+  // ------------------------------------------------------------------ round 6: the business
+  backerSigned: [
+    '{name} backs {org}. There is a budget now, and someone who reads it.',
+    '{org} sign with {name}. Wages get paid. Questions get asked.',
+    '{name} puts money into {org}, and a date next to it.',
+  ],
+  backerMet: [
+    '{name} got what they asked for. ${pay} bonus paid.',
+    'Target met. {name} pay ${pay} and set the next one.',
+    '{name} are pleased, briefly. ${pay} lands.',
+  ],
+  backerMissed: [
+    'Target missed. {name} say they are not angry, and list why.',
+    '{name} wanted more by now. The next target is not optional.',
+    'Missed what {name} asked for. Trust takes a dent.',
+  ],
+  backerDrops: [
+    '{name} pull out. The team is on its own again.',
+    'Two misses were enough for {name}. No more weekly money.',
+    '{name} end the deal. The office plants go with them.',
+  ],
+  windowOpens: [
+    'The transfer window opens. {n} weeks to buy, sell and be bought.',
+    'Transfer window open for {n} weeks. Phones start ringing.',
+    'Orgs can trade players again, for {n} weeks.',
+  ],
+  windowShuts: [
+    'The transfer window shuts for {n} weeks. Free agents only.',
+    'Window shut. No player changes org for {n} weeks.',
+    'That is the window. The next one is {n} weeks away.',
+  ],
+  tooYoung: [
+    '{player} is under 18 and sits out {event}. {n} days to go.',
+    'Too young for {event}: {player} waits {n} more days.',
+    '{event} checks birthdays. {player} is {n} days short.',
+  ],
+  starterWalks: [
+    '{player} was promised a starting place, and leaves for nothing.',
+    'The starter clause bites: {player} walks out for free.',
+    '{player} reads the contract out loud, then goes.',
+  ],
+  dropSoldOut: [
+    'The jersey drop sold out: {n} shirts, ${bonus} after costs.',
+    'All {n} jerseys gone. ${bonus} once the printer is paid.',
+    '{n} shirts, none left. ${bonus} over the bill.',
+  ],
+  dropLeft: [
+    'The jersey drop ends with {n} shirts in boxes. ${bonus} after costs.',
+    '{n} jerseys nobody wanted. The drop made ${bonus}.',
+    'Drop over, {n} shirts unsold. Balance: ${bonus}.',
+  ],
 };

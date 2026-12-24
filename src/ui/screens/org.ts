@@ -12,6 +12,9 @@ import { STAT_LABEL, STAT_KEYS } from '../../engine/types';
 import { MAP_IDS } from '../../engine/maps/maps';
 import { shelfHtml } from './climb';
 import { unlocked } from '../../engine/ladder';
+import { goalLeft } from '../../engine/business';
+
+const LEDGER: Record<string, string> = { prize: 'Prizes and win bonuses', wages: 'Wages', sponsor: 'Sponsors', merch: 'Merch', staff: 'Staff', facilities: 'Facilities', transfers: 'Transfers and agents', stipend: 'Partner stipend', skins: 'Skins', backer: 'Backer', cut: 'Backer\u2019s cut', shares: 'Players\u2019 share', content: 'Streams' };
 
 export function render(app: App): string {
   const w = app.w!; const o = userOrg(w);
@@ -21,8 +24,9 @@ export function render(app: App): string {
   const skinPct = skinTotal(w);
   return `<div class="top"><div><h1>${esc(o?.name ?? 'Org')}</h1><div class="sub">${o ? `${esc(o.partner ? 'Partner org' : tierLabel(o.tier))} · rep ${Math.round(o.rep)}` : 'No org yet'}</div></div>${o ? `<div class="money"><div data-count="money" data-v="${Math.round(o.money)}" data-fmt="money">${money(o.money)}</div><div class="fans"><span data-count="fans" data-v="${o.fans}" data-fmt="int">${num(o.fans)}</span> fans</div></div>` : ''}</div>
   <div class="screen">
+    ${o ? `<button class="panel li" style="width:100%;text-align:left" data-act="open" data-arg="business" data-testid="open-business"><div class="main"><div class="t">Business</div><div class="s">${w.biz?.backer ? `${esc(w.biz.backer.name)}: ${esc(w.biz.backer.goal.label.toLowerCase())}, ${goalLeft(w, w.biz.backer.goal)}` : 'Independent · prize split, streams, jerseys'}</div></div>${icon('chevron', 'ic s')}</button>` : ''}
     ${shelfHtml(app)}
-    ${o ? `<div class="panel"><h2><span>Money</span>${sparkline(w.moneyHistory.slice(-30), 100, 26, '#C8F250')}</h2>${capList(entries.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span class="n ${v < 0 ? 'coral' : 'lime'}">${money(v)}</span></div>`), 4, 'lines', 'ledger-all') || '<div class="dim">No money moved this season.</div>'}</div>
+    ${o ? `<div class="panel"><h2><span>Money</span>${sparkline(w.moneyHistory.slice(-30), 100, 26, '#C8F250')}</h2>${capList(entries.map(([k, v]) => `<div class="kv"><span>${esc(LEDGER[k] ?? k)}</span><span class="n ${v < 0 ? 'coral' : 'lime'}">${money(v)}</span></div>`), 4, 'lines', 'ledger-all') || '<div class="dim">No money moved this season.</div>'}</div>
     ${o && coloursOpen(w).length > 1 ? `<div class="panel"><h2><span>Team colour</span><span class="dim">${coloursOpen(w).length} open</span></h2><div class="swatches">${coloursOpen(w).map((c) => `<button class="swatch ${c === o.color ? 'on' : ''}" style="background:${c}" data-act="teamColour" data-arg="${c}" aria-label="colour ${c}"></button>`).join('')}</div></div>` : ''}
     <div class="dim" style="font-size:12px;margin:0 4px 8px">Fans grow with wins, stage, trophies and streamers; merch pays per fan. ${sparkline(w.fanHistory.slice(-30), 100, 18, '#F2C14E')}</div>
     <div class="panel"><h2><span>Sponsors</span></h2>${w.sponsors.filter((s) => !s.failed).map((s) => `<div class="kv"><span>${esc(s.name)}<div class="dim" style="font-size:12px">${esc(s.target.label)} by week ${s.target.byWeek % 56 + 1}${s.met ? ' · met' : ''}</div></span><span class="n">${money(s.perWeek)}/wk</span></div>`).join('') || '<div class="dim">None yet. Offers come with fans and results.</div>'}</div>

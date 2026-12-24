@@ -40,7 +40,10 @@ export function rollTraits(rng: Rng, n: number, exclude: string[] = []): string[
   return out;
 }
 
-export interface GenOpts { level: number; age: number; week: number; region?: string; archetype?: Archetype; taken: Set<string>; spread?: number }
+/** Round 6: what a region is known for. Two points up, two down: a flavour, not a better player. */
+export const REGION_LEAN: Record<'tempo' | 'structure' | 'reads', Partial<Stats>> = { tempo: { aim: 2, util: -3 }, structure: { util: 3, clutch: -3 }, reads: { sense: 2, aim: -2 } };
+
+export interface GenOpts { level: number; age: number; week: number; region?: string; archetype?: Archetype; taken: Set<string>; spread?: number; lean?: boolean }   // lean: round 6, the region's own strengths
 
 // ------------------------------------------------------------------ reaction time
 /** Reaction time, mostly talent. Before this stat existed the duel derived reaction from aim with this curve, so
@@ -72,6 +75,7 @@ export function genPlayer(rng: Rng, o: GenOpts): Player {
     if (rng.chance(0.5)) { stats.aim = clamp(o.level - 26 + rng.gauss(0, 4), 3, 97); stats.comms = clamp(o.level + 22, 3, 99); stats.sense = clamp(o.level + 16, 3, 99); }
     else { stats.aim = clamp(o.level + 22, 3, 99); stats.util = clamp(o.level - 28, 3, 97); stats.comms = clamp(o.level - 20, 3, 97); }
   }
+  if (o.lean) for (const [k, v] of Object.entries(REGION_LEAN[region.lean])) stats[k as StatKey] = clamp(stats[k as StatKey] + v, 3, 97);
   const role = rng.pick(ROLE_FOR[arch]);
   const ov = overall(stats);
   let potential: number;

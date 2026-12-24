@@ -3,6 +3,7 @@ import { reactOf } from '../engine/player';
 import { SAVE_VERSION, type World, emptyLedger } from '../engine/world';
 import { START_POOL } from '../engine/maps/maps';
 import { starterBook } from '../engine/plays';
+import { newBiz } from '../engine/business';
 import { dayOf, DAY_MS, SOLO_DAILY } from '../engine/days';
 
 const DB = 'five-stack';
@@ -107,6 +108,13 @@ export function migrate(raw: Record<string, unknown>): World {
     s.stylesSeen ??= [];
     s.next = undefined;
     v = 8;
+  }
+  if (v < 9) {
+    // v9 (round 6): the business. New ledger lines, no backer yet, a fifth of the prizes to the players. Teams get
+    // their home region from their rosters the first time it is asked (regions.ts); contracts carry no clauses.
+    for (const l of [w.ledger, w.ledgerSeason, w.stats.incomeBySource]) for (const k of ['backer', 'cut', 'shares', 'content'] as const) l[k] ??= 0;
+    w.biz ??= newBiz();
+    v = 9;
   }
   w.version = SAVE_VERSION;
   return w;

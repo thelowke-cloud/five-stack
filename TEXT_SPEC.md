@@ -99,10 +99,18 @@ One line, at most 90 characters after filling. Three are visible on Home.
 | signed | player, wage |
 | released | player |
 | absent | player |
+| backerSigned | org, name |
+| backerMet | name, pay |
+| backerMissed / backerDrops | name |
+| windowOpens / windowShuts | n (weeks) |
+| tooYoung | player, event, n (days) |
+| starterWalks | player |
+| dropSoldOut / dropLeft | n, bonus |
 
 ## Drama cards (`src/engine/events/*.ts`)
 A card is a portrait monogram, one sentence, two or three buttons. Each button shows its effects as chips
 (`chip('morale', -4)` renders "morale −4") and the chips are applied exactly as shown.
 Supported chip kinds: morale, teamMorale, form, fatigue, fame, wage, chem, money, fans, rep, energy, rr, stat.
 Supported actions: none, release, resign, sell, raise, refusePoach, signSponsor, bench, friend, unfriend,
-addContact, reveal, skipCups, joinCups, bootcamp.
+addContact, reveal, skipCups, joinCups, bootcamp, and for the business (round 6): backerSign, backerDecline, goalTime,
+dropClause. A `terms` chip only states a condition; the action applies it.

@@ -48,9 +48,9 @@ test('no page is longer than two screens at 360x640', async ({ page }, info) => 
     const opp = next ? (next.a === me ? next.b : next.a) : Object.keys(w.orgs).find((id) => id !== me);
     const det = Object.values(w.matches).filter((m: any) => m.played && (m.a === me || m.b === me) && m.detail && w.details[m.detail]).sort((a: any, b: any) => b.at - a.at)[0] as any;
     const views = Object.keys((window as any).__fs.app.views);
-    return { comp: comp?.id, next: next?.id, opp, det: det?.detail, me: w.userPlayerId, views };
+    return { comp: comp?.id, next: next?.id, opp, det: det?.detail, me: w.userPlayerId, fa: (Object.values(w.players).find((p: any) => !p.contract && !p.retired && !p.isUser) as any)?.id, views };
   });
-  const withArg: Record<string, string | undefined> = { comp: ids.comp, opp: ids.opp, veto: ids.next, lineup: ids.next, result: ids.det, player: ids.me };
+  const withArg: Record<string, string | undefined> = { comp: ids.comp, opp: ids.opp, veto: ids.next, lineup: ids.next, result: ids.det, player: ids.me, deal: ids.fa };
   const skip = new Set(['live', 'review', 'reaction', 'title', 'newCareer', 'overnight', 'formTeam', 'tryouts', 'pugs']);
   for (const v of ids.views) {
     if (skip.has(v)) continue;
